@@ -111,10 +111,13 @@ class ZebraFieldWindowsTests(unittest.TestCase):
         snapshot = {'instruments': {'SASOL': {'rows': rows}}, 'as_of': '2026-11-27T19:58:04+00:00'}
         with patch('application.backtest_lab.zebra_field_windows.benchmark_input_keys', return_value={'SASOL'}), \
              patch('application.strategy_radar.daily.read_daily_snapshots', return_value=(snapshot, True)), \
-             patch('application.backtest_lab.zebra_field_windows.describe', return_value=described):
+             patch('application.backtest_lab.zebra_field_windows.describe', return_value=described) as describe:
             result = app.test_client().get('/api/v1/backtest-lab/zebra-fields/SASOL?view=summary')
+            repeated = app.test_client().get('/api/v1/backtest-lab/zebra-fields/SASOL?view=summary')
 
         self.assertEqual(result.status_code, 200)
+        self.assertEqual(repeated.data, result.data)
+        describe.assert_called_once()
         self.assertEqual(result.json['history']['observations'], 600)
         self.assertEqual(len(result.json['history']['rows']), 1)
         self.assertEqual(result.json['history']['rows'][0]['close'], 699)

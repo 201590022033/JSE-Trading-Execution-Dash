@@ -487,6 +487,7 @@ def create_backtest_lab_blueprint(directory=None, advisor=desk_advice, *, radar_
             return response({'state': 'UNAVAILABLE', 'instrument': instrument}, 503)
         return zebra_fields_response(data, instrument, 'READY' if fresh else 'REFRESH_PENDING', compact=compact)
 
+    @retained_read(workers=1, wait_seconds=8, ttl=60)
     def cached_zebra_fields(instrument, *, compact=False):
         from application.backtest_lab.zebra_field_windows import benchmark_input_keys
         from application.strategy_radar.daily import read_daily_snapshots

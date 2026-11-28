@@ -1,9 +1,11 @@
 """OI2 operational dashboard; analysis-only, with no live execution path."""
 import os
 from pathlib import Path
+import socket
 
 from flask import Flask, g, jsonify, render_template, request
 from flask_socketio import SocketIO
+from werkzeug.serving import ThreadedWSGIServer
 from instrument_registry import instrument_list, resolve_instrument
 from market_chart_registry import market_chart_list, MARKET_CHART_INSTRUMENTS
 from operational_intelligence import service
@@ -487,15 +489,36 @@ def start_strategy_radar_background():
     thread.start()
     return thread
 
-if __name__ == "__main__":
+class WindowsDashboardServer(ThreadedWSGIServer):
+    """Claim the dashboard address before starting any research workers."""
+
+    allow_reuse_address = False
+
+    def server_bind(self):
+        # Windows otherwise allows two Werkzeug processes to accept requests
+        # on the same address, even when they serve different revisions.
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def start_dashboard_workers():
     start_strategy_radar_background()
     from application.strategy_radar.receipt_prewarm import start_receipt_prewarm
     start_receipt_prewarm(Path(__file__).resolve().parent)
     backtest_lab.warm_saved_index()
-    socketio.run(
-        app,
-        host=os.environ.get("HOST", "0.0.0.0"),
-        port=int(os.environ.get("PORT", "5000")),
-        debug=False,
-        allow_unsafe_werkzeug=True,
-    )
+
+
+def run_dashboard(host, port):
+    if os.name == 'nt' and socketio.server.eio.async_mode == 'threading':
+        # SocketIO installed its middleware on the Flask app at construction.
+        with WindowsDashboardServer(host, port, app) as server:
+            server.log_startup()
+            start_dashboard_workers()
+            server.serve_forever()
+        return
+    start_dashboard_workers()
+    socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True)
+
+
+if __name__ == "__main__":
+    run_dashboard(os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "5000")))

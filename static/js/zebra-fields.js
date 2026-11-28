@@ -32,7 +32,7 @@
     volumeOut.textContent='Loading daily volume reconciliation…';
     out.replaceChildren(volumeOut, historyOut);
     const endpoint='/api/v1/backtest-lab/zebra-fields/'+encodeURIComponent(symbol);
-    let fullHistory=false, volumeLoaded=false;
+    const requestTimeout=30000;
     const unavailable=(node,error,label)=>{
       node.textContent=error?.name==='TimeoutError'?'Timed out. ':'No data for '+label+'.';
       if(error?.name==='TimeoutError'){
@@ -42,22 +42,29 @@
         node.append(retry);
       }
     };
-    fetch(endpoint+'?view=volume',{cache:'no-store',signal:AbortSignal.timeout(12000)}).then(async response=>{
-      const data=await response.json();
-      if(data.state==='READ_TIMED_OUT')throw new DOMException('Volume read timed out','TimeoutError');
-      if(!response.ok)throw Error('No retained volume snapshot');
-      if(request===inspection && !fullHistory){
-        renderVolume(volumeOut,data.volume_reconciliation,data.cached_as_of);
-        volumeLoaded=true;
+    (async()=>{
+      const deadline=performance.now()+90000;
+      for(;;){
+        const response=await fetch(endpoint+'?view=volume',{cache:'no-store',signal:AbortSignal.timeout(requestTimeout)});
+        const data=await response.json();
+        if(request!==inspection)return;
+        if(data.state!=='READ_TIMED_OUT'){
+          if(!response.ok)throw Error('No retained volume snapshot');
+          renderVolume(volumeOut,data.volume_reconciliation,data.cached_as_of);
+          return;
+        }
+        if(performance.now()>=deadline)throw new DOMException('Volume read timed out','TimeoutError');
+        volumeOut.textContent='Comparing retained volume sources for '+symbol+'…';
+        await new Promise(resolve=>setTimeout(resolve,1000));
       }
-    }).catch(error=>{if(request===inspection&&!fullHistory)unavailable(volumeOut,error,'daily volume reconciliation');});
+    })().catch(error=>{if(request===inspection)unavailable(volumeOut,error,'daily volume reconciliation');});
     try {
       // The server bounds each HTTP wait while the same query continues in
       // its retained-read worker. Rejoin that query without starting a new one.
       const deadline = performance.now() + 90000;
       let data;
       for (;;) {
-        const response = await fetch(endpoint+'?view=summary', {cache:'no-store', signal:AbortSignal.timeout(12000)});
+        const response = await fetch(endpoint+'?view=summary', {cache:'no-store', signal:AbortSignal.timeout(requestTimeout)});
         data = await response.json();
         if (request !== inspection) return;
         if (data.state !== 'READ_TIMED_OUT') {
@@ -70,7 +77,6 @@
         if (request !== inspection) return;
       }
       if(request!==inspection)return;
-      fullHistory=true;
       const h=data.history;const row=h.rows.at(-1);const close=row?.fields?.close;
       const lines=[symbol+' · '+(row?.session||'no session')+' · close '+(row?.close??'unavailable'),
         'Source '+(close?.source||'unknown')+' · acquired '+(close?.acquired_at||'unknown'),
@@ -81,7 +87,6 @@
         'Missing latest fields: '+(row?.capabilities?.missing?.join(', ')||'none'),
         'Coverage and technical fields use up to '+data.row_limit+' observed sessions; the latest observation is shown. Exchange-calendar gaps split windows.'];
       historyOut.replaceChildren(...lines.map(t=>{const p=document.createElement('p');p.textContent=t;return p;}));
-      if(!volumeLoaded) renderVolume(volumeOut,data.volume_reconciliation);
       if(close?.alternatives?.length){const p=document.createElement('p');p.textContent='Other close observations: '+JSON.stringify(close.alternatives);historyOut.append(p);}
     } catch(e){if(request===inspection)unavailable(historyOut,e,'historical field coverage');}
   });

@@ -1,3 +1,14 @@
+## Zebra panel read reliability — 28 November 2026
+
+The live Sasol field panel now handles slow summary and volume reads separately
+and rejoins bounded reads rather than presenting a premature timeout. Windows
+dashboard startup claims its port exclusively before starting workers, avoiding
+stale duplicate listeners. The isolated Edge browser check reached the current
+local dashboard and showed IRESS close and 600-session field coverage. The
+running Python process was not restarted, so the server-side cache and socket
+changes are pending its next normal restart. See
+[verification and scope](../changes/2026-11-28-zebra-panel-read-reliability.md).
+
 ## Backtest Lab comparison delivery — 27 November 2026
 
 Local research implementation connects hypothesis selection, exact strategy versions, retained-data review and immutable selected-share results. AGL recommends the H2 resource and USD/ZAR overlay alongside H1. Supported gold-share and telecom overlays use their own references. Unsupported cells retain the missing inputs or runner in setup and results. Five-minute preparation uses the existing ViewPoint request path. See [changes and limits](../changes/2026-11-27-backtest-hypothesis-comparison.md).

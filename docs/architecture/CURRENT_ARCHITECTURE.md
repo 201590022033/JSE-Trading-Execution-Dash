@@ -1,3 +1,13 @@
+## Zebra panel and Windows dashboard listener reliability — 28 November 2026
+
+The read-only Zebra panel uses a compact 600-session summary and separate
+volume reconciliation. Slow results are bounded and retried independently;
+the dashboard does not need a live quote or collector action to display them.
+On Windows' threading server, the dashboard claims its listener exclusively
+before background workers start, preventing stale same-port Werkzeug processes
+from serving a different revision. See the
+[verification record](../changes/2026-11-28-zebra-panel-read-reliability.md).
+
 ## M10 manual ViewPoint CSV evidence — 12 November 2026
 
 The local Radar upload accepts a manually supplied ViewPoint chart-table CSV,
