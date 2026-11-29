@@ -1,3 +1,12 @@
+## M0 preparation in the development worktree — 29 November 2026
+
+For M0 work only, read `docs/m0/M0_PREPARATION.md`,
+`docs/m0/CURRENT_MILESTONE.md` and `docs/m0/COMPATIBILITY_MATRIX.md` alongside
+the governing architecture and research documents below. The attached M0 GO
+pack limits this preparation to the isolated `development` worktree. It does
+not activate M1 or authorise operational promotion. Existing project and
+research gates retain their status.
+
 ## AI series handoff — 17 November 2026
 
 The owner requested the separate AI series for integrated local AI research.

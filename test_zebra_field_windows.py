@@ -86,8 +86,9 @@ class ZebraFieldWindowsTests(unittest.TestCase):
         from application.backtest_lab.blueprint import create_backtest_lab_blueprint
         app=Flask(__name__);app.register_blueprint(create_backtest_lab_blueprint())
         data={'instruments':{'BTI':{'sector':'Consumer','rows':[{'session':'2026-11-03','close':2}]}},
-              'availability':'ACTUAL_CAPTURE_CLOCKS'}
-        with patch('application.opportunities.zebra_screen_data.load_zebra_screen_data',return_value=data):
+              'availability':'ACTUAL_CAPTURE_CLOCKS', 'as_of':'2026-11-03T17:00:00+00:00'}
+        with patch('application.backtest_lab.zebra_field_windows.benchmark_input_keys', return_value={'BTI'}), \
+             patch('application.strategy_radar.daily.read_daily_snapshots', return_value=(data, True)):
             result=app.test_client().get('/api/v1/backtest-lab/zebra-fields/BTI')
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.headers['Cache-Control'],'no-store')
