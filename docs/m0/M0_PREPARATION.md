@@ -14,7 +14,10 @@ production workload or unattended host operation.
 The operational repository is
 `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash`.
 `trading-system-complete` is a junction to it. `master` at `3127ba9` is the
-initial observed HEAD. Its running port 5000 process uses that checkout. This
+initial observed HEAD. Its port 5000 process uses that checkout. Following the
+owner's PC reboot, the startup task selected the separate fresh-PC `RESEARCH`
+profile and PostgreSQL database on port 55432; the earlier `SHADOW` launcher
+used `.env.local` on port 5433. Do not confuse the two database identities. This
 `development` worktree is based on `3127ba9` with its own Python 3.12 venv and
 SQLite database under `runtime/m0-development`. The M0 smoke used port 5001,
 disabled dashboard workers and live execution, and ran under the Codex
