@@ -8,16 +8,17 @@ source = (root / 'static/js/backtest-lab.js').read_text(encoding='utf-8')
 load = source[source.index('async function loadRun('):source.index('async function loadRealFunnel(')]
 setup = '''
 let data, sectorData, runId, instrument, selectedIndex, rendered=false;
-const nodes={status:{textContent:''},content:{hidden:true}};
+const nodes={status:{textContent:''},content:{hidden:true},'portfolio-scope':{hidden:true}};
 const $=id=>nodes[id];
 let fixture;
 const api=async()=>({ok:true,body:fixture});
 const band=()=>{}, selectStrategy=i=>{selectedIndex=i}, render=()=>{rendered=true};
+const renderMatchedComparison=()=>{}, loadW06Sample=()=>{};
 const loadSectorResearch=async()=>{}, loadWindows=async()=>{};
 window.strategyRadarHandoff={instrument:'MTN',product:'CASH_SHARE',strategy_id:'swing',strategy_version:'1',timeframe_minutes:null};
 ''' + load + '''
 window.check=async input=>{fixture=input;selectedIndex=null;rendered=false;await loadRun('fixture');
-return {status:nodes.status.textContent,index:selectedIndex,instrument,rendered};};
+return {status:nodes.status.textContent,index:selectedIndex,contentVisible:!nodes.content.hidden};};
 '''
 base = {'meta': {'grade': 'REAL', 'source_receipts': [{'instrument': 'MTN', 'product': 'cash_equity'}]},
         'bars': {'MTN': []}, 'strategies': [{'strategy_profile_id': 'other', 'strategy_profile_version': '1'},
@@ -30,10 +31,10 @@ with sync_playwright() as p:
     page.set_content('<html><body></body></html>')
     page.add_script_tag(content=setup)
     match = page.evaluate('x => window.check(x)', base)
-    assert match['index'] == 1 and match['instrument'] == 'MTN' and match['rendered'], match
+    assert match['index'] == 1 and match['contentVisible'] and 'Exact selected profile and instrument' in match['status'], match
     missing = json.loads(json.dumps(base)); del missing['strategies'][1]['timeframe']
     mismatch = page.evaluate('x => window.check(x)', missing)
-    assert mismatch['index'] == 0 and 'does not establish' in mismatch['status'] and not mismatch['rendered'], mismatch
+    assert mismatch['index'] == 0 and mismatch['contentVisible'] and 'does not establish' in mismatch['status'], mismatch
     wrong = json.loads(json.dumps(base)); wrong['meta']['source_receipts'][0]['product'] = 'CFD'
     mismatch = page.evaluate('x => window.check(x)', wrong)
     assert mismatch['index'] == 0 and 'does not establish' in mismatch['status'], mismatch

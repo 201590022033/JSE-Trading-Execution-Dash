@@ -681,6 +681,7 @@ function mergeEntryRules(rules) {
       for (const key of ['entry','quantity','stop_trigger','stop_limit','target','trailing_distance','holding_horizon',...(window.radarSizeSuggestion?.fields || [])]) document.getElementById(`plan-${key}`).value='';
     }
     selectedWatch=instrument;
+    planContextNotice('');
     const plan = document.getElementById('plan-instrument');
     if ([...plan.options].some(option => option.value===instrument)) plan.value=instrument;
     lastPlan=null; renderPlanSummary(); document.getElementById('manual-plan-results').replaceChildren();
@@ -1277,6 +1278,12 @@ function mergeEntryRules(rules) {
       ? `Research duration · ${plan.exit}.`
       : 'Research horizons · 3, 4 and 5 sessions. Holding duration is unspecified.');
   }
+  function planContextNotice(message='') {
+    const note=document.getElementById('radar-selection-context-note');
+    if (!note) return;
+    note.textContent=message;
+    note.hidden=!message;
+  }
   function renderPlanSummary() {
     const target=document.getElementById('radar-plan-summary');
     if (!target) return;
@@ -1316,6 +1323,9 @@ function mergeEntryRules(rules) {
     ];
     for (const [name,text] of rows) { const row=document.createElement('tr'); const heading=line(row,'th',name); heading.scope='row'; line(row,'td',text); table.append(row); }
     target.append(table);
+    if (planValue('trailing_mode') !== 'NONE') {
+      line(target, 'p', 'Trailing mode and distance are planning inputs only. This form does not activate or ratchet a trailing stop, simulate its fill, or monitor a position; broker support and field units are unverified.');
+    }
     if (linkedReplay?.instrument === selectedWatch && radarView === 'swing' && planValue('product') === 'CASH_SHARE') {
       line(target, 'p', 'Linked historical replay · ' + linkedReplay.strategyId + ' v' +
         linkedReplay.version + ' · ' + linkedReplay.runId);
@@ -1342,7 +1352,22 @@ function mergeEntryRules(rules) {
     document.querySelectorAll('.plan-cfd').forEach(node => { node.hidden = product !== 'CFD'; });
   }
   document.getElementById('plan-product')?.addEventListener('change', () => { restoredExpected=null; updatePlanProduct(); if (selectedWatch) { publishSelection(); renderSelection(); } });
-  document.getElementById('plan-instrument')?.addEventListener('change', event => { const key=event.target.value; if (currentWatches.some(w=>w.instrument===key)) selectRadarWatch(key); else { selectedWatch=null; selectionGeneration++; lastPlan=null; window.uimSelection?.clear(); for (const field of ['entry','quantity','stop_trigger','stop_limit','target','trailing_distance','holding_horizon',...(window.radarSizeSuggestion?.fields || [])]) document.getElementById(`plan-${field}`).value=''; renderRadar(); renderPlanSummary(); document.getElementById('radar-selected-title').textContent='Select a watched share'; showSelectionError('Selected plan instrument is not a current watch.'); document.getElementById('radar-selected-trace').replaceChildren(); document.getElementById('radar-selected-actions').replaceChildren(); } });
+  document.getElementById('plan-instrument')?.addEventListener('change', event => {
+    const key=event.target.value;
+    if (currentWatches.some(w=>w.instrument===key)) {
+      planContextNotice('');
+      selectRadarWatch(key);
+      return;
+    }
+    selectedWatch=null; selectionGeneration++; lastPlan=null; window.uimSelection?.clear();
+    for (const field of ['entry','quantity','stop_trigger','stop_limit','target','trailing_distance','holding_horizon',...(window.radarSizeSuggestion?.fields || [])]) document.getElementById('plan-' + field).value='';
+    renderRadar(); renderPlanSummary();
+    planContextNotice(key ? key + ' is not in the current Radar watch list. Radar context and the previous entry, quantity, stop, target, trailing distance and holding horizon were cleared to avoid carrying another share\'s research into this scenario. Product, direction, units, trailing mode and cost assumptions remain selected. You can still calculate a standalone manual scenario below; it does not add a watch.' : '');
+    document.getElementById('radar-selected-title').textContent='Select a watched share';
+    showSelectionError('Selected plan instrument is not a current watch.');
+    document.getElementById('radar-selected-trace').replaceChildren();
+    document.getElementById('radar-selected-actions').replaceChildren();
+  });
   function invalidatePlan() {
     planRevision++;
     lastPlan=null;

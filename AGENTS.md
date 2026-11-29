@@ -1,11 +1,20 @@
+## Owner-authorized master roadmap — M1 — 29 November 2026
+
+M0 preparation is complete. The owner authorized M1, the existing user-journey
+audit and repairs, after reviewing the M0 handoff. M1 is complete in the
+isolated `development` worktree; its checkpoint is `docs/m1/M1_EXECUTION.md`.
+It is separate from the repository's Strategy Radar and research milestone
+numbering. M2 is not authorized. Preserve operational master, frozen research
+gates, manual-only broker submission and the existing runtime.
+
 ## M0 preparation in the development worktree — 29 November 2026
 
-For M0 work only, read `docs/m0/M0_PREPARATION.md`,
+For M0 preparation only, read `docs/m0/M0_PREPARATION.md`,
 `docs/m0/CURRENT_MILESTONE.md` and `docs/m0/COMPATIBILITY_MATRIX.md` alongside
 the governing architecture and research documents below. The attached M0 GO
-pack limits this preparation to the isolated `development` worktree. It does
-not activate M1 or authorise operational promotion. Existing project and
-research gates retain their status.
+pack limited that preparation to the isolated `development` worktree. It did
+not authorize operational promotion. Existing project and research gates
+retain their status.
 
 ## AI series handoff — 17 November 2026
 

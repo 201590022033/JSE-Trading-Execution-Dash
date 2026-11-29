@@ -1,6 +1,12 @@
-# Current M0 checkpoint
+# Master roadmap current checkpoint
 
-Version 0.4, 29 November 2026.
+Version 0.5, 29 November 2026.
+
+M0 passed G00–G08 and is complete. M1 existing user-journey audit and repairs
+is complete in the isolated `development` worktree. It is a separate
+master-roadmap track from Strategy Radar M1 and the research M series. M2 is
+not started or authorized. See `docs/m1/M1_EXECUTION.md` for the checkpoint,
+validation and remaining operational research holds.
 
 M0 preparation passed G00–G08 for isolated development. Its ledger and report are in the separate Codex
 task workspace for 29 November 2026. The owner approved `3127ba9` as the
