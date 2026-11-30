@@ -160,3 +160,39 @@ does not retroactively assert M3 foundation acceptance.
   documented, but current tick/expiry/roll terms, licensed usable history,
   source clock and account-specific full costs remain OPEN. No account or
   operational state was touched; M3 remains unpromoted.
+
+## OST history discovery — 30 November 2026, 15:53 SAST
+
+The owner directed a fuller search of the signed-in OST instrument pages and
+identified broker instrument summaries as relevant cost evidence. The earlier
+local inventory did not establish that OST history was unavailable. In the
+existing signed-in session, **Instruments → Index Futures → Price History**
+provided a Statistics History page and a **Save To Excel** control for both
+`ALMI DEC-26` and `ALSI DEC-26`. OST explicitly describes using the displayed
+table in a spreadsheet for charts and calculations. This is useful direct
+broker evidence for a personal research workflow; separate streaming, API,
+intraday and redistribution rights were not established by that instruction.
+
+The two original `.xls` downloads are HTML tables, each containing 60 dated
+rows from 4 September through 30 November 2026, for the December contracts.
+Their columns include close, high, low, mark-to-market, move, volume, deals,
+value and open interest; no opening-price column or five-minute bars are
+present. The 30 November row was downloaded while the market was open and must
+be treated as provisional. No historical roll series is implied. Originals
+remain in Downloads; hash-verified copies and a receipt are retained in the
+development worktree's ignored `runtime/project-b/ost-history/2026-11-30/`.
+Neither file was imported into a database:
+
+- `StatisticsHistory-ALMI_DEC-26-2026-11-30.xls`, SHA-256
+  `139edba0c21faefa5cd040535c10e387a79b21e40cdce81f9c7c686b5c04caab`.
+- `StatisticsHistory-ALSI_DEC-26-2026-11-30.xls`, SHA-256
+  `080ad46724151152fba86097c34dc91fbd2139e1a78ceaa22d092e6e6f4359c0`.
+
+The listing showed the contracts as market `Trading/Open`; that product status
+does not establish account activation. It displayed account-platform initial
+margin figures at the time, which can change and are not copied into a fixed
+model. The OST tab was subsequently closed; no order, application, account
+setting or ViewPoint session was changed. The owner-requested 2 December
+account cost review and provisional R12.50 ex-VAT fee remain in place. Inspect
+the instrument-specific broker cost summary when the existing session is next
+available; do not assume an exchange tariff is the account tariff.

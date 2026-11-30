@@ -99,9 +99,23 @@ def score_event(event, bars):
             high, low, close = (_field(bar, name) for name in ('high', 'low', 'close'))
             selected.append((bar, high, low, close) if high and low and close and low <= close <= high else None)
         result['missing_bars'] = sum(row is None for row in selected)
-        # Missing a bar makes the ordering and extrema unverifiable.
         result['bars_used'] = [row[0] for row in selected if row is not None]
         if result['missing_bars']:
+            # A hit before the first gap remains ordered, but the excursion
+            # statistics cannot represent the full horizon.
+            for row in selected:
+                if row is None:
+                    break
+                _, high, low, _ = row
+                if low <= stop and high >= target:
+                    result.update(outcome='AMBIGUOUS', reason='POST_OUTCOME_GAP')
+                    return result
+                if low <= stop:
+                    result.update(outcome='STOPPED', reason='POST_OUTCOME_GAP')
+                    return result
+                if high >= target:
+                    result.update(outcome='RAN', reason='POST_OUTCOME_GAP')
+                    return result
             result['reason'] = 'MISSING_OR_DISPUTED_BARS'
             return result
         highs = [row[1] for row in selected]

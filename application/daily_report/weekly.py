@@ -20,12 +20,17 @@ def summarize(snapshots, monday):
         except (ValueError, KeyError, TypeError):
             continue
     outcomes, tiers = Counter(), Counter()
+    ambiguous = 0
     watch_days, incidents = {}, []
-    trades, identified_trades, issuer_items = [], {}, {}
+    trades, identified_trades, issuer_items, headlines = [], {}, {}, {}
     for day, report in sorted(days.items()):
         for event in report.get('scorecard', []):
             tiers[event.get('tier', 'UNKNOWN')] += 1
-            outcomes[event.get('outcome', 'NO DATA')] += 1
+            outcome = event.get('outcome', 'NO DATA')
+            if outcome == 'AMBIGUOUS':
+                ambiguous += 1
+                outcome = 'STOPPED'
+            outcomes[outcome] += 1
         watch_days[day.isoformat()] = sorted(c['instrument'] for c in report.get('cards', []) if c.get('in_top5') and c.get('instrument'))
         incidents.extend(f'{day}: {warning}' for warning in report.get('warnings', []))
         for trade in report.get('trades') or []:
@@ -40,6 +45,9 @@ def summarize(snapshots, monday):
         for item in report.get('issuer_items', []):
             key = (item.get('url'), item.get('headline'), item.get('observed_at'))
             issuer_items[key] = item
+        for item in report.get('headlines', []):
+            key = (item.get('url'), item.get('headline'), item.get('timestamp'))
+            headlines[key] = item
     expected = [start + timedelta(days=n) for n in range(5) if trading_day(start + timedelta(days=n)) is True]
     calendar_unknown = any(trading_day(start + timedelta(days=n)) is None for n in range(5))
     missing = [day.isoformat() for day in expected if day not in days]
@@ -69,6 +77,8 @@ def summarize(snapshots, monday):
     first, last = (set(lists[0]), set(lists[-1])) if lists else (set(), set())
     turnover = {'entered': sorted(last-first), 'left': sorted(first-last)} if watch_complete and lists else None
     sens_count = sum(x.get('source_kind') == 'RETAINED_SENS' for x in issuer_items.values())
+    top_headlines = sorted(headlines.values(), key=lambda x: -(x.get('attention', {}).get('score') or 0))[:5]
+    unmatched = sum(bool((item.get('attention') or {}).get('unmapped')) for item in headlines.values())
     trade_text = f'{len(closed)} closed, net R{net}, total R {total_r if total_r is not None else "unknown"}' if net is not None else 'no data or incomplete'
     digest = (f"Week {start}–{end}: {len(days)} daily snapshots; alerts {dict(tiers)}; outcomes {dict(outcomes)} "
               f"({'complete snapshot coverage' if alert_complete else 'partial or unknown coverage'}). "
@@ -77,9 +87,13 @@ def summarize(snapshots, monday):
               f"Events ahead {week_ahead if last_report else 'unknown'}. Health incidents: {len(incidents)} recorded. "
               f"Missing snapshots: {', '.join(missing) or 'none'}. Research observations only.")[:1500]
     return {'start': start.isoformat(), 'end': end.isoformat(), 'snapshots': len(days),
-            'missing_sessions': missing, 'calendar_unknown': calendar_unknown, 'tiers': dict(tiers), 'outcomes': dict(outcomes), 'alert_coverage_complete': alert_complete,
+            'missing_sessions': missing, 'calendar_unknown': calendar_unknown, 'tiers': dict(tiers), 'outcomes': dict(outcomes), 'ambiguous_in_stopped': ambiguous, 'alert_coverage_complete': alert_complete,
             'top5_by_session': watch_days, 'stayed_all_week': stayed, 'turnover_first_to_last': turnover,
             'incidents': incidents,
             'trade_summary': {'closed': len(closed), 'net_pnl': str(net), 'total_r': str(total_r) if total_r is not None else None} if net is not None else None,
-            'sens_summary': {'retained_issuer_sens_at_least': sens_count, 'retained_issuer_items_at_least': len(issuer_items)} if days else None,
+            'sens_summary': {'retained_issuer_sens_at_least': sens_count, 'retained_issuer_items_at_least': len(issuer_items),
+                             'passing_headlines_at_least': len(headlines), 'unmapped_passing_at_least': unmatched,
+                             'highest_attention': [{'headline': h.get('headline'), 'source': h.get('source'),
+                                                    'attention_score': (h.get('attention') or {}).get('score'),
+                                                    'url': h.get('url')} for h in top_headlines]} if days else None,
             'events_week_ahead': week_ahead if last_report and 'events_upcoming' in last_report else None, 'digest': digest}

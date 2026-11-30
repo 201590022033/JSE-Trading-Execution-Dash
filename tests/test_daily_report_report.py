@@ -61,6 +61,28 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report['issuer_items'][0]['url'], 'https://example.com/news?article=4')
         self.assertNotIn('private', str(report))
 
+    def test_headlines_compare_with_previous_delivered_snapshot(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        item = {'headline': 'VOD results', 'source': 'Example', 'url': 'https://example.com/a',
+                'timestamp': '2026-11-30T05:00:00+00:00', 'timestamp_kind': 'observed; publication time unavailable',
+                'sentiment': 'bullish', 'score': .8, 'analysis_provider': 'model'}
+        sources = {'health': available({'status': 'ok'}), 'news': available({'data': {'items': [item]}})}
+        first = build(sources, now)
+        self.assertEqual(len(first['headlines']), 1)
+        item['timestamp'] = '2026-11-30T05:30:00+00:00'
+        second = build(sources, now, first)
+        self.assertEqual(second['headlines'], [])
+        self.assertIn('previous delivered snapshot', second['news_window'])
+
+    def test_non_five_minute_events_are_not_misclassified(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        events = [{'id': 1, 'instrument': 'VOD', 'observed_at': '2026-11-27T08:00:00+00:00',
+                   'trace': {'strategy_id': 'intraday_30m_research_v1', 'timeframe_minutes': 30}}]
+        sources = {'health': available({'status': 'ok'}), 'monitor': available({'worker_running': True, 'events': events})}
+        report = build(sources, now)
+        self.assertEqual(report['scorecard'], [])
+        self.assertTrue(any('excluded from the five-minute scorecard' in x for x in report['warnings']))
+
 
 if __name__ == '__main__':
     unittest.main()

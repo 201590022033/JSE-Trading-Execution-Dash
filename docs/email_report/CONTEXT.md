@@ -1,0 +1,57 @@
+# Project B and email report context cache
+
+Last reconciled 30 November 2026. Read this and `PLAN.md` before repeating
+discovery. Validate current state, timestamps and branch before acting; these
+are checkpoints, not claims that historical runtime state is still current.
+
+## Email report
+
+- The owner's supplied `MORNING_REPORT_SPEC (1).md` and accompanying pasted
+  conversation define the requested feature: 08:00 SAST research email,
+  System-tab controls, user trades, Top 5, alerts and outcomes, SENS/news,
+  health, a Monday digest and a separately gated Phase 2 tier-upgrade lane.
+  Their precise acceptance requirements are not replaced by this summary.
+- Development happens in `JSE-Trading-Execution-Dash-dev` on `development`.
+  The System-tab preview and report module are under active development. See
+  `docs/email_report/PLAN.md`, `application/daily_report/`, and
+  `scripts/send_morning_report.py` for actual current status and remaining work.
+- The owner provided a local E: FileHistory environment file. Development
+  `runtime/daily-report/settings.json` holds its path; the file holds Gmail
+  settings. Credentials are never copied to Git, logs or report output. A
+  labelled setup email was accepted by SMTP on 30 November; inbox receipt is
+  not independently confirmed. The current file has no optional portfolio
+  journal token. Do not assume empty journal results mean no trades.
+- `JSE Dash Morning Report` was not registered as of this checkpoint. No
+  operational promotion or restart was performed. The supplied spec gates the
+  separately approved Phase 2 until Phase 1 is live and separately gated.
+
+## OST and ViewPoint
+
+- Use the existing signed-in broker session if present and protect the existing
+  ViewPoint collector/tab. Do not open a duplicate login, place orders, alter
+  account settings, or assume an account application is active. The owner
+  expected futures activation to be checked on 1 December.
+- OST menu **Instruments → Index Futures → Price History → Save To Excel**
+  supplied separate ALMI and ALSI December 2026 daily tables on 30 November.
+  The original files, hashes, date coverage and limitations are recorded in
+  `docs/m3/M3_EXECUTION.md` under “OST history discovery”. They are real
+  broker exports; they do not themselves establish intraday data or automated
+  reuse rights. The final 30 November row was captured during market hours.
+- Broker account costs must be checked in OST's **My Account → Cash → Cost
+  Structure** and the instrument-specific summaries. The owner authorized
+  R12.50 excluding VAT as provisional, with a separate 2 December 09:00 SAST
+  reminder to verify the account page. Do not treat JSE fees as a substitute
+  for broker tariffs or claim complete round-trip costs.
+- Today's 07:30 ShareData receipt and 64 capture files were checked read-only;
+  the current Top 5 capture sessions and radar sessions matched 27 November.
+  The new read-only capture endpoint is development-only until promotion.
+  The missing approved M3 criteria, current account activation, contract
+  tick/roll terms and intraday feed rights still need their own evidence.
+
+## Safety and release
+
+Preserve operational `master`, its dashboard and collector processes, retained
+ViewPoint data and protected research definitions. Broker actions stay manual.
+The original M0 pack and morning-report spec require their operational promotion,
+backup, restart and acceptance gates. A clean development test is not a live
+deployment or proof that emails arrive automatically.

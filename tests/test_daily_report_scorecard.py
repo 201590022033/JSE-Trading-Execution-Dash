@@ -33,6 +33,13 @@ class ScorecardTests(unittest.TestCase):
         self.assertEqual(result['missing_bars'], 1)
         self.assertIsNone(result['best_r'])
 
+    def test_hit_before_gap_keeps_outcome_but_not_full_excursion(self):
+        result = score_event(event(), [bar(5, 105, 99), bar(15, 101, 99)])
+        self.assertEqual(result['outcome'], 'RAN')
+        self.assertEqual(result['missing_bars'], 1)
+        self.assertEqual(result['reason'], 'POST_OUTCOME_GAP')
+        self.assertIsNone(result['best_r'])
+
     def test_tiers_and_unqualified_trace(self):
         trace = event()['trace']
         self.assertEqual(tier(trace), 'FULL')

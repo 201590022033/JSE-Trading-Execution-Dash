@@ -1,3 +1,11 @@
+## Current Project B and email handoff — 30 November 2026
+
+Read `docs/email_report/CONTEXT.md` and `docs/email_report/PLAN.md` before
+repeating Project B or email-report discovery. The owner authorized M1–M6 work
+in the isolated development worktree; the older M2 authorization note below is
+historical. M3 formal foundation acceptance and operational promotion remain
+open. Protect existing broker sessions, data and research gates.
+
 ## Owner-authorized master roadmap — M1 — 29 November 2026
 
 M0 preparation is complete. The owner authorized M1, the existing user-journey

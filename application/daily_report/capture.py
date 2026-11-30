@@ -65,9 +65,13 @@ def latest_capture(root, now):
                             and content.get('acquired_at') == capture.get('acquired_at'))
             except (OSError, ValueError, TypeError, AttributeError):
                 verified = False
-        result[key] = {'state': capture.get('state'), 'last_session': capture.get('last'),
-                       'acquired_at': capture.get('acquired_at'), 'capture_sha256': digest,
-                       'capture_file_verified': verified}
+        if key in result:
+            result[key] = {'state': 'DUPLICATE_IDENTITY', 'capture_file_verified': False}
+        else:
+            result[key] = {'state': capture.get('state'), 'last_session': capture.get('last'),
+                           'acquired_at': capture.get('acquired_at'), 'capture_sha256': digest,
+                           'capture_file_verified': verified}
     return {'state': 'AVAILABLE', 'started_at': receipt['started_at'], 'finished_at': finished.isoformat(),
             'receipt_sha256': sha256(raw).hexdigest(), 'instruments': result,
+            'failed_or_unverified': sum(1 for item in result.values() if item.get('state') != 'CAPTURED' or not item.get('capture_file_verified')),
             'qualification': 'Capture file hash, instrument symbol and last session checked against the refresh receipt; source identity and each raw field were not independently rechecked here.'}
