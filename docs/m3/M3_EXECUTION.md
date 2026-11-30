@@ -36,22 +36,20 @@ roadmap, M0/M2 documents, or the earlier `Intraday Terminal Planning` and
 `Locate Project B` chats. M3 preflight therefore starts with requirements
 recovery; no feature scope is being invented.
 
-The previously inspected signed-in OST page showed a Futures Application
-Received message with activation
-taking up to two business days. The supplied Cost Structure screenshot covers
-cash, equity/warrants, and CFDs but contains no Futures cost row. See
-`docs/m2/M2_SHARED_INTERFACE_COMPATIBILITY.md` and the local task evidence
-`C:\Users\Deon\Documents\Codex\2026-11-29\p\work\m2\OST_COST_STRUCTURE_EVIDENCE.md`.
-ALSI/ALMI data entitlement, quote delay/cost, historical OHLCV, depth, export or
-API access, exact current contract identifiers, multiplier/tick, margins,
-broker fees/VAT, account pass-through and rollover remain unverified. JSE's
-2026 exchange-level on-screen/reported index-futures fee rates were verified;
-see `docs/m3/M3_PREFLIGHT_FINDINGS.md`. The historical JSE ALMI references
-conflict on tick value and are not used as current contract data. The OST cost
-page does not establish which ViewPoint price packages cover futures, and the
-user-provided account cost screenshot has no Futures row. Current-repository
-architecture findings and the public JSE data-licensing gate are recorded in
-`docs/m3/M3_PREFLIGHT_FINDINGS.md`.
+A fresh read-only inspection of the existing signed-in OST session found
+`ALMI DEC-26` and `ALSI DEC-26`, both expiring 17 December 2026, plus displayed
+point multipliers and initial margins. Quote pages returned five-level
+bid/offer panels and a five-minute VWAP chart view, but the quote pane says
+`Live` while the route says delayed. OST also explicitly says this account
+cannot trade Index Futures. Its current Cost Structure page still has no
+Futures row. The Product Registration `Apply` control was not used. See
+`docs/m3/M3_PREFLIGHT_FINDINGS.md` for evidence and limits.
+
+JSE's 2026 exchange-level on-screen/reported index-futures fee rates were
+verified, but broker brokerage/VAT/pass-through, full futures fees, data
+pricing and authorized history/export/API use remain unresolved. Current
+contract tick/minimum move and settlement/roll terms also remain unverified.
+No M3 feature code was added.
 
 ## Boundaries and next action
 

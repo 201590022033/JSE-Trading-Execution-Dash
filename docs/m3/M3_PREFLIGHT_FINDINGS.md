@@ -37,11 +37,11 @@ record preflight evidence only; they do not close any IT package.
 | Package | Preflight result |
 |---|---|
 | IT01 architecture audit | Static boundary audit recorded below; acceptance criteria were not recovered. |
-| IT02 data feasibility | Partial. Exchange products and licensing obligations identified; the user's entitlement, feed and usable history are unverified. |
+| IT02 data feasibility | Partial. OST returned ALMI/ALSI quote pages and five displayed depth levels, but the page's `Live` label conflicts with a delayed-price route and account feed terms/history rights remain unverified. |
 | IT03 charts | Candidate review exists in the M0 report; no library was selected or installed. |
 | IT04 workspace | No detailed layout or journey acceptance was recovered. |
-| IT05 contracts | Blocked on current contract and expiry-specific evidence. |
-| IT06 costs/risk | Partial. The JSE 2026 on-screen/reporting fee rates for equity index futures were found; OST account charges, margin, financing and market-data fees remain unverified. |
+| IT05 contracts | Partial. OST shows the December 2026 contracts, expiry, point multipliers and account margin display; minimum tick and full current contract terms remain unverified. |
+| IT06 costs/risk | Partial. The JSE 2026 exchange rates and OST displayed initial margins were found; the account cost schedule still has no Futures row, and broker charges, financing and market-data fees remain unverified. |
 | IT07–IT14 | No package acceptance claimed. These include research, ticket/stops, demo, replay/paper, session risk, journey and integration. |
 
 ## Current-repository architecture audit
@@ -71,15 +71,17 @@ record preflight evidence only; they do not close any IT package.
 
 | Requirement | Evidence and status |
 |---|---|
-| Futures-account activation | Prior read-only OST page showed **Futures Application Received**, with enabling described as taking up to two business days. This shows application receipt, not present activation. No later authenticated activation check is recorded. |
-| Live/delayed quote entitlement and price | Unverified for ALSI/ALMI. OST's public fees page lists a 15-minute delayed ViewPoint package and live depth tiers, but does not establish which futures contracts those tiers cover. Share/index per-quote prices are not evidence of futures pricing. |
-| Depth, spread, OHLCV, exports/API | No current futures-specific quote showing these fields or terms was obtained. No API, export or historical access right is verified. |
-| Source clocks and bars | Contractual source timestamp basis, interval start/end convention, quote delay, session handling and freshness SLA remain unknown for the intended futures source. |
+| Futures trading permission | The authenticated OST contract pages explicitly say **You are unable to trade “Index Futures” on this account**. The Product Registration page offers an `Enable Futures trading` option and `Apply`; it was left untouched. This is direct evidence that account trading permission is not available in the inspected session. The prior application-received message does not override the current denial. |
+| Futures quote access and classification | OST returned ALMI/ALSI quote pages with a `Bid & Offer (Live)` label and five displayed depth levels at 11:37–11:38 SAST on 30 November 2026. However, the quote route includes `priceTypeSelection=Delayed`, and the product finder defaults to `Delayed`. Treat feed class/paid entitlement as unresolved until OST confirms it; no quote prices were copied into this record. |
+| Chart/history, OHLCV, exports/API | The contract page describes an intraday graph whose blue line is VWAP per 5-minute interval and exposes history controls. This proves a chart view is present, not downloadable 5-minute OHLCV. No historical data range, CSV/API access or reuse right is verified. |
+| Source clocks and bars | OST displayed quote timestamps of 11:37–11:38 SAST, but the contractual source clock, interval start/end convention, delay, session handling and freshness SLA for a permitted research feed remain unknown. |
 | License for a personal research dashboard | JSE's market-data policy treats live derivatives data and non-display use as separately governed. It states that a Non-Display User must enter a JSE Data Agreement and pay the applicable price-list fees; classification and unit count depend on the described use. The public JSE FAQ says its price list and licensed-product details are available in Market Data Connect to data customers; exact prices were not exposed on public pages. Ask JSE to classify this app's mix of chart display and strategy calculations, and confirm fees before using live data. Do not scrape OST or repurpose its screen data. |
 
-The owner's undated OST Cost Structure screenshot shows account-specific cash,
-equity/warrants and CFD rows, but no Futures row. It does not verify any
-ALSI/ALMI fee, margin, VAT, spread, finance or market-data charge. Its CFD
+The owner's undated OST Cost Structure screenshot and the current signed-in
+Cost Structure page inspected on 30 November show cash, equity/warrants and CFD
+rows but no Futures row. This confirms that the account page does not present a
+Futures fee schedule. It does not establish per-side futures brokerage, VAT,
+exchange-fee pass-through, spread, financing or market-data charges. CFD
 values must not be applied to futures.
 
 ### Exchange fee component
@@ -90,14 +92,31 @@ basis points for reported trades. It says the clearing fee is included in the
 fee charged by the JSE for derivative trading. This verifies an exchange-level
 rate component only. It does not establish the exact cost debited by Standard
 Bank for this account, any broker fee/VAT treatment, or whether fees are
-bundled. The OST screenshot still has no Futures schedule, so no full
+bundled. The inspected OST schedule still has no Futures row, so no full
 round-trip cost can be calculated or stored as verified.
 
 ### Contract evidence and limits
 
+The authenticated OST Index Futures catalogue and contract pages inspected on
+30 November 2026 list `ALMI DEC-26` and `ALSI DEC-26`, both with displayed expiry
+17 December 2026, underlying `TOP 40 - (TRADEABLE)`, and status `Trading/Open`.
+The account pages display initial margin of R13,618.50 for ALMI and R136,185.00
+for ALSI. Their contract detail shows 1 rand per point for ALMI and 10 rand per
+point for ALSI; both show 7.46-times gearing. These are time-sensitive OST
+display values, not a fixed margin promise or permission to trade. No minimum
+price movement/tick, current settlement procedure, daily limit or rollover
+rule was established. The Product Registration form was not submitted.
+
+The OST quote pages returned a five-level bid/offer panel, chart controls for
+intraday through longer history, and a graph described as VWAP per 5-minute
+interval. The quote pane labels itself `Live`, while its URL identifies a
+delayed price selection. Do not classify this as an approved live feed or
+exportable historical series until OST resolves that discrepancy in writing.
+
 The public OST futures page lists ALSI and ALMI, but also presents changeable
 example margin/cost figures. Its margin text says requirements can change with
-SAFEX. These examples are not treated as current account terms.
+SAFEX. Those public examples are not substituted for the account-specific
+values above.
 
 The JSE's public index-futures fact sheet is dated August 2012. It lists ALSI
 as R10 per point and ALMI as R1 per point, with quarterly expiry conventions.
@@ -111,19 +130,23 @@ them.
 ## Gate decision and next evidence
 
 **M3 feature implementation is not cleared by this preflight.** The full
-approved M3 scope and package map are absent; licensed futures data and current
-contract/cost terms are also unverified. Keep all 14 IT packages open until
-their acceptance mapping is approved and evidenced.
+approved M3 scope and package map are absent. OST quote views are available,
+but the account explicitly cannot trade Index Futures, feed classification and
+history rights are unresolved, and the Futures cost schedule is absent. Keep
+all 14 IT packages open until acceptance mapping and data/contract/cost terms
+are approved and evidenced.
 
 To clear the external gates, obtain a current answer from OST/JSE covering:
 
-1. whether the Futures application is active for this account and which ALMI/
-   ALSI maturities are enabled;
+1. whether the futures trading application has completed, which ALMI/ALSI
+   maturities are enabled, and why the account currently receives the Index
+   Futures trading-denied message;
 2. the current broker margin, per-side brokerage, VAT, exchange/clearing
    charge pass-through or bundling, spread treatment,
    financing/variation-margin rules and any other account fees;
-3. whether ViewPoint gives futures Level 1 or Level 5 depth, quote delay and
-   per-quote/package pricing, and whether the quote can be exported;
+3. whether the five-level futures quote pane is delayed or live, which
+   ViewPoint level/package applies to futures, the per-quote/package charge,
+   and whether the quote/history can be exported;
 4. whether futures OHLCV and historical data are available, the date range and
    timestamps, and whether storage/use in a personal research dashboard is
    permitted;
