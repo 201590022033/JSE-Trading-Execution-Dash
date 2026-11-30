@@ -107,6 +107,8 @@ from application.opportunities.swing_research_api import create_research_bluepri
 app.register_blueprint(create_research_blueprint(runtime_repository))
 from application.opportunities.local_backtest_reports import create_local_backtest_blueprint
 app.register_blueprint(create_local_backtest_blueprint())
+from project_b_paper import paper_workspace
+app.register_blueprint(paper_workspace)
 from application.backtest_lab.blueprint import create_backtest_lab_blueprint
 backtest_lab = create_backtest_lab_blueprint(radar_factory=strategy_radar_service)
 app.register_blueprint(backtest_lab)

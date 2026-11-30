@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ALMI paper fills | Project B</title>
+<style>body{font:1rem/1.5 system-ui,sans-serif;background:#191923;color:#eee;margin:auto;max-width:36rem;padding:2rem}label{display:grid;margin:1rem 0;gap:.3rem}input,select,button{font:inherit;padding:.55rem}button{background:#c5b6ff;border:0;border-radius:.3rem}a{color:#c5b6ff}</style>
+<main><a href="/">Dashboard</a><h1>ALMI paper fills</h1>
+<p>December 2026 contract · R1 per index point. Enter simulated opening and closing fills to review one paper trade.</p>
+<form method="post"><label>Direction<select name="side">{% for side in ['long','short'] %}<option value="{{side}}" {% if request.form.get('side') == side %}selected{% endif %}>{{side|title}}</option>{% endfor %}</select></label>
+<label>Contracts (1–100,000)<input name="quantity" type="number" min="1" max="100000" required value="{{request.form.get('quantity','1')}}"></label>
+{% for key,label in [('entry','Opening fill'),('exit','Closing fill')] %}<label>{{label}} in index points (up to 10,000,000)<input name="{{key}}" type="number" step="any" min="0.000001" max="10000000" required value="{{request.form.get(key,'')}}"></label>{% endfor %}
+<button>Calculate paper result</button></form>
+{% if error %}<p role="alert">{{error}}</p>{% endif %}
+{% if result %}<section><h2>Paper result</h2><p>Gross P&amp;L <strong>R{{'%.2f'|format(result.gross)}}</strong></p><p>Provisional brokerage for both legs <strong>R{{'%.2f'|format(result.brokerage)}} ex VAT</strong></p><p>Net P&amp;L unavailable pending complete costs. This preview is unsaved.</p></section>{% endif %}</main></html>

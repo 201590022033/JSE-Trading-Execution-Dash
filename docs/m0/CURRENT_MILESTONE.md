@@ -1,3 +1,7 @@
+## Latest Project B handoff
+
+M5 is active for independent paper workflow development under the owner fallback instruction. M3 foundation acceptance and M4 empirical validation remain open. M6 is pending. Earlier entries below are historical. See docs/m5/M5_EXECUTION.md.
+
 # Master roadmap current checkpoint
 
 Version 0.7, 30 November 2026.

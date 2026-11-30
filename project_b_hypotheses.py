@@ -244,7 +244,7 @@ def evaluate_hypothesis(hypothesis_id, instrument_id, bars, decision_time,
             side = 1
         elif hypothesis_id == 'impulse_short' and move <= -threshold:
             side = -1
-        inputs = tuple(selected[-max(config.atr_period + 1, lookback + 1):])
+        inputs = tuple(selected[-max(config.atr_period + 2, lookback + 1):])
 
     return _result(hypothesis_id, instrument_id, session, current, side,
                    values, inputs)
@@ -257,7 +257,10 @@ def apply_alsi_confirmation(primary: HypothesisSignal, alsi: HypothesisSignal | 
     if alsi is None or not alsi.available:
         reason = 'ALSI_CONFIRMATION_UNAVAILABLE'
         ids = primary.input_record_ids
-    elif (alsi.instrument_id == primary.instrument_id or
+    elif (not primary.instrument_id.startswith("ALMI_") or
+          alsi.instrument_id != "ALSI_" + primary.instrument_id[5:] or
+          alsi.session_id != primary.session_id or
+          alsi.instrument_id == primary.instrument_id or
           alsi.hypothesis_id != primary.hypothesis_id or
           alsi.event_time != primary.event_time or
           alsi.decision_time != primary.decision_time or

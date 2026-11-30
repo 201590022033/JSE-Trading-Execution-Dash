@@ -89,7 +89,7 @@ def transition_cost(schedule, previous_contracts, target_contracts, price):
     values = (previous_contracts, target_contracts, price)
     if any(isinstance(x, bool) or not math.isfinite(x) for x in values) or price <= 0:
         raise ValueError('Positions and price must be finite; price must be positive')
-    if any(not math.isclose(x, round(x), abs_tol=1e-8) for x in values[:2]):
+    if any(x != round(x) for x in values[:2]):
         raise ValueError('Index futures positions must use whole contracts')
     turnover = abs(target_contracts - previous_contracts)
     if turnover == 0:
