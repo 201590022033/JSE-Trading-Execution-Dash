@@ -1,6 +1,6 @@
 # JSE dashboard roadmap checkpoint
 
-Version 0.3, 30 November 2026.
+Version 0.4, 30 November 2026.
 
 M0 prepares and proves a safe local development workflow. M1 audits existing
 user journeys and repairs. M2 verifies shared interfaces. M3–M6 cover Project B.
@@ -9,7 +9,10 @@ and named milestones retain their own status. The owner authorized M1 on
 29 November 2026 after M0 acceptance. M1 runs only in the existing isolated
 `development` worktree. The owner authorized master-roadmap M2 on 30 November
 2026; that compatibility review is complete in the same isolated worktree.
-M3 and later milestones remain inactive.
+The owner authorized Project B M3 on 30 November 2026. M3 preflight is active
+in the isolated development worktree; M4–M6 remain inactive and require
+separate authorization. M3 feature implementation starts only after the
+detailed approved Project B scope and required data/contract gates are verified.
 
 Project C notification planning was added on 30 November 2026 in
 `docs/m0/PROJECT_C_REQUIREMENTS.md`. It is a cross-cutting planning seed; its
@@ -29,5 +32,6 @@ Master-roadmap M2 shared-interface verification is complete under the owner's
 `docs/m2/M2_EXECUTION.md` and `docs/m2/M2_SHARED_INTERFACE_COMPATIBILITY.md`.
 The unidentified 27 November manual research sign-off and missing verified
 morning five-minute ViewPoint import remain operational promotion holds. They
-do not change the M1 result or the isolated M2 result. M3 and later milestones
-remain inactive and require separate owner authorization.
+do not change the M1 result or the isolated M2 result. Project B M3 preflight is
+authorized and active; no M3 feature implementation or operational promotion
+has started. M4–M6 remain inactive and require separate owner authorization.

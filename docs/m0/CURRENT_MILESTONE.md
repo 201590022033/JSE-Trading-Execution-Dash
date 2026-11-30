@@ -1,6 +1,6 @@
 # Master roadmap current checkpoint
 
-Version 0.6, 30 November 2026.
+Version 0.7, 30 November 2026.
 
 M0 passed G00–G08 and is complete. M1 existing user-journey audit and repairs
 is complete in the isolated `development` worktree. It is a separate
@@ -10,6 +10,13 @@ verification, on 30 November 2026 in the isolated `development` worktree. M2
 is complete; see `docs/m2/M2_EXECUTION.md`. Strategy Radar M2 and other
 historical M2 labels are separate milestones. See `docs/m1/M1_EXECUTION.md`
 for M1 validation and remaining operational research holds.
+
+The owner authorized Project B master-roadmap M3 on 30 November 2026. M3
+preflight is active in the isolated `development` worktree. Its first gate is
+recovering the detailed approved Project B requirements and validating data,
+contract and cost prerequisites. Feature implementation and operational
+promotion have not started. M4–M6 remain inactive. See
+`docs/m3/M3_EXECUTION.md`.
 
 M0 preparation passed G00–G08 for isolated development. Its ledger and report are in the separate Codex
 task workspace for 29 November 2026. The owner approved `3127ba9` as the
@@ -26,4 +33,5 @@ receipts, with no verified five-minute ViewPoint import that morning. The
 unidentified historical manual sign-off remains a hold on operational
 baseline promotion. The controller is a synthetic preparation proof. M1's
 separate authorization was received and M1 is complete. M2 does not promote
-the operational baseline or close the remaining research holds.
+the operational baseline or close the remaining research holds. Project B M3
+preflight is active; M4–M6 are inactive.
