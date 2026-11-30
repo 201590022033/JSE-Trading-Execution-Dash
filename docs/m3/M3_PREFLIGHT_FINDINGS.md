@@ -264,3 +264,18 @@ and archived ChatGPT/Codex histories and the accessible Projects A & B Space
 were also exhausted for this scope. No Project B M3 acceptance artifact was
 recovered in those sources; the planning-draft B1–B6 table remains unapproved
 for this mapping.
+
+### Data prerequisite inventory — 30 November 2026, 14:52 SAST
+
+The M2 downstream gate was checked against available local artifacts. It
+requires approved detailed requirements; ALMI/ALSI contract identities;
+licensed data coverage and source clocks; spread/depth semantics; rollover;
+and broker unit and fee evidence. A targeted read-only scan found no
+ALMI/ALSI/futures-labelled datasets in either runtime tree or Downloads. The
+121 downloaded CSV files contained no ALMI or ALSI symbol strings. The
+operational ViewPoint collection manifest contained no such references and
+was last modified on 20 November. This search does not exclude unlabelled
+exports elsewhere and cannot establish licensing or reuse rights. The data
+gate therefore remains OPEN. No operational database, process, feed, browser,
+account, or broker state was accessed or changed. M3 remains PREFLIGHT
+CHECKPOINTED; FORMAL FOUNDATION ACCEPTANCE OPEN, with no promotion.

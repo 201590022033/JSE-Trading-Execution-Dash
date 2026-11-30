@@ -107,3 +107,20 @@ does not retroactively assert M3 foundation acceptance.
   from the planning-draft B1–B6 table. M3 remains open pending the missing
   approved criteria and the already-recorded account-dependent data, contract,
   and cost review.
+
+## Data-prerequisite inventory — 30 November 2026, 14:52 SAST
+
+- Rechecked the M2 downstream entry gate: M3 requires approved detailed
+  requirements, ALMI/ALSI contract identities, licensed data coverage and
+  source clocks, spread/depth semantics, rollover handling, and broker unit
+  and fee evidence.
+- A targeted read-only scan found no ALMI/ALSI/futures-labelled datasets in
+  either runtime tree or Downloads. The 121 downloaded CSV files contained no
+  ALMI or ALSI symbol strings. The operational ViewPoint collection manifest
+  had no such references and was last modified on 20 November.
+- This inventory cannot rule out unlabelled exports elsewhere and does not
+  establish data licensing or reuse rights. Therefore the data prerequisite
+  remains OPEN. No operational database, process, feed, browser, account, or
+  broker state was accessed or changed.
+- **Decision:** Keep M3 at PREFLIGHT CHECKPOINTED; FORMAL FOUNDATION
+  ACCEPTANCE OPEN. Do not promote on this evidence.
