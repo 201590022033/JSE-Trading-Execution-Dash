@@ -279,3 +279,41 @@ exports elsewhere and cannot establish licensing or reuse rights. The data
 gate therefore remains OPEN. No operational database, process, feed, browser,
 account, or broker state was accessed or changed. M3 remains PREFLIGHT
 CHECKPOINTED; FORMAL FOUNDATION ACCEPTANCE OPEN, with no promotion.
+
+### Public prerequisite-source review — 30 November 2026, 14:55 SAST
+
+The public sources below refine the gate inventory without closing any
+account-specific or license-dependent gate:
+
+- The JSE August 2012 index-futures sheet identifies ALMI as the FTSE/JSE Top
+  40 Mini future on J200 at R1 per point. Standard Bank's public futures page
+  describes ALMI at R1 per point and ALSI at R10 per point. A prior read-only
+  OST review on 30 November observed `ALMI DEC-26` and `ALSI DEC-26` listings.
+  This documents product identity and the observed listing, not current terms
+  or account trading authority.
+- The official JSE documents conflict on ALMI's minimum on-screen movement:
+  the August 2012 sheet says one point (R10), while its 2010 ALMI notice says
+  one point equals R1. The old notice and later sheet also describe different
+  expiry valuation timings. Treat exact tick, expiry clock and roll rule as
+  unresolved until current contract reference/specification evidence is
+  obtained; do not infer a current setting from these old sources.
+- JSE's historical market-data page says Equity Derivatives historical tick
+  data includes full-depth Level 2 order-book messages and is offered through
+  CME DataMine. JSE's Market Data Policies describe an ad-hoc historical-data
+  purchase process that requires the requested range and intended use, and
+  constrain use under the applicable data agreement. Public non-live
+  derivatives reports provide daily statistics/reference products, not the
+  required licensed intraday depth/history. No applicable subscription,
+  instrument/date coverage, sample, source timestamp basis or reuse rights
+  were found in local artifacts. No data was purchased or subscribed to.
+- Standard Bank's public fees page currently lists Index Futures brokerage at
+  R12.50 per contract plus VAT. The user's accepted R12.50 ex-VAT input remains
+  provisional pending the scheduled 2 December 09:00 SAST account Cost
+  Structure review. The supplied account screenshot contains no Futures row;
+  exchange-fee pass-through and total round-trip costs are unconfirmed.
+
+Sources: [JSE 2012 index-futures specifications](https://www.jse.co.za/sites/default/files/jse_document_manager/RW/Internal/Equity%20Index%20Futures/ContractSpecifications.pdf), [JSE 2010 ALMI notice](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/NoteF4384.pdf), [Standard Bank futures page](https://onlinesharetrading.standardbank.co.za/standimg/OST/futures.html), [Standard Bank fees page](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html), [JSE historical data page](https://www.jse.co.za/market-data/historical-market-data), and [JSE Market Data Policies](https://www.jse.co.za/sites/default/files/media/documents/jse-market-data-policies/JSE%20Market%20Data%20Policies%20v5.0.pdf).
+
+No operational system, browser, OST account, subscription, or broker state
+was changed during this public-source review. M3 foundation acceptance remains
+OPEN.

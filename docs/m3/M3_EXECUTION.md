@@ -124,3 +124,39 @@ does not retroactively assert M3 foundation acceptance.
   broker state was accessed or changed.
 - **Decision:** Keep M3 at PREFLIGHT CHECKPOINTED; FORMAL FOUNDATION
   ACCEPTANCE OPEN. Do not promote on this evidence.
+
+## Public prerequisite-source review — 30 November 2026, 14:55 SAST
+
+- **Contract identity:** the JSE's August 2012 index-futures sheet identifies
+  ALMI as the FTSE/JSE Top 40 Mini future, underlying J200, at R1 per point;
+  Standard Bank's public futures page describes ALMI at R1 per point and
+  ALSI at R10 per point. A prior read-only OST review on 30 November observed
+  the account's `ALMI DEC-26` and `ALSI DEC-26` listings. This establishes the
+  product relationship and observed listing, not current exchange terms or
+  account trading authority.
+- **Tick and expiry remain unverified:** the JSE 2012 ALMI sheet says a
+  one-point on-screen move is R10, while the JSE's 2010 ALMI notice says one
+  index point equals R1. The 2010 notice's expiry valuation time also differs
+  from the later sheet's quarterly auction description. Do not silently
+  select a tick, expiry clock, or roll rule from these conflicting and old
+  documents. Obtain current contract reference/specification evidence.
+- **Research data path identified, rights not established:** JSE describes
+  historical equity-derivatives tick data containing full-depth Level 2 order
+  book events via CME DataMine. Its policy requires an ad-hoc purchase with
+  the data range and intended use specified; use remains subject to the
+  applicable JSE data agreement. The public reports/specs also describe
+  non-live end-of-day statistics and reference products, which are not a
+  substitute for licensed intraday depth/history. No applicable subscription,
+  instrument/date coverage, delivery sample, timestamp basis, or reuse rights
+  were found locally. No purchase or subscription was made.
+- **Cost basis:** the current public OST fees page lists Index Futures
+  brokerage at R12.50 per contract plus VAT. Keep the previously authorized
+  R12.50 ex-VAT model input explicitly provisional until the account's
+  My Account → Cash → Cost Structure page is rechecked on 2 December at 09:00
+  SAST. The supplied account screenshot has no Futures row; exchange pass-through
+  fees and total round-trip charges are still unconfirmed.
+- Relevant sources: [JSE 2012 index-futures specifications](https://www.jse.co.za/sites/default/files/jse_document_manager/RW/Internal/Equity%20Index%20Futures/ContractSpecifications.pdf), [JSE 2010 ALMI notice](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/NoteF4384.pdf), [Standard Bank futures page](https://onlinesharetrading.standardbank.co.za/standimg/OST/futures.html), [Standard Bank fees page](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html), [JSE historical data page](https://www.jse.co.za/market-data/historical-market-data), and [JSE Market Data Policies](https://www.jse.co.za/sites/default/files/media/documents/jse-market-data-policies/JSE%20Market%20Data%20Policies%20v5.0.pdf).
+- **Decision:** product identity and a public broker-fee reference are
+  documented, but current tick/expiry/roll terms, licensed usable history,
+  source clock and account-specific full costs remain OPEN. No account or
+  operational state was touched; M3 remains unpromoted.
