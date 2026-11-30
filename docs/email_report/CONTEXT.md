@@ -42,6 +42,12 @@ are checkpoints, not claims that historical runtime state is still current.
   A mocked Task Scheduler fixture checked installation settings, duplicate
   refusal, owned removal and protection of unrelated tasks. It did not register
   or remove an actual Windows task. This supersedes the `2c76e79` proposal.
+- The report now builds a partial freshness summary from the radar, capture,
+  monitor and cached-news values already read for the report. It does not call
+  the existing dashboard freshness route that initializes stores, and labels
+  its narrower coverage explicitly. A copied-data integration on 1 December
+  produced five radar clocks, monitor status and the expected missing current
+  capture before the morning refresh. This supersedes the `1c7fd82` proposal.
 
 ## OST and ViewPoint
 

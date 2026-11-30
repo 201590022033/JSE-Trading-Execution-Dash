@@ -53,7 +53,6 @@ def collect(session=None, journal_token=None):
     radar_ready = readiness.get('state') == 'AVAILABLE' and readiness.get('data', {}).get('ready') is True
     repository_safe = readiness.get('state') == 'AVAILABLE' and readiness.get('data', {}).get('repository_reads_safe') is True
     # The existing freshness GET initializes several stores; do not call it.
-    result['freshness'] = {'state': 'UNAVAILABLE', 'reason': 'READ_ONLY_FRESHNESS_ENDPOINT_UNAVAILABLE'}
     for name, path in ENDPOINTS.items():
         if name != 'health':
             result[name] = ({'state': 'UNAVAILABLE', 'reason': 'RADAR_SERVICE_NOT_READY'}
@@ -97,4 +96,6 @@ def collect(session=None, journal_token=None):
             evaluation = result.get('swing', {}).get('data', {}).get('evaluations', {}).get(instrument, {})
             if watch.get('pinned') or watch.get('state') in ('DEVELOPING', 'ENTRY_MET') or evaluation.get('entry_conditions_met') is True:
                 result['proposals'][instrument] = read('/api/v1/strategy-radar/research-proposal/' + encoded + '?product=CASH_SHARE')
+    from .freshness_snapshot import summarize
+    result['freshness'] = summarize(result, session)
     return result

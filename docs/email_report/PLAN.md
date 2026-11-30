@@ -81,7 +81,8 @@ The report now checks radar readiness before using radar GETs, including during
 freshness retries. The old dashboard freshness GET constructs SQLite stores,
 and the ordinary news GET can launch a scan and persistence, so the report
 does not call either. It reads the existing news cache via a new local endpoint
-and labels freshness detail unavailable. Repository-backed reads are currently
+and derives a partial freshness view from sources it has already read, with
+broader coverage explicitly marked unavailable. Repository-backed reads are currently
 permitted only for the existing PostgreSQL configuration; SQLite repository
 construction can initialize schema and is therefore treated as unavailable.
 These development endpoints are not present on operational master yet.

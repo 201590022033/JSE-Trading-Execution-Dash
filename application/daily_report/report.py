@@ -101,6 +101,9 @@ def build(sources, now, previous=None):
     swing = _data(sources, 'swing').get('evaluations', {})
     warnings = [f'{key}: no data' for key in ('watches', 'swing', 'monitor', 'freshness', 'news', 'calendar')
                 if (sources.get(key) or {}).get('state') != 'AVAILABLE']
+    freshness_detail = _data(sources, 'freshness')
+    if freshness_detail.get('state') == 'PARTIAL':
+        warnings.append('Freshness summary covers retained report sources only; broader dashboard coverage is unavailable.')
     from .schedule import freshness
     capture_comparison = freshness(sources, session, now)
     if capture_comparison != 'FRESH':
@@ -304,7 +307,8 @@ def build(sources, now, previous=None):
               'news_last_success': news_feed.get('last_success'), 'news_state': news_feed.get('state'),
               'capture_state': capture_status.get('state') or 'UNAVAILABLE',
               'capture_finished_at': capture_status.get('finished_at'), 'capture_failures': capture_status.get('failed_or_unverified'),
-              'daily_source_receipts': feed_clocks}
+              'daily_source_receipts': feed_clocks,
+              'freshness_checks': freshness_detail.get('checks') or []}
     return {'schema': 'daily-report-v1', 'generated_at': now.isoformat(), 'session': session,
             'dashboard_unreachable': False, 'warnings': warnings, 'cards': cards, 'changes': changes,
             'events_today': events, 'events_upcoming': upcoming, 'issuer_items': issuer_items, 'scorecard': scored, 'headlines': headlines,
@@ -452,6 +456,8 @@ def render(report):
               'Conditional cash references use the dashboard scenario: R5000 price-risk budget, R100000 cap, 0.5% brokerage and 20 bps spread.',
               'Breakout and EMA20 reclaim share a checklist row; either can pass.',
               'Open the dashboard: http://localhost:5000/']
+    for check in health.get('freshness_checks', []):
+        lines.append(f"Freshness · {check.get('source') or 'unknown source'}{(' · ' + str(check['instrument'])) if check.get('instrument') else ''}: {check.get('state') or 'UNKNOWN'} at {check.get('observed') or 'unknown'}")
     if datetime.fromisoformat(report['generated_at']).astimezone(SAST).year == 2027:
         lines.append('2027 report calendar: South African public holidays and independent JSE market listings; exceptional closures may change.')
     # Keep provider clocks separate rather than implying any one receipt is

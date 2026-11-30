@@ -86,6 +86,15 @@ class ReportTests(unittest.TestCase):
         self.assertIn('OIL: no data · 0 mentions', plain)
         self.assertEqual(report['topic_sentiment'][0]['score'], -.4)
 
+    def test_partial_freshness_renders_observed_source_and_limit(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        source = {'state': 'PARTIAL', 'checks': [{'source': 'radar daily', 'instrument': 'MTN',
+                                                  'state': 'STALE', 'observed': '2026-11-26'}]}
+        report = build({'health': available({'status': 'ok'}), 'freshness': available(source)}, now)
+        plain = render(report)[1]
+        self.assertIn('Freshness summary covers retained report sources only', plain)
+        self.assertIn('Freshness · radar daily · MTN: STALE at 2026-11-26', plain)
+
     def test_non_five_minute_events_are_not_misclassified(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
         events = [{'id': 1, 'instrument': 'VOD', 'observed_at': '2026-11-27T08:00:00+00:00',

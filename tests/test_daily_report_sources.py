@@ -21,7 +21,7 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn('/api/v1/data-freshness', paths)
         self.assertNotIn('/api/feed/news', paths)
         self.assertNotIn('/api/market-intelligence/research-calendar', paths)
-        self.assertEqual(result['freshness']['reason'], 'READ_ONLY_FRESHNESS_ENDPOINT_UNAVAILABLE')
+        self.assertEqual(result['freshness']['reason'], 'NO_REPORT_SOURCE_CLOCKS')
 
     @patch('application.daily_report.sources.read')
     def test_empty_cached_news_is_not_reported_as_available(self, read_source):
