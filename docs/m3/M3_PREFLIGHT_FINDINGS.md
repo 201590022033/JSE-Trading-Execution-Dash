@@ -38,6 +38,11 @@ authorizes this milestone, but the draft does not supply its missing detailed
 acceptance criteria. It is recorded as planning evidence, not as a substitute
 for that approval.
 
+A read-only path inventory across local Git refs found no separate Project B
+acceptance or milestone-mapping document; the only other repository file named
+M3 is the unrelated Strategy Radar milestone. The M0/M2 preparation workspace
+likewise contains only the provisional Project B seed.
+
 ### Project B package status
 
 The seed does not map the packages to master-roadmap milestones. These rows
@@ -147,6 +152,13 @@ expiry-specific contract identifiers, tick, margin, settlement or rollover
 terms. No production or research contract definition has been created from
 them.
 
+The current public JSE Equity Derivatives overview describes quarterly
+close-out at 12:00 on the third Thursday and daily variation margin. The public
+Derivatives Rules PDF reviewed is dated 22 October 2021 and provides general
+mark-to-market and variation-margin rules, not an ALMI-specific tick. The
+current product overview corroborates general market mechanics but does not
+repair the product-level contract-specification gap.
+
 ## Gate decision and next evidence
 
 **M3 feature implementation is not cleared by this preflight.** The full
@@ -191,6 +203,7 @@ replace written confirmation of current terms.
 - [Standard Bank OST futures](https://onlinesharetrading.standardbank.co.za/pages/OST/futures.html) — public brokerage, point values, quarterly expiry, rollover statement and changeable margin terms; not account-specific confirmation.
 - [Standard Bank OST fees and costs](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html) — public index-futures brokerage of R12.50 per contract plus VAT and generic index-quote tariff; not proof of this account's fees or futures quote entitlement.
 - [JSE Equity Derivatives](https://www.jse.co.za/trade/derivitive-market/equity-derivatives) — public market overview describes quarterly close-out at 12:00 on the third Thursday and daily variation margin; contract-level rules still need current confirmation.
+- [JSE Derivatives Rules (22 October 2021)](https://www.jse.co.za/sites/default/files/media/documents/market-regulation/Derivatives%20Rules_0.pdf) — general mark-to-market and variation-margin framework; no ALMI-specific minimum tick specification was found.
 - [JSE Market Notice 371/2025: 2026 Equity Derivatives fee changes](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/JSE%20Market%20Notice%2037125%20EDM%20-%20Equity%20Derivatives%20Market%20Price%20Changes%20for%202026.pdf) — current exchange-level on-screen and reported index-futures rates; not a complete OST account schedule.
 - [JSE Index Futures Contract Specifications (August 2012)](https://www.jse.co.za/sites/default/files/jse_document_manager/RW/Internal/Equity%20Index%20Futures/ContractSpecifications.pdf) — historical multiplier/expiry reference; not current validation.
 - [JSE Market Notice F4384 (2010)](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/NoteF4384.pdf) — historical ALMI notice with the conflicting tick-value statement.
