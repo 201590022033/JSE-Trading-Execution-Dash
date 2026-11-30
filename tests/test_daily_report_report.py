@@ -30,6 +30,37 @@ class ReportTests(unittest.TestCase):
         self.assertIn('&lt;script&gt;', html)
         self.assertIn('no data', plain)
 
+    def test_journal_uses_only_allowlisted_trade_fields(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        sources = {'health': available({'status': 'ok'}),
+                   'journal': {'state': 'AVAILABLE', 'data': [
+                       {'entry': {'instrument': 'VOD', 'direction': 'LONG', 'quantity': 3,
+                                  'entry_price': 100, 'opened_at': '2026-11-27T10:00:00+02:00',
+                                  'notes': 'My idea 123456789', 'account_key': 'private-key',
+                                  'broker_reference': 'private-reference'},
+                        'closure': {'closed_at': '2026-11-27T14:00:00+02:00', 'exit_price': 105, 'net_pnl': 12},
+                        'r_multiple': 1.2}]}}
+        report = build(sources, now)
+        _, plain, _ = render(report)
+        self.assertIn('My idea [number redacted]', plain)
+        self.assertNotIn('private-key', plain)
+        self.assertNotIn('private-reference', str(report))
+        self.assertIn('costs no data', plain)
+
+    def test_issuer_news_uses_observation_not_publication_for_window(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        sources = {'health': available({'status': 'ok'}), 'issuer_news': {'VOD': available({
+            'state': 'AVAILABLE', 'items': [
+                {'headline': 'New report', 'observed_at': '2026-11-30T05:00:00+00:00',
+                 'published_at': None, 'source_kind': 'RETAINED_SENS',
+                 'source_url': 'https://example.com/news?token=private&article=4'},
+                {'headline': 'Old report', 'observed_at': '2026-11-27T12:00:00+00:00',
+                 'source_kind': 'RETAINED_SENS'}]})}}
+        report = build(sources, now)
+        self.assertEqual([i['headline'] for i in report['issuer_items']], ['New report'])
+        self.assertEqual(report['issuer_items'][0]['url'], 'https://example.com/news?article=4')
+        self.assertNotIn('private', str(report))
+
 
 if __name__ == '__main__':
     unittest.main()

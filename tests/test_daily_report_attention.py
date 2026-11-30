@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timezone
-from application.daily_report.attention import attention, select_headlines
+from application.daily_report.attention import attention, select_headlines, settings
 
 
 class AttentionTests(unittest.TestCase):
@@ -27,6 +27,17 @@ class AttentionTests(unittest.TestCase):
     def test_arrival_is_not_guessed_from_publication(self):
         row = attention({'headline': 'news', 'timestamp': '2026-11-30T10:00:00+00:00'}, [], datetime.now(timezone.utc))
         self.assertIsNone(row['components']['recency'])
+
+    def test_model_only_and_display_floor_are_counted(self):
+        config = settings()
+        config['NEWS_REQUIRE_MODEL_ANALYSIS'] = True
+        items = [{'headline': 'VOD result', 'sentiment': 'bullish', 'score': .9, 'analysis_provider': 'keywords'},
+                 {'headline': 'unknown', 'sentiment': 'bullish', 'score': .9, 'analysis_provider': 'model'}]
+        config['display_floor'] = 99
+        result = select_headlines(items, [{'instrument': 'VOD'}], None, config=config)
+        self.assertEqual(result['model_excluded'], 1)
+        self.assertEqual(result['below_display_floor'], 1)
+        self.assertEqual(result['items'], [])
 
 
 if __name__ == '__main__':

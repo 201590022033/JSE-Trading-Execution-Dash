@@ -2,7 +2,8 @@
 from pathlib import Path
 
 KEYS = frozenset({'JSE_REPORT_SMTP_HOST', 'JSE_REPORT_SMTP_PORT', 'JSE_REPORT_SMTP_USER',
-                  'JSE_REPORT_SMTP_PASSWORD', 'JSE_REPORT_FROM', 'JSE_REPORT_TO'})
+                  'JSE_REPORT_SMTP_PASSWORD', 'JSE_REPORT_FROM', 'JSE_REPORT_TO',
+                  'JSE_REPORT_JOURNAL_TOKEN'})
 
 
 def load_mail_env(path):

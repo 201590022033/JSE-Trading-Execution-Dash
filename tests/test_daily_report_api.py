@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from flask import Flask
 from application.daily_report.api import create_daily_report_blueprint
@@ -18,10 +19,12 @@ class ApiTests(unittest.TestCase):
         path.write_text('JSE_REPORT_SMTP_USER=u\nJSE_REPORT_SMTP_PASSWORD=hidden-secret\nJSE_REPORT_FROM=a@example.test\nJSE_REPORT_TO=b@example.test\n')
         response = self.client.post('/api/v1/daily-report/config', json={'env_file': str(path)}, base_url='http://localhost')
         self.assertEqual(response.status_code, 200)
-        response = self.client.get('/api/v1/daily-report/status', base_url='http://localhost')
+        with patch('application.daily_report.api.subprocess.run') as query:
+            query.return_value.returncode = 1
+            response = self.client.get('/api/v1/daily-report/status', base_url='http://localhost')
         self.assertTrue(response.json['configured'])
         self.assertNotIn(b'hidden-secret', response.data)
-        self.assertFalse(response.json['scheduled'])
+        self.assertIsNone(response.json['scheduled'])
 
     def test_rejects_cross_origin_and_rebinding(self):
         path = '/api/v1/daily-report/run'

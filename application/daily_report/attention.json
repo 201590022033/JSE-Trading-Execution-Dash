@@ -1,8 +1,8 @@
 {
-  "weights": {"issuer_match": 35, "item_type": 30, "source_authority": 20, "recency": 10, "corroboration": 5},
+  "weights": {"W_ISSUER_MATCH": 35, "W_ITEM_TYPE": 30, "W_SOURCE_AUTHORITY": 20, "W_RECENCY": 10, "W_CORROBORATION": 5},
   "headline_types": {"trading statement": 1.0, "profit warning": 1.0, "results": 0.9, "acquisition": 0.9, "disposal": 0.9, "dividend": 0.8, "cautionary": 0.8, "guidance": 0.8, "dealing in securities": 0.6, "appointment": 0.3},
   "unclassified_value": 0.5,
   "display_floor": 0,
-  "sentiment_min_abs": 0.63,
-  "require_model_analysis": false
+  "NEWS_SENTIMENT_MIN_ABS": 0.63,
+  "NEWS_REQUIRE_MODEL_ANALYSIS": false
 }

@@ -59,3 +59,30 @@ The first preview is an incomplete development artifact under ignored
 `runtime/daily-report/`; it is not a sent report or a previous-report baseline.
 The builder currently displays explicit no-data states for incomplete sections.
 No scheduled task or production service was changed.
+
+## Development checkpoint — 30 November 2026
+
+An isolated dashboard instance showed the System-tab report controls, recognized
+the E: file, and generated a preview; the temporary server was stopped. The
+preview included MTN's stale 11 November quote and flagged unavailable freshness
+and keyword news analysis. It does not establish a live deployment or email
+acceptance. The user-supplied SMTP configuration sent one labelled connection
+test which the server accepted; inbox arrival has not been observed.
+
+The development code now includes a task-installer script, a scheduled runner,
+same-session capture freshness checks, an optional authenticated demo-journal
+read, the existing dashboard calculator for eligible reference plans, and
+issuer-news reads. No scheduled task was registered. The source receipt exposed
+by the watch API is a particular refresh receipt and may not represent the
+07:30 whole-universe capture. A new read-only development endpoint checks the
+actual whole-universe refresh receipt and its capture-file hashes, symbols and
+last sessions. Against today's operational files it verified 64 captures;
+GPL, GFI, DTC, IMPJ and MTN each ended 27 November, matching the radar. The
+running operational dashboard does not yet serve that new endpoint, so the
+scheduled end-to-end comparison remains unverified. The supplied E: configuration
+contains no journal token; the optional `JSE_REPORT_JOURNAL_TOKEN` must match
+the already-configured dashboard portfolio access token before journal reads
+can be verified. Do not place that token in Git or logs. Current mail controls
+remain labelled development preview. The Monday digest, health, news windows,
+running tallies, scheduler integration, delivery idempotence and Phase 2 still
+need full acceptance against the supplied spec.

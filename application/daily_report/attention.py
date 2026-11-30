@@ -43,7 +43,7 @@ def attention(item, watches, previous_close, source=None, corroborated=None, con
             pass
     if isinstance(corroborated, bool):
         components['corroboration'] = float(corroborated)
-    weights = config['weights']
+    weights = {name: config['weights']['W_' + name.upper()] for name in components}
     denominator = sum(weights[k] for k, v in components.items() if v is not None)
     score = round(100 * sum(weights[k] * v for k, v in components.items() if v is not None) / denominator, 1) if denominator else None
     return {'score': score, 'components': components, 'components_used': sum(v is not None for v in components.values()),
@@ -54,20 +54,23 @@ def attention(item, watches, previous_close, source=None, corroborated=None, con
 
 def select_headlines(items, watches, previous_close, config=None):
     config = config or settings()
-    selected, omitted, omitted_watched, model_excluded = [], 0, 0, 0
+    selected, omitted, omitted_watched, model_excluded, below_floor = [], 0, 0, 0, 0
     for item in items:
         rank = attention(item, watches, previous_close, config=config)
         try:
             score = float(item['score'])
-            passes = item.get('sentiment', '').lower() in ('bullish', 'bearish') and abs(score) > config['sentiment_min_abs'] and -1 <= score <= 1
+            passes = item.get('sentiment', '').lower() in ('bullish', 'bearish') and abs(score) > config['NEWS_SENTIMENT_MIN_ABS'] and -1 <= score <= 1
         except (KeyError, ValueError, TypeError):
             passes = False
         if not passes:
             omitted += 1
             omitted_watched += bool(rank['matched_watches'])
             continue
-        if config['require_model_analysis'] and item.get('analysis_provider', 'keywords') == 'keywords':
+        if config['NEWS_REQUIRE_MODEL_ANALYSIS'] and item.get('analysis_provider') in (None, '', 'keywords', 'unknown'):
             model_excluded += 1
+            continue
+        if rank['score'] is not None and rank['score'] < config['display_floor']:
+            below_floor += 1
             continue
         selected.append({'item': item, 'attention': rank})
     def ordering(row):
@@ -77,4 +80,5 @@ def select_headlines(items, watches, previous_close, config=None):
                 -float(row['attention']['score'] or 0), str(row['item'].get('headline', '')))
     selected.sort(key=ordering)
     return {'items': selected[:12], 'more_passing': max(0, len(selected)-12),
-            'not_shown': omitted, 'not_shown_watched': omitted_watched, 'model_excluded': model_excluded}
+            'not_shown': omitted, 'not_shown_watched': omitted_watched, 'model_excluded': model_excluded,
+            'below_display_floor': below_floor}

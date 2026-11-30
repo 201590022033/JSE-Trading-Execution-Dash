@@ -14,7 +14,9 @@
     clearTimeout(timer);
     try {
       const data = await api('/api/v1/daily-report/status');
-      status.textContent = `${data.message} Mail settings: ${data.configured ? 'configured' : 'not configured'}. Scheduled delivery: not active.`;
+      const schedule = data.scheduled === true ? 'task present' : data.scheduled === false ? 'not active' : 'status unknown';
+      const delivery = data.last_delivery ? ` Last scheduled result: ${data.last_delivery.state} at ${data.last_delivery.updated_at}.` : '';
+      status.textContent = `${data.message} Mail settings: ${data.configured ? 'configured' : 'not configured'}. Scheduled delivery: ${schedule}.${delivery}`;
       if (data.preview_available) {
         const preview = await api('/api/v1/daily-report/preview');
         output.textContent = preview.text || 'No preview yet.';
