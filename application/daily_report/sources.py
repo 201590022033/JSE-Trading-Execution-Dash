@@ -60,6 +60,8 @@ def collect(session=None, journal_token=None):
                             if name in ('watches', 'swing') and not radar_ready else
                             {'state': 'UNAVAILABLE', 'reason': 'READ_ONLY_REPOSITORY_UNVERIFIED'}
                             if name in ('calendar', 'paper') and not repository_safe else read(path))
+    result['source_policies'] = (read('/api/v1/daily-report/source-policies') if repository_safe
+                                 else {'state': 'UNAVAILABLE', 'reason': 'READ_ONLY_REPOSITORY_UNVERIFIED'})
     cached_news = result.get('news') or {}
     if cached_news.get('state') == 'AVAILABLE' and not (cached_news.get('data') or {}).get('data'):
         result['news'] = {'state': 'UNAVAILABLE', 'reason': 'NEWS_CACHE_EMPTY'}

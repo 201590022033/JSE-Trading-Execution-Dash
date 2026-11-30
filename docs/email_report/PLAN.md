@@ -91,6 +91,11 @@ endpoint limits its scan, reports truncation as partial, and omits account and
 broker references. A real journal fixture confirmed notes survive and database
 bytes do not change; the user's actual journal remains unverified until the
 optional access token is supplied and the feature is deployed.
+The report now preserves the analyzer's topic sentiment and mention counts,
+labels thin and keyword-fallback results, and reads source authority without
+seeding the registry. BASIC alert details are expandable in HTML; FULL and
+STRONG precede BASIC. Re-run the full release suite on the new revision before
+requesting promotion; the prior `e379235` approval proposal was withdrawn.
 
 Recheck the spec sections, test the finished System UI, and run the required
 three full suites and protected checks on the unchanged candidate. Verify inbox

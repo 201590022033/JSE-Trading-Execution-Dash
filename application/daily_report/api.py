@@ -117,6 +117,25 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
             return jsonify(error='Local dashboard only'), 403
         return jsonify(news_peek() or {'state': 'NOT_LOADED', 'data': None})
 
+    @bp.get('/api/v1/daily-report/source-policies')
+    def retained_source_policies():
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        if repository_factory is None or not os.environ.get('DATABASE_URL', '').lower().startswith(('postgresql://', 'postgres://')):
+            return jsonify(error='Read-only source registry unavailable'), 503
+        repository = None
+        try:
+            repository = repository_factory()
+            rows = repository._job_sql('SELECT source_id,source_name,authority_tier,weight FROM source_policies ORDER BY source_id LIMIT ?', (500,), rows=True)
+            return jsonify(policies=[{'source_id': row[0], 'source_name': row[1],
+                                     'authority_tier': row[2], 'weight': row[3]} for row in rows],
+                           limited=len(rows) == 500)
+        except Exception:
+            return jsonify(error='Retained source registry unavailable'), 503
+        finally:
+            if repository is not None:
+                repository.close()
+
     @bp.get('/api/v1/daily-report/journal')
     def retained_journal():
         if not local():

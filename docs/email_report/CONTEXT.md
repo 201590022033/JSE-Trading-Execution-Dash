@@ -25,6 +25,17 @@ are checkpoints, not claims that historical runtime state is still current.
 - `JSE Dash Morning Report` was not registered as of this checkpoint. No
   operational promotion or restart was performed. The supplied spec gates the
   separately approved Phase 2 until Phase 1 is live and separately gated.
+- The owner approved using credible secondary calendars instead of waiting for
+  an official release. The report's separate 2027 calendar uses corroborated
+  government and JSE market listings; the shared radar still has its own 2026
+  calendar. The latest integration exercise used SQLite backup copies and
+  retained captures in a temporary isolated dashboard: five current cards,
+  monitor available, capture/radar fresh. The fixture did not exercise live
+  news, journal or calendar. The integration log and report are ignored runtime
+  artifacts under `runtime/daily-report/integration-evidence/`.
+- A 30 November release proposal for `e379235` was withdrawn before promotion:
+  the final spec review found topic sentiment and source-authority work missing.
+  Any new candidate needs fresh tests and a new explicit release approval.
 
 ## OST and ViewPoint
 

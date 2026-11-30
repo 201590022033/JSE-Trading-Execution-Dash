@@ -91,6 +91,41 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.json['trades'][0]['entry']['notes'], 'My own reason')
         self.assertEqual(before, sha256(path.read_bytes()).hexdigest())
 
+    def test_source_policy_endpoint_reads_without_seeding(self):
+        class Repository:
+            def _job_sql(self, query, *args, **kwargs):
+                self.query = query
+                return [('moneyweb_rss', 'Moneyweb', 3, 1.0)]
+            def close(self):
+                pass
+        repo = Repository()
+        app = Flask('policy_test')
+        app.register_blueprint(create_daily_report_blueprint(self.temp.name, repository_factory=lambda: repo))
+        with patch.dict(os.environ, {'DATABASE_URL': 'postgresql://localhost/test'}):
+            response = app.test_client().get('/api/v1/daily-report/source-policies', base_url='http://localhost')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(repo.query.startswith('SELECT '))
+        self.assertEqual(response.json['policies'][0]['authority_tier'], 3)
+
+    def test_source_policy_read_leaves_fixture_database_unchanged(self):
+        from hashlib import sha256
+        from persistence.sqlite_repository import SQLiteRepository
+        path = Path(self.temp.name) / 'policies.sqlite3'
+        repo = SQLiteRepository(path)
+        self.addCleanup(repo.close)
+        repo.store._connection.execute(
+            "INSERT INTO source_policies (source_id,source_name,source_class,authority_tier,access_mode,status,weight,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            ('fixture', 'Fixture Source', 'financial_media', 3, 'manual', 'test', 1.0, '2026-11-30', '2026-11-30'))
+        repo.store._connection.commit()
+        before = sha256(path.read_bytes()).hexdigest()
+        app = Flask('real_policy_test')
+        app.register_blueprint(create_daily_report_blueprint(self.temp.name, repository_factory=lambda: repo))
+        with patch.dict(os.environ, {'DATABASE_URL': 'postgresql://localhost/test'}):
+            response = app.test_client().get('/api/v1/daily-report/source-policies', base_url='http://localhost')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['policies'][0]['source_name'], 'Fixture Source')
+        self.assertEqual(before, sha256(path.read_bytes()).hexdigest())
+
     def test_scheduling_is_locked_until_release_flag(self):
         with patch.dict(os.environ, {'JSE_REPORT_SCHEDULING_ENABLED': '0'}):
             response = self.client.post('/api/v1/daily-report/schedule', json={'enabled': True}, base_url='http://localhost')

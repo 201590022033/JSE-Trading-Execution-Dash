@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from html import escape
+from math import isfinite
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .attention import select_headlines
@@ -44,11 +45,11 @@ def _safe_url(value):
         return None
 
 
-def _html_report(subject, lines):
+def _html_report(subject, lines, basic_details=()):
     headings = {'LAST WEEK IN REVIEW', 'DATA WARNINGS', 'CHANGES SINCE PREVIOUS REPORT',
                 'TODAY AT A GLANCE', 'WATCHED SHARES', 'ALERT SCORECARD', 'YOUR TRADES',
                 'PAPER SIMULATION — NOT BROKER FILLS', 'BULLISH AND BEARISH HEADLINES',
-                'DATA HEALTH', 'PASTEABLE MONDAY DIGEST'}
+                'DATA HEALTH', 'PASTEABLE MONDAY DIGEST', 'TOPIC SENTIMENT — EXISTING ANALYZER'}
     out = ['<html><body style="font-family:Arial,sans-serif;line-height:1.5;color:#182230;max-width:800px;margin:auto">',
            '<h1 style="font-size:21px">' + escape(subject) + '</h1>']
     for line in lines[1:]:
@@ -66,6 +67,10 @@ def _html_report(subject, lines):
                 offset = match.end()
             pieces.append(escape(line[offset:]))
             out.append('<p style="margin:5px 0;overflow-wrap:anywhere">' + ''.join(pieces) + '</p>')
+            if line.startswith('BASIC:') and basic_details:
+                out.append('<details><summary>Show BASIC alerts</summary>')
+                out.extend('<p>' + escape(detail) + '</p>' for detail in basic_details)
+                out.append('</details>')
     out.append('</body></html>')
     return ''.join(out)
 
@@ -188,11 +193,13 @@ def build(sources, now, previous=None):
         scored.append(score_event(event, bars))
     if unclassified_events:
         warnings.append(f'{unclassified_events} session monitor events have another or unverified profile and are excluded from the five-minute scorecard')
+    scored.sort(key=lambda row: ({'FULL': 0, 'STRONG': 1, 'BASIC': 2}.get(row.get('tier'), 3),
+                                 row.get('observed_at') or '', row.get('instrument') or ''))
     news_feed = _data(sources, 'news')
     news = news_feed.get('data') or {}
     if news_feed.get('state') in ('STALE', 'PARTIAL', 'UNAVAILABLE', 'LOADING', 'NOT_LOADED'):
         warnings.append(f"News cache is {news_feed['state'].lower()}; retained headlines may be incomplete")
-    if news.get('analysis_method') == 'keywords' or any(x.get('analysis_provider') == 'keywords' for x in news.get('items', [])):
+    if 'keyword' in str(news.get('analysis_method') or '').lower() or any(x.get('analysis_provider') == 'keywords' for x in news.get('items', [])):
         warnings.append('News analysis includes keyword fallback; sentiment can be misleading')
     if (news.get('sources') or {}).get('NewsAPI') == 'NOT_CONFIGURED':
         warnings.append('NewsAPI is not configured')
@@ -203,13 +210,33 @@ def build(sources, now, previous=None):
     issuer_items = []
     previous_close = datetime.fromisoformat(session).replace(hour=17, tzinfo=SAST)
     feed_items = [item for item in news.get('items', []) if isinstance(item, dict)]
+    # Keep the scanner's own topic aggregates separate from display-only
+    # attention scores. Zero mentions means no data, not neutral sentiment.
+    topic_sentiment = []
+    macro = news.get('macro') if isinstance(news.get('macro'), dict) else {}
+    for name in ('ZAR', 'GOLD', 'OIL', 'PLATINUM', 'EMERGING_MARKETS'):
+        item = macro.get(name)
+        if not isinstance(item, dict):
+            continue
+        mentions, value = item.get('mentions'), item.get('score')
+        if type(mentions) is not int or mentions < 0:
+            continue
+        if mentions and (isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not -1 <= value <= 1):
+            continue
+        providers = sorted({str(row.get('analysis_provider') or 'unknown')[:80] for row in feed_items
+                            if any(isinstance(asset, dict) and asset.get('name') == name
+                                   for asset in (row.get('assets') if isinstance(row.get('assets'), list) else []))})
+        topic_sentiment.append({'topic': name, 'score': value if mentions else None,
+                                'mentions': mentions, 'thin': mentions == 1,
+                                'providers': providers})
     news_keys = sorted({_news_key(item) for item in feed_items})
     previous_keys = set(previous['news_keys']) if previous is not None and isinstance(previous.get('news_keys'), list) else None
     newly_retained = [dict(item) for item in feed_items if previous_keys is None or _news_key(item) not in previous_keys]
     for item in newly_retained:
         if str(item.get('timestamp_kind', '')).startswith('observed') and not item.get('received_at'):
             item['received_at'] = item.get('timestamp')
-    news_selection = select_headlines(newly_retained, watch_rows, previous_close)
+    policies = _data(sources, 'source_policies').get('policies', [])
+    news_selection = select_headlines(newly_retained, watch_rows, previous_close, policies=policies)
     for instrument, source in (sources.get('issuer_news') or {}).items():
         data = source.get('data') or {}
         if source.get('state') != 'AVAILABLE' or data.get('state') in ('UNAVAILABLE', 'PARTIAL'):
@@ -281,6 +308,8 @@ def build(sources, now, previous=None):
     return {'schema': 'daily-report-v1', 'generated_at': now.isoformat(), 'session': session,
             'dashboard_unreachable': False, 'warnings': warnings, 'cards': cards, 'changes': changes,
             'events_today': events, 'events_upcoming': upcoming, 'issuer_items': issuer_items, 'scorecard': scored, 'headlines': headlines,
+            'topic_sentiment': topic_sentiment,
+            'news_available': bool(news),
             'news_keys': news_keys,
             'headline_counts': {k: v for k, v in news_selection.items() if k != 'items'},
             'news_window': ('Newly retained relative to the previous delivered snapshot; provider publication and observation clocks remain distinct.'
@@ -391,21 +420,38 @@ def render(report):
     else:
         lines += [f"{item['filled_at']} · {item['instrument_id']} · {item['direction']} · quantity {item['quantity']} · simulated price {item['fill_price']} · simulated cost {item['transaction_cost']}" for item in report['paper_fills']]
         lines.append('This is limited to the latest 20 retained paper fills.')
-    lines += ['', 'BULLISH AND BEARISH HEADLINES', report['news_window'], 'Attention score, display only. Not materiality, not a prediction.']
+    lines += ['', 'BULLISH AND BEARISH HEADLINES', report['news_window'], 'Attention score, display only. Not materiality, not a prediction.',
+              'Authority tier scores are editable display assumptions; unknown components are omitted and the remainder renormalised.']
+    if any(row.get('analysis_provider') == 'keywords' for row in report['headlines']):
+        lines.append('Keyword fallback can score one-sided words +1 or -1 even when the headline is misleading.')
     for row in report['headlines']:
         a = row['attention']
         flags = ', '.join([name for name in ('unmapped', 'unclassified') if a.get(name)] +
                           (['sentiment label/score conflict'] if row.get('sentiment_conflict') else [])) or 'classified'
-        lines.append(f"{row['sentiment']} {row['score']} [{row['analysis_provider'] or 'provider unknown'}] · {row['timestamp']} ({row['timestamp_kind']}) · {row['source']} · {row['headline']} · {row['url']} · attention {a['score']} ({a['components_used']} of 5): {a['components']} · {flags}")
+        provider = 'keyword fallback' if row.get('analysis_provider') == 'keywords' else row.get('analysis_provider') or 'provider unknown'
+        lines.append(f"{row['sentiment']} {row['score']} [{provider}] · {row['timestamp']} ({row['timestamp_kind']}) · {row['source']} · {row['headline']} · {row['url']} · attention {a['score']} ({a['components_used']} of 5): {a['components']} · {flags}")
     news_counts = report['headline_counts']
-    lines.append(f"{news_counts['not_shown']} neutral or below threshold not shown, including {news_counts['not_shown_watched']} naming a watched share; {news_counts['more_passing']} more passing; {news_counts['model_excluded']} excluded by model-only setting; {news_counts['below_display_floor']} below attention display floor.")
+    if report.get('news_available'):
+        lines.append(f"{news_counts['not_shown']} neutral or below threshold not shown, including {news_counts['not_shown_watched']} naming a watched share; {news_counts['more_passing']} more passing; {news_counts['model_excluded']} excluded by model-only setting; {news_counts['below_display_floor']} below attention display floor.")
+    else:
+        lines.append('Headline counts: no data.')
+    lines += ['', 'TOPIC SENTIMENT — EXISTING ANALYZER']
+    topics = report.get('topic_sentiment') or []
+    if not topics:
+        lines.append('No topic sentiment data available.')
+    for topic in topics:
+        providers = ', '.join('keyword fallback' if p == 'keywords' else p for p in topic['providers']) or 'unknown'
+        score = topic['score'] if topic['score'] is not None else 'no data'
+        mention_label = 'mention' if topic['mentions'] == 1 else 'mentions'
+        lines.append(f"{topic['topic']}: {score} · {topic['mentions']} {mention_label} · provider {providers}" + (' · thin: one mention' if topic['thin'] else ''))
     health = report.get('health') or {}
     lines += ['', 'DATA HEALTH', f"Monitor running: {report['monitor_running']}; last check: {health.get('monitor_last_check') or 'no data'}; last state: {health.get('monitor_last_status') or 'no data'}; last retained alert: {health.get('last_retained_alert') or 'no data'}",
               f"ShareData refresh: {health.get('capture_state') or 'no data'} at {health.get('capture_finished_at') or 'unknown'}, failed/unverified: {health.get('capture_failures') if health.get('capture_failures') is not None else 'no data'}; ViewPoint collection: {health.get('viewpoint_state') or 'no data'} checked {health.get('viewpoint_checked_at') or 'unknown'}; news: {health.get('news_state') or 'no data'} last success {health.get('news_last_success') or 'unknown'}",
               'Daily-source receipt times by share:',
               'Illustrative replay settings; historical close is a reference price; costs are assumed, account tariffs and fills unverified; trailing values are static distances; research reference only, not advice.',
               'Conditional cash references use the dashboard scenario: R5000 price-risk budget, R100000 cap, 0.5% brokerage and 20 bps spread.',
-              'Breakout and EMA20 reclaim share a checklist row; either can pass.']
+              'Breakout and EMA20 reclaim share a checklist row; either can pass.',
+              'Open the dashboard: http://localhost:5000/']
     if datetime.fromisoformat(report['generated_at']).astimezone(SAST).year == 2027:
         lines.append('2027 report calendar: South African public holidays and independent JSE market listings; exceptional closures may change.')
     # Keep provider clocks separate rather than implying any one receipt is
@@ -421,4 +467,7 @@ def render(report):
     if weekly:
         lines += ['', 'PASTEABLE MONDAY DIGEST', weekly['digest']]
     text = '\n'.join(lines) + '\n'
-    return subject, text, _html_report(subject, lines)
+    basic_details = [f"{row.get('observed_at') or 'unknown time'} · {row.get('instrument') or 'unknown share'} · "
+                     f"{row.get('outcome') or 'NO DATA'} · rules {row.get('rules') or 'no data'}"
+                     for row in report['scorecard'] if row.get('tier') == 'BASIC']
+    return subject, text, _html_report(subject, lines, basic_details)

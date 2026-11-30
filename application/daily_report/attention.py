@@ -3,6 +3,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+from math import isfinite
 
 
 def settings():
@@ -52,11 +53,33 @@ def attention(item, watches, previous_close, source=None, corroborated=None, con
             'label': 'Attention score, display only. Not materiality, not a prediction.'}
 
 
-def select_headlines(items, watches, previous_close, config=None):
+def select_headlines(items, watches, previous_close, config=None, policies=None):
     config = config or settings()
+    registry = {}
+    for policy in policies or []:
+        if not isinstance(policy, dict):
+            continue
+        aliases = {alias.strip().casefold() for alias in (policy.get('source_id'), policy.get('source_name'))
+                   if isinstance(alias, str) and alias.strip()}
+        for alias in aliases:
+            registry.setdefault(alias, []).append(policy)
+    # The retained scanner uses this exact source name for Moneyweb's SENS feed.
+    if len(registry.get('moneyweb_sens', [])) == 1:
+        registry['jse sens (via moneyweb)'] = registry['moneyweb_sens']
     selected, omitted, omitted_watched, model_excluded, below_floor = [], 0, 0, 0, 0
     for item in items:
-        rank = attention(item, watches, previous_close, config=config)
+        source_name = str(item.get('source') or '').strip().casefold()
+        matches = registry.get(source_name, [])
+        source = None
+        if len(matches) == 1:
+            policy = matches[0]
+            authority = config.get('authority_by_tier', {}).get(str(policy.get('authority_tier')))
+            weight = policy.get('weight')
+            if (isinstance(authority, (int, float)) and not isinstance(authority, bool) and isfinite(authority)
+                    and 0 <= authority <= 1 and isinstance(weight, (int, float)) and not isinstance(weight, bool)
+                    and isfinite(weight) and 0 <= weight <= 1):
+                source = {'authority_score': authority, 'weight': weight}
+        rank = attention(item, watches, previous_close, source=source, config=config)
         try:
             score = float(item['score'])
             passes = item.get('sentiment', '').lower() in ('bullish', 'bearish') and abs(score) > config['NEWS_SENTIMENT_MIN_ABS'] and -1 <= score <= 1
@@ -75,7 +98,8 @@ def select_headlines(items, watches, previous_close, config=None):
         selected.append({'item': item, 'attention': rank})
     def ordering(row):
         watched = bool(row['attention']['matched_watches'] or row['attention']['sector_match'])
-        sens = str(row['item'].get('kind', '')).upper() == 'SENS'
+        sens = (str(row['item'].get('kind', '')).upper() == 'SENS' or
+                str(row['item'].get('source', '')).upper().startswith('JSE SENS'))
         return (0 if watched and sens else 1 if watched else 2,
                 -float(row['attention']['score'] or 0), str(row['item'].get('headline', '')))
     selected.sort(key=ordering)

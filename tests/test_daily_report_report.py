@@ -75,6 +75,17 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(second['headlines'], [])
         self.assertIn('previous delivered snapshot', second['news_window'])
 
+    def test_topic_sentiment_uses_scanner_aggregate_and_labels_thin_fallback(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        news = {'macro': {'GOLD': {'score': -.4, 'mentions': 1}, 'OIL': {'score': 0, 'mentions': 0}},
+                'items': [{'headline': 'Gold update', 'sentiment': 'neutral', 'score': 0,
+                           'analysis_provider': 'keywords', 'assets': [{'name': 'GOLD'}]}]}
+        report = build({'health': available({'status': 'ok'}), 'news': available({'data': news})}, now)
+        plain = render(report)[1]
+        self.assertIn('GOLD: -0.4 · 1 mention · provider keyword fallback · thin: one mention', plain)
+        self.assertIn('OIL: no data · 0 mentions', plain)
+        self.assertEqual(report['topic_sentiment'][0]['score'], -.4)
+
     def test_non_five_minute_events_are_not_misclassified(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
         events = [{'id': 1, 'instrument': 'VOD', 'observed_at': '2026-11-27T08:00:00+00:00',
@@ -83,6 +94,18 @@ class ReportTests(unittest.TestCase):
         report = build(sources, now)
         self.assertEqual(report['scorecard'], [])
         self.assertTrue(any('excluded from the five-minute scorecard' in x for x in report['warnings']))
+
+    def test_basic_alert_details_are_expandable_in_html_but_not_plain_text(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        rules = [{'id': str(i), 'state': 'PASS' if i < 3 else 'FAIL', 'mandatory': i < 3} for i in range(5)]
+        events = [{'id': 1, 'instrument': 'VOD', 'observed_at': '2026-11-27T08:00:00+00:00',
+                   'trace': {'strategy_id': 'intraday_5m_research_v1', 'timeframe_minutes': 5, 'rules': rules}}]
+        report = build({'health': available({'status': 'ok'}), 'monitor': available({'state': 'AVAILABLE', 'events': events})}, now)
+        _, plain, html = render(report)
+        self.assertIn('BASIC: 1', plain)
+        self.assertNotIn('VOD · BASIC', plain)
+        self.assertIn('<summary>Show BASIC alerts</summary>', html)
+        self.assertIn('VOD', html)
 
     def test_paper_fills_are_labelled_and_strip_account_identifiers(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)

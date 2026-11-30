@@ -39,6 +39,18 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual(result['below_display_floor'], 1)
         self.assertEqual(result['items'], [])
 
+    def test_registered_authority_and_sens_priority_are_used_without_guessing_corroboration(self):
+        items = [{'headline': 'VOD results', 'source': 'Moneyweb', 'sentiment': 'bullish', 'score': .8},
+                 {'headline': 'VOD trading statement', 'source': 'JSE SENS (via Moneyweb)',
+                  'sentiment': 'bullish', 'score': .8}]
+        policies = [{'source_id': 'moneyweb_rss', 'source_name': 'Moneyweb', 'authority_tier': 3, 'weight': 1.0},
+                    {'source_id': 'moneyweb_sens', 'source_name': 'JSE SENS via Moneyweb', 'authority_tier': 1, 'weight': 1.0}]
+        rows = select_headlines(items, [{'instrument': 'VOD'}], None, policies=policies)['items']
+        self.assertIn('SENS', rows[0]['item']['source'])
+        self.assertEqual(rows[0]['attention']['components']['source_authority'], 1.0)
+        self.assertEqual(rows[1]['attention']['components']['source_authority'], .5)
+        self.assertIsNone(rows[0]['attention']['components']['corroboration'])
+
 
 if __name__ == '__main__':
     unittest.main()
