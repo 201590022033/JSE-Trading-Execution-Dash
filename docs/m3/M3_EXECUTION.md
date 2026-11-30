@@ -44,7 +44,9 @@ cash, equity/warrants, and CFDs but contains no Futures cost row. See
 `C:\Users\Deon\Documents\Codex\2026-11-29\p\work\m2\OST_COST_STRUCTURE_EVIDENCE.md`.
 ALSI/ALMI data entitlement, quote delay/cost, historical OHLCV, depth, export or
 API access, exact current contract identifiers, multiplier/tick, margins,
-fees/VAT, and rollover remain unverified. The historical JSE ALMI references
+broker fees/VAT, account pass-through and rollover remain unverified. JSE's
+2026 exchange-level on-screen/reported index-futures fee rates were verified;
+see `docs/m3/M3_PREFLIGHT_FINDINGS.md`. The historical JSE ALMI references
 conflict on tick value and are not used as current contract data. The OST cost
 page does not establish which ViewPoint price packages cover futures, and the
 user-provided account cost screenshot has no Futures row. Current-repository

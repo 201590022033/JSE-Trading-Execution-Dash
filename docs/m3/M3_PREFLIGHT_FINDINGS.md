@@ -41,7 +41,7 @@ record preflight evidence only; they do not close any IT package.
 | IT03 charts | Candidate review exists in the M0 report; no library was selected or installed. |
 | IT04 workspace | No detailed layout or journey acceptance was recovered. |
 | IT05 contracts | Blocked on current contract and expiry-specific evidence. |
-| IT06 costs/risk | Blocked on current futures fees, margin and data charges. |
+| IT06 costs/risk | Partial. The JSE 2026 on-screen/reporting fee rates for equity index futures were found; OST account charges, margin, financing and market-data fees remain unverified. |
 | IT07–IT14 | No package acceptance claimed. These include research, ticket/stops, demo, replay/paper, session risk, journey and integration. |
 
 ## Current-repository architecture audit
@@ -82,6 +82,17 @@ equity/warrants and CFD rows, but no Futures row. It does not verify any
 ALSI/ALMI fee, margin, VAT, spread, finance or market-data charge. Its CFD
 values must not be applied to futures.
 
+### Exchange fee component
+
+JSE Market Notice 371/2025 states that, effective 2 January 2026, equity index
+futures trading fees are 0.100 basis points for on-screen trades and 0.137
+basis points for reported trades. It says the clearing fee is included in the
+fee charged by the JSE for derivative trading. This verifies an exchange-level
+rate component only. It does not establish the exact cost debited by Standard
+Bank for this account, any broker fee/VAT treatment, or whether fees are
+bundled. The OST screenshot still has no Futures schedule, so no full
+round-trip cost can be calculated or stored as verified.
+
 ### Contract evidence and limits
 
 The public OST futures page lists ALSI and ALMI, but also presents changeable
@@ -109,8 +120,8 @@ To clear the external gates, obtain a current answer from OST/JSE covering:
 1. whether the Futures application is active for this account and which ALMI/
    ALSI maturities are enabled;
 2. the current broker margin, per-side brokerage, VAT, exchange/clearing
-   charges, spread treatment, financing/variation-margin rules and any other
-   account fees;
+   charge pass-through or bundling, spread treatment,
+   financing/variation-margin rules and any other account fees;
 3. whether ViewPoint gives futures Level 1 or Level 5 depth, quote delay and
    per-quote/package pricing, and whether the quote can be exported;
 4. whether futures OHLCV and historical data are available, the date range and
@@ -135,6 +146,7 @@ replace written confirmation of current terms.
 
 - [Standard Bank OST futures](https://onlinesharetrading.standardbank.co.za/standimg/OST/futures.html) — product overview and illustrative, changeable terms.
 - [Standard Bank OST fees and costs](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html) — public ViewPoint/live-price schedules; futures coverage is not established there.
+- [JSE Market Notice 371/2025: 2026 Equity Derivatives fee changes](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/JSE%20Market%20Notice%2037125%20EDM%20-%20Equity%20Derivatives%20Market%20Price%20Changes%20for%202026.pdf) — current exchange-level on-screen and reported index-futures rates; not a complete OST account schedule.
 - [JSE Index Futures Contract Specifications (August 2012)](https://www.jse.co.za/sites/default/files/jse_document_manager/RW/Internal/Equity%20Index%20Futures/ContractSpecifications.pdf) — historical multiplier/expiry reference; not current validation.
 - [JSE Market Notice F4384 (2010)](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/NoteF4384.pdf) — historical ALMI notice with the conflicting tick-value statement.
 - [JSE Market Data Policies v5.0](https://www.jse.co.za/sites/default/files/media/documents/jse-market-data-policies/JSE%20Market%20Data%20Policies%20v5.0.pdf) — derivative pricing, non-display use and data-agreement framework.
