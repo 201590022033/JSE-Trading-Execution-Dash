@@ -55,6 +55,28 @@ linear roadmap. It is not Strategy Radar M2, UIM2, or the older research M2.
   independently confirm ALMI/ALSI contract identities, licensed data coverage,
   source clocks, spread/depth semantics, rollover, and broker unit/fee evidence.
   The current code inventory does not establish these.
+- **OST access check (30 November 2026):** the existing signed-in OST home page
+  was inspected read-only. Its Quick Find selector was set to shares and its
+  visible chart was the delayed All Share index; no ALSI/ALMI contract quote
+  was retrieved. The selector could not be operated through the available
+  accessibility control, so account-specific futures entitlement remains
+  unverified. Standard Bank's [futures page](https://onlinesharetrading.standardbank.co.za/standimg/OST/futures.html)
+  explicitly lists ALSI and ALMI, says existing customers need a free futures
+  account via **Other products → Futures registration**, and points to **Find
+  or Trade → Index futures** for the contracts. This establishes a documented
+  account path, not a licensed research feed. The [fees page](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html)
+  describes free 15-minute delayed prices and per-quote live index pricing,
+  but does not clearly state that those terms cover futures contracts, nor
+  document futures depth, OHLCV export, streaming/API access, or historical
+  coverage. Do not infer those capabilities or use the futures page's example
+  margin figures: its own text says margins can change, and OST displayed an
+  index/currency-futures margin-change notice dated 30 November. No account
+  registration, live quote, order, or setting was changed. If the registration
+  path is unavailable or its terms are unclear, Standard Bank lists
+  **0860 121 161** for OST support and index-futures enquiries from 08:30 to
+  17:30; confirm futures quote delay/cost, depth, export/API rights, historical
+  coverage, current contract specifications, and rollover before treating OST
+  as Project B's research source.
 - **Before Project A M7:** recover the full approved A specification and exact
   workspace layouts. Its event aggregate and lifecycle mapping remain a
   consumer-level design decision.
