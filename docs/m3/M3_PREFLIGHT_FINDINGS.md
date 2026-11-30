@@ -29,6 +29,15 @@ not proof of an approved final strategy set. The older calculator examples
 contain unverified margin and cost assumptions; none are carried into this
 checkpoint as broker facts.
 
+The shared-space page `Autonomous Coding Playbook — Projects A & B` (29
+November 2026) is explicitly marked a planning draft, not implementation
+authorization. It proposes a useful B1–B6 sequence from data feasibility and
+workspace/charts through research, risk, paper/demo and integration, but does
+not map those items or IT01–IT14 onto master-roadmap M3–M6. The user's M3 GO
+authorizes this milestone, but the draft does not supply its missing detailed
+acceptance criteria. It is recorded as planning evidence, not as a substitute
+for that approval.
+
 ### Project B package status
 
 The seed does not map the packages to master-roadmap milestones. These rows
@@ -41,7 +50,7 @@ record preflight evidence only; they do not close any IT package.
 | IT03 charts | Candidate review exists in the M0 report; no library was selected or installed. |
 | IT04 workspace | No detailed layout or journey acceptance was recovered. |
 | IT05 contracts | Partial. OST shows the December 2026 contracts, expiry, point multipliers and account margin display; minimum tick and full current contract terms remain unverified. |
-| IT06 costs/risk | Partial. The JSE 2026 exchange rates and OST displayed initial margins were found; the account cost schedule still has no Futures row, and broker charges, financing and market-data fees remain unverified. |
+| IT06 costs/risk | Partial. The JSE 2026 exchange rates and OST displayed initial margins were found. Public OST pages list index-futures brokerage at R12.50 per contract plus VAT, with examples charging both opening and closing legs; the authenticated account's Cost Structure still has no Futures row, so account applicability, all-in costs, financing and market-data fees remain unverified. |
 | IT07–IT14 | No package acceptance claimed. These include research, ticket/stops, demo, replay/paper, session risk, journey and integration. |
 
 ## Current-repository architecture audit
@@ -72,17 +81,20 @@ record preflight evidence only; they do not close any IT package.
 | Requirement | Evidence and status |
 |---|---|
 | Futures trading permission | The authenticated OST contract pages explicitly say **You are unable to trade “Index Futures” on this account**. The Product Registration page offers an `Enable Futures trading` option and `Apply`; it was left untouched. This is direct evidence that account trading permission is not available in the inspected session. The prior application-received message does not override the current denial. |
-| Futures quote access and classification | OST returned ALMI/ALSI quote pages with a `Bid & Offer (Live)` label and five displayed depth levels at 11:37–11:38 SAST on 30 November 2026. However, the quote route includes `priceTypeSelection=Delayed`, and the product finder defaults to `Delayed`. Treat feed class/paid entitlement as unresolved until OST confirms it; no quote prices were copied into this record. |
+| Futures quote access and classification | OST returned ALMI/ALSI quote pages with a `Bid & Offer (Live)` label and five displayed depth levels at 11:37–11:38 SAST on 30 November 2026. However, the quote route includes `priceTypeSelection=Delayed`, and the product finder defaults to `Delayed`. The public OST fees page lists generic index quotes at 11 cents each, but does not establish whether that tariff covers futures quotes/depth or their use in this dashboard. Treat feed class, futures tariff and paid entitlement as unresolved until OST confirms them; no quote prices were copied into this record. |
 | Chart/history, OHLCV, exports/API | The contract page describes an intraday graph whose blue line is VWAP per 5-minute interval and exposes history controls. This proves a chart view is present, not downloadable 5-minute OHLCV. No historical data range, CSV/API access or reuse right is verified. |
 | Source clocks and bars | OST displayed quote timestamps of 11:37–11:38 SAST, but the contractual source clock, interval start/end convention, delay, session handling and freshness SLA for a permitted research feed remain unknown. |
 | License for a personal research dashboard | JSE's market-data policy treats live derivatives data and non-display use as separately governed. It states that a Non-Display User must enter a JSE Data Agreement and pay the applicable price-list fees; classification and unit count depend on the described use. The public JSE FAQ says its price list and licensed-product details are available in Market Data Connect to data customers; exact prices were not exposed on public pages. Ask JSE to classify this app's mix of chart display and strategy calculations, and confirm fees before using live data. Do not scrape OST or repurpose its screen data. |
 
 The owner's undated OST Cost Structure screenshot and the current signed-in
 Cost Structure page inspected on 30 November show cash, equity/warrants and CFD
-rows but no Futures row. This confirms that the account page does not present a
-Futures fee schedule. It does not establish per-side futures brokerage, VAT,
-exchange-fee pass-through, spread, financing or market-data charges. CFD
-values must not be applied to futures.
+rows but no Futures row. The separate public OST fees and futures pages, checked
+30 November 2026, list index-futures brokerage at R12.50 per contract plus VAT;
+the futures page's examples apply that charge separately to open and close legs.
+The public page does not prove the fee has been enabled or will be debited on
+this account. It also does not settle exchange-fee pass-through/bundling, other
+fees, spread, financing or futures market-data charges. CFD values must not be
+applied to futures.
 
 ### Exchange fee component
 
@@ -90,10 +102,11 @@ JSE Market Notice 371/2025 states that, effective 2 January 2026, equity index
 futures trading fees are 0.100 basis points for on-screen trades and 0.137
 basis points for reported trades. It says the clearing fee is included in the
 fee charged by the JSE for derivative trading. This verifies an exchange-level
-rate component only. It does not establish the exact cost debited by Standard
-Bank for this account, any broker fee/VAT treatment, or whether fees are
-bundled. The inspected OST schedule still has no Futures row, so no full
-round-trip cost can be calculated or stored as verified.
+rate component only. The public OST page separately lists R12.50 per contract
+plus VAT brokerage, with examples applying it to both legs. Neither public
+figure establishes this account's fee application or exchange-fee
+pass-through/bundling. The account schedule still has no Futures row, so the
+full round-trip cost cannot be stored as account-verified.
 
 ### Contract evidence and limits
 
@@ -113,10 +126,17 @@ interval. The quote pane labels itself `Live`, while its URL identifies a
 delayed price selection. Do not classify this as an approved live feed or
 exportable historical series until OST resolves that discrepancy in writing.
 
-The public OST futures page lists ALSI and ALMI, but also presents changeable
-example margin/cost figures. Its margin text says requirements can change with
-SAFEX. Those public examples are not substituted for the account-specific
-values above.
+The public OST futures page lists ALSI and ALMI, gives R10/point for ALSI and
+R1/point for ALMI, lists R12.50 per contract plus VAT brokerage, and says
+quarterly contracts expire on the third Thursday. It states that OST rolls
+clients into the next contract on the morning of close-out and that margin
+requirements change with SAFEX. These are public broker statements, not proof
+of this account's enabled status, current margin or account-specific rollover
+terms. The public unit values agree with the inspected account display. The
+historical 2012 JSE fact sheet still conflicts on the ALMI on-screen minimum
+movement (it says one index point equals R10); the 2010 JSE notice and OST's
+R1-per-point figures support point value, but do not replace a current tick
+specification. No production contract definition is created from these pages.
 
 The JSE's public index-futures fact sheet is dated August 2012. It lists ALSI
 as R10 per point and ALMI as R1 per point, with quarterly expiry conventions.
@@ -132,17 +152,18 @@ them.
 **M3 feature implementation is not cleared by this preflight.** The full
 approved M3 scope and package map are absent. OST quote views are available,
 but the account explicitly cannot trade Index Futures, feed classification and
-history rights are unresolved, and the Futures cost schedule is absent. Keep
-all 14 IT packages open until acceptance mapping and data/contract/cost terms
-are approved and evidenced.
+history rights are unresolved, and no account-specific Futures cost schedule
+is available. Keep all 14 IT packages open until acceptance mapping and
+data/contract/cost terms are approved and evidenced.
 
 To clear the external gates, obtain a current answer from OST/JSE covering:
 
 1. whether the futures trading application has completed, which ALMI/ALSI
    maturities are enabled, and why the account currently receives the Index
    Futures trading-denied message;
-2. the current broker margin, per-side brokerage, VAT, exchange/clearing
-   charge pass-through or bundling, spread treatment,
+2. confirmation that the published R12.50-per-contract-plus-VAT brokerage
+   applies to this account; current broker margin, exchange/clearing charge
+   pass-through or bundling, spread treatment,
    financing/variation-margin rules and any other account fees;
 3. whether the five-level futures quote pane is delayed or live, which
    ViewPoint level/package applies to futures, the per-quote/package charge,
@@ -167,8 +188,9 @@ this preflight.
 Checked 30 November 2026. Public pages are not account-specific and do not
 replace written confirmation of current terms.
 
-- [Standard Bank OST futures](https://onlinesharetrading.standardbank.co.za/standimg/OST/futures.html) — product overview and illustrative, changeable terms.
-- [Standard Bank OST fees and costs](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html) — public ViewPoint/live-price schedules; futures coverage is not established there.
+- [Standard Bank OST futures](https://onlinesharetrading.standardbank.co.za/pages/OST/futures.html) — public brokerage, point values, quarterly expiry, rollover statement and changeable margin terms; not account-specific confirmation.
+- [Standard Bank OST fees and costs](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html) — public index-futures brokerage of R12.50 per contract plus VAT and generic index-quote tariff; not proof of this account's fees or futures quote entitlement.
+- [JSE Equity Derivatives](https://www.jse.co.za/trade/derivitive-market/equity-derivatives) — public market overview describes quarterly close-out at 12:00 on the third Thursday and daily variation margin; contract-level rules still need current confirmation.
 - [JSE Market Notice 371/2025: 2026 Equity Derivatives fee changes](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/JSE%20Market%20Notice%2037125%20EDM%20-%20Equity%20Derivatives%20Market%20Price%20Changes%20for%202026.pdf) — current exchange-level on-screen and reported index-futures rates; not a complete OST account schedule.
 - [JSE Index Futures Contract Specifications (August 2012)](https://www.jse.co.za/sites/default/files/jse_document_manager/RW/Internal/Equity%20Index%20Futures/ContractSpecifications.pdf) — historical multiplier/expiry reference; not current validation.
 - [JSE Market Notice F4384 (2010)](https://clientportal.jse.co.za/Content/JSENoticesandCircularsItems/NoteF4384.pdf) — historical ALMI notice with the conflicting tick-value statement.

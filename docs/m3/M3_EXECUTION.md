@@ -22,10 +22,10 @@ legacy research milestone.
 - The seed does not map IT01–IT14 onto M3–M6. No formal IT completion record
   appears in the reviewed current repository documents, so all fourteen remain
   open at the Project B package level. M0/M2 preparation does not close them.
-- The original Project B planning chats and the approved M0 GO pack were
-  reviewed. They recover product intent and four candidate hypotheses, but no
-  detailed approved M3 acceptance criteria or IT01–IT14 milestone mapping.
-  `docs/m3/M3_PREFLIGHT_FINDINGS.md` records the history and architecture audit.
+- The original Project B planning chats, approved M0 GO pack, and shared-space
+  playbook were reviewed. The playbook is a planning draft with proposed B1–B6
+  work, not detailed approved M3 acceptance criteria or an IT01–IT14 milestone
+  map. `docs/m3/M3_PREFLIGHT_FINDINGS.md` records the source review and audit.
 
 ## M3 entry gates
 
@@ -46,10 +46,15 @@ Futures row. The Product Registration `Apply` control was not used. See
 `docs/m3/M3_PREFLIGHT_FINDINGS.md` for evidence and limits.
 
 JSE's 2026 exchange-level on-screen/reported index-futures fee rates were
-verified, but broker brokerage/VAT/pass-through, full futures fees, data
-pricing and authorized history/export/API use remain unresolved. Current
-contract tick/minimum move and settlement/roll terms also remain unverified.
-No M3 feature code was added.
+verified. The public OST fee and futures pages reviewed on 30 November list
+index-futures brokerage of R12.50 per contract plus VAT; their examples charge
+separately on opening and closing. This narrows the public broker-fee component,
+but the authenticated account cannot trade Index Futures and its Cost Structure
+page has no Futures row, so account applicability, exchange-fee pass-through,
+other account fees and full round-trip cost remain unconfirmed. Futures quote
+pricing/entitlement and history/export/API rights remain unresolved. Current
+contract minimum tick and account-specific roll/settlement terms are not fully
+verified. No M3 feature code was added.
 
 ## Boundaries and next action
 
