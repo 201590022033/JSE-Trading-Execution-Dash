@@ -21,7 +21,8 @@ def summarize(sources, expected_session):
         latest = _session(daily.get('latest_session')) if isinstance(daily, dict) else None
         expected = _session(expected_session)
         state = ('UNKNOWN' if not latest or not expected else
-                 'FRESH' if latest == expected else 'STALE')
+                 'FRESH' if latest == expected else
+                 'AHEAD_OF_CUTOFF' if latest > expected else 'STALE')
         checks.append({'source': 'radar daily', 'instrument': instrument,
                        'state': state, 'observed': latest})
     capture = sources.get('capture') or {}
