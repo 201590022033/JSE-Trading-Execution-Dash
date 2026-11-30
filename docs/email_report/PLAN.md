@@ -84,6 +84,12 @@ and labels freshness detail unavailable. Repository-backed reads are currently
 permitted only for the existing PostgreSQL configuration; SQLite repository
 construction can initialize schema and is therefore treated as unavailable.
 These development endpoints are not present on operational master yet.
+Journal discovery now uses a local authenticated retained-journal endpoint,
+without the connected-account route that can refresh IG and currency data. The
+endpoint limits its scan, reports truncation as partial, and omits account and
+broker references. A real journal fixture confirmed notes survive and database
+bytes do not change; the user's actual journal remains unverified until the
+optional access token is supplied and the feature is deployed.
 
 Recheck the spec sections, test the finished System UI, and run the required
 three full suites and protected checks on the unchanged candidate. Verify inbox

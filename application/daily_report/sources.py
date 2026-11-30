@@ -30,7 +30,7 @@ def read(path, timeout=8, journal_token=None):
         raise ValueError('local path required')
     headers = {'Accept': 'application/json'}
     if journal_token:
-        if path != '/api/portfolio/accounts' and not re.fullmatch(r'/api/portfolio/accounts/[a-f0-9]{24}/trades', path):
+        if path != '/api/v1/daily-report/journal':
             raise ValueError('journal token is restricted to local journal reads')
         headers['Authorization'] = 'Bearer ' + journal_token
     request = Request(BASE + path, headers=headers)
@@ -66,22 +66,10 @@ def collect(session=None, journal_token=None):
     token = journal_token or os.environ.get('JSE_REPORT_JOURNAL_TOKEN')
     result['journal'] = {'state': 'UNAVAILABLE', 'reason': 'AUTHORIZATION_NOT_CONFIGURED'}
     if token and repository_safe:
-        accounts = read('/api/portfolio/accounts', journal_token=token)
-        if accounts.get('state') == 'AVAILABLE' and accounts.get('data', {}).get('control_access') is True:
-            entries = []
-            failures = 0
-            checked = 0
-            for account in accounts.get('data', {}).get('accounts', []):
-                key = account.get('key', '')
-                if account.get('environment') == 'DEMO' and isinstance(key, str) and re.fullmatch('[a-f0-9]{24}', key):
-                    checked += 1
-                    response = read('/api/portfolio/accounts/' + key + '/trades', journal_token=token)
-                    if response['state'] == 'AVAILABLE':
-                        entries.extend(response['data'].get('trades', []))
-                    else:
-                        failures += 1
-            result['journal'] = {'state': 'PARTIAL' if failures or not checked else 'AVAILABLE', 'data': entries,
-                                 'accounts_checked': checked}
+        response = read('/api/v1/daily-report/journal', journal_token=token)
+        data = response.get('data') or {}
+        if response.get('state') == 'AVAILABLE' and data.get('state') in ('AVAILABLE', 'PARTIAL'):
+            result['journal'] = {'state': data['state'], 'data': data.get('trades', [])}
     watches = result.get('watches', {}).get('data', {}).get('watches', [])
     chosen = set()
     from .report import _local_date

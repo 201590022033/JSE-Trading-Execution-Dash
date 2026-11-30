@@ -43,7 +43,7 @@ class SourceTests(unittest.TestCase):
     @patch('application.daily_report.sources.build_opener')
     def test_journal_authorization_is_restricted_and_errors_are_sanitized(self, opener):
         opener.return_value.open.side_effect = OSError('private')
-        response = read('/api/portfolio/accounts/' + 'a'*24 + '/trades', journal_token='private')
+        response = read('/api/v1/daily-report/journal', journal_token='private')
         self.assertEqual(response['state'], 'UNAVAILABLE')
         self.assertNotIn('private', str(response))
 

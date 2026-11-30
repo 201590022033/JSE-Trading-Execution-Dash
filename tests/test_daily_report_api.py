@@ -43,6 +43,54 @@ class ApiTests(unittest.TestCase):
         response = self.client.get('/api/v1/daily-report/health', base_url='http://localhost')
         self.assertEqual(response.json['scope'], 'DASHBOARD_REACHABLE_DATABASE_NOT_CHECKED')
 
+    def test_retained_journal_requires_auth_and_strips_account_data(self):
+        class Repository:
+            def _job_sql(self, *args, **kwargs):
+                return [('manual-demo-journal:' + 'a' * 24,)]
+            def close(self):
+                pass
+        app = Flask('journal_test')
+        app.register_blueprint(create_daily_report_blueprint(self.temp.name, repository_factory=Repository))
+        client = app.test_client()
+        path = '/api/v1/daily-report/journal'
+        with patch.dict(os.environ, {'DATABASE_URL': 'postgresql://localhost/test', 'PAPER_CONTROL_TOKEN': 'secret'}):
+            self.assertEqual(client.get(path, base_url='http://localhost').status_code, 401)
+            with patch('manual_demo_journal.ManualDemoJournal.review', return_value={'trades': [
+                {'entry': {'instrument': 'MTN', 'account_key': 'sensitive', 'broker_reference': 'private'},
+                 'closure': None, 'r_multiple': None}]}):
+                response = client.get(path, base_url='http://localhost', headers={'Authorization': 'Bearer secret'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['state'], 'AVAILABLE')
+        self.assertNotIn(b'sensitive', response.data)
+        self.assertNotIn(b'private', response.data)
+
+    def test_retained_journal_uses_stored_entries_without_broker_calls(self):
+        from datetime import datetime, timezone
+        from hashlib import sha256
+        from manual_demo_journal import ManualDemoJournal
+        from persistence.sqlite_repository import SQLiteRepository
+        path = Path(self.temp.name) / 'fixture.sqlite3'
+        store = SQLiteRepository(path)
+        account = {'key': 'a' * 24, 'environment': 'DEMO', 'state': 'AVAILABLE', 'account_currency': 'ZAR'}
+        ManualDemoJournal(store, clock=lambda: datetime(2026, 11, 30, 8, tzinfo=timezone.utc)).open(account, {
+            'trade_id': '00000000-0000-0000-0000-000000000001', 'instrument': 'MTN', 'direction': 'LONG',
+            'quantity': 2, 'entry_price': 100, 'opened_at': '2026-11-30T07:00:00+00:00',
+            'idea_source': 'MY_IDEA', 'notes': 'My own reason'})
+        store.close()
+        before = sha256(path.read_bytes()).hexdigest()
+        # Reuse the already-initialized fixture; this exercises the real journal
+        # reader while keeping the test independent of the operational database.
+        store = SQLiteRepository(path)
+        app = Flask('real_journal_test')
+        app.register_blueprint(create_daily_report_blueprint(self.temp.name, repository_factory=lambda: store))
+        with patch.dict(os.environ, {'DATABASE_URL': 'postgresql://localhost/test', 'PAPER_CONTROL_TOKEN': 'secret'}), \
+                patch('connected_accounts.connected_snapshot', side_effect=AssertionError('must not contact broker')):
+            response = app.test_client().get('/api/v1/daily-report/journal', base_url='http://localhost',
+                                             headers={'Authorization': 'Bearer secret'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['trades'][0]['entry']['notes'], 'My own reason')
+        self.assertEqual(before, sha256(path.read_bytes()).hexdigest())
+
     def test_scheduling_is_locked_until_release_flag(self):
         with patch.dict(os.environ, {'JSE_REPORT_SCHEDULING_ENABLED': '0'}):
             response = self.client.post('/api/v1/daily-report/schedule', json={'enabled': True}, base_url='http://localhost')

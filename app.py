@@ -96,7 +96,8 @@ app.register_blueprint(create_radar_blueprint(strategy_radar_service))
 from application.daily_report.api import create_daily_report_blueprint
 app.register_blueprint(create_daily_report_blueprint(Path(__file__).resolve().parent,
                                                      radar_ready=lambda: _strategy_radar_service is not None,
-                                                     news_peek=lambda: feeds.peek_news()))
+                                                     news_peek=lambda: feeds.peek_news(),
+                                                     repository_factory=runtime_repository))
 zebra_research_screen = None
 zebra_screen_enabled = os.environ.get('ZEBRA_RESEARCH_SCREEN_ENABLED', '1' if paper_config else '0') == '1'
 if zebra_screen_enabled and not os.environ.get('RAILWAY_ENVIRONMENT_ID'):

@@ -14,7 +14,7 @@ from .assembly import prepare
 from .storage import latest_preview
 
 
-def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lambda: None):
+def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lambda: None, repository_factory=None):
     bp = Blueprint('daily_report', __name__)
     folder = Path(root) / 'runtime' / 'daily-report'
     settings_file = folder / 'settings.json'
@@ -116,6 +116,43 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
         if not local():
             return jsonify(error='Local dashboard only'), 403
         return jsonify(news_peek() or {'state': 'NOT_LOADED', 'data': None})
+
+    @bp.get('/api/v1/daily-report/journal')
+    def retained_journal():
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        from application.opportunities.operator_api import has_access
+        if not has_access():
+            return jsonify(error='Journal access required'), 401
+        if repository_factory is None or not os.environ.get('DATABASE_URL', '').lower().startswith(('postgresql://', 'postgres://')):
+            return jsonify(error='Read-only journal repository unavailable'), 503
+        from manual_demo_journal import ManualDemoJournal, PREFIX
+        import re
+        repository = None
+        try:
+            repository = repository_factory()
+            rows = repository._job_sql('SELECT account_id FROM paper_accounts WHERE account_id LIKE ? ORDER BY account_id LIMIT ?',
+                                       (PREFIX + '%', 21), rows=True)
+            trades, partial = [], len(rows) > 20
+            for row in rows[:20]:
+                account = row[0]
+                key = account[len(PREFIX):] if isinstance(account, str) and account.startswith(PREFIX) else ''
+                if not re.fullmatch(r'[a-f0-9]{24}', key):
+                    partial = True
+                    continue
+                items = ManualDemoJournal(repository).review(key).get('trades', [])
+                partial = partial or len(items) >= 1000
+                for item in items:
+                    entry, closure = item.get('entry') or {}, item.get('closure')
+                    trades.append({'entry': {k: entry.get(k) for k in ('trade_id', 'instrument', 'direction', 'quantity', 'entry_price', 'opened_at', 'notes')},
+                                   'closure': {k: closure.get(k) for k in ('exit_price', 'closed_at', 'net_pnl', 'notes')} if closure else None,
+                                   'r_multiple': item.get('r_multiple')})
+            return jsonify(state='PARTIAL' if partial else 'AVAILABLE', trades=trades, live_execution=False)
+        except Exception:
+            return jsonify(error='Retained journal unavailable'), 503
+        finally:
+            if repository is not None:
+                repository.close()
 
     @bp.get('/api/v1/daily-report/quotes/<instrument>')
     @bp.get('/api/v1/daily-report/intraday/<instrument>')
