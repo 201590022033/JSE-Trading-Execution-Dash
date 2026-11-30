@@ -1,6 +1,6 @@
 ## Latest Project B handoff
 
-M5 is active for independent paper workflow development under the owner fallback instruction. M3 foundation acceptance and M4 empirical validation remain open. M6 is pending. Earlier entries below are historical. See docs/m5/M5_EXECUTION.md.
+M6 is active for Project B acceptance in development. M5 is checkpointed with open items. See docs/m6/M6_ACCEPTANCE.md for current evidence and outstanding decisions. Earlier entries below are historical.
 
 # JSE dashboard roadmap checkpoint
 
