@@ -1,7 +1,8 @@
 # Project B master-roadmap M3 checkpoint
 
-Status: **ACTIVE — PREFLIGHT**  
-Owner authorization: 30 November 2026 in this Codex task.  
+**Status:** ACTIVE — PREFLIGHT
+
+**Owner authorization:** 30 November 2026 in this Codex task.
 Scope: Project B segment of the master roadmap, not Strategy Radar M3 or a
 legacy research milestone.
 
