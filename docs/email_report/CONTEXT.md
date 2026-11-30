@@ -36,6 +36,12 @@ are checkpoints, not claims that historical runtime state is still current.
 - A 30 November release proposal for `e379235` was withdrawn before promotion:
   the final spec review found topic sentiment and source-authority work missing.
   Any new candidate needs fresh tests and a new explicit release approval.
+- On 1 December Windows PowerShell 5's default restricted execution policy
+  prevented the task-installer script from running. The System control now
+  prefers an existing PowerShell 7 runtime, without changing execution policy.
+  A mocked Task Scheduler fixture checked installation settings, duplicate
+  refusal, owned removal and protection of unrelated tasks. It did not register
+  or remove an actual Windows task. This supersedes the `2c76e79` proposal.
 
 ## OST and ViewPoint
 

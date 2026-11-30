@@ -4,7 +4,7 @@ from unittest.mock import patch
 import os
 from pathlib import Path
 from flask import Flask
-from application.daily_report.api import create_daily_report_blueprint
+from application.daily_report.api import create_daily_report_blueprint, _schedule_shell
 
 
 class ApiTests(unittest.TestCase):
@@ -130,6 +130,10 @@ class ApiTests(unittest.TestCase):
         with patch.dict(os.environ, {'JSE_REPORT_SCHEDULING_ENABLED': '0'}):
             response = self.client.post('/api/v1/daily-report/schedule', json={'enabled': True}, base_url='http://localhost')
         self.assertEqual(response.status_code, 403)
+
+    def test_scheduler_prefers_available_powershell_seven(self):
+        with patch('application.daily_report.api.shutil.which', return_value='C:/PowerShell/pwsh.exe'):
+            self.assertEqual(_schedule_shell(), 'C:/PowerShell/pwsh.exe')
 
     @unittest.skipUnless(os.name == 'nt', 'Windows task control')
     def test_enabled_schedule_action_uses_fixed_local_installer(self):

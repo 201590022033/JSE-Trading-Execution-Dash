@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import time
 from threading import Lock, Thread
@@ -12,6 +13,16 @@ from .config import load_mail_env
 from .mail import DeliveryError, MailConfig, deliver
 from .assembly import prepare
 from .storage import latest_preview
+
+
+def _schedule_shell():
+    """Prefer the installed PowerShell 7 without changing execution policy."""
+    found = shutil.which('pwsh.exe')
+    if found:
+        return found
+    candidates = [Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'PowerShell/7/pwsh.exe',
+                  Path.home() / '.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe']
+    return str(next((path for path in candidates if path.is_file()), 'powershell.exe'))
 
 
 def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lambda: None, repository_factory=None):
@@ -217,7 +228,7 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
         if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
             return jsonify(error='An explicit enable or disable action is required.'), 422
         script = Path(root) / 'scripts' / 'install_morning_report_task.ps1'
-        args = ['powershell.exe', '-NoProfile', '-NonInteractive', '-File', str(script)]
+        args = [_schedule_shell(), '-NoProfile', '-NonInteractive', '-File', str(script)]
         if not body['enabled']:
             args.append('-Remove')
         try:
