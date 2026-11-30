@@ -11,7 +11,7 @@ and named milestones retain their own status. The owner authorized M1 on
 2026; that compatibility review is complete in the same isolated worktree.
 The owner authorized Project B M3 on 30 November 2026. Its preflight checkpoint
 is recorded, and the owner authorized transition to M4 research preparation on
-30 November. M4 is active for research protocol and readiness work; empirical
+30 November. M4 is active for research engineering and data access; empirical
 ALMI/ALSI research remains gated on licensed data, current contract details and
 all-in costs. M3 formal foundation acceptance remains open because detailed
 acceptance criteria were not recovered. M5–M6 remain inactive.

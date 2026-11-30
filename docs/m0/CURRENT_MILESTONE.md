@@ -15,7 +15,7 @@ The owner authorized Project B master-roadmap M3 on 30 November 2026. M3
 preflight is checkpointed in the isolated `development` worktree, but formal
 foundation acceptance remains open because detailed criteria were not recovered.
 The owner authorized M4 research preparation on 30 November; M4 is active for
-protocol/readiness work. Empirical research is gated on licensed ALMI/ALSI data,
+research engineering/data access. Empirical research is gated on licensed ALMI/ALSI data,
 current contract specifications and verified all-in costs. M5–M6 remain
 inactive. See `docs/m3/M3_EXECUTION.md` and `docs/m4/M4_EXECUTION.md`.
 
