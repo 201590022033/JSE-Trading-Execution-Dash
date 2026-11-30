@@ -7,7 +7,7 @@ class SourceTests(unittest.TestCase):
     @patch('application.daily_report.sources.read')
     def test_unready_radar_is_never_initialized_by_report(self, read_source):
         def response(path, **kwargs):
-            if path == '/health':
+            if path == '/api/v1/daily-report/health':
                 return {'state': 'AVAILABLE', 'data': {}}
             if path.endswith('/radar-ready'):
                 return {'state': 'AVAILABLE', 'data': {'ready': False}}
@@ -18,6 +18,21 @@ class SourceTests(unittest.TestCase):
         paths = [call.args[0] for call in read_source.call_args_list]
         self.assertNotIn('/api/v1/strategy-radar/watches', paths)
         self.assertNotIn('/api/v1/strategy-radar/swing', paths)
+        self.assertNotIn('/api/v1/data-freshness', paths)
+        self.assertNotIn('/api/feed/news', paths)
+        self.assertNotIn('/api/market-intelligence/research-calendar', paths)
+        self.assertEqual(result['freshness']['reason'], 'READ_ONLY_FRESHNESS_ENDPOINT_UNAVAILABLE')
+
+    @patch('application.daily_report.sources.read')
+    def test_empty_cached_news_is_not_reported_as_available(self, read_source):
+        def response(path, **kwargs):
+            if path.endswith('/health'):
+                return {'state': 'AVAILABLE', 'data': {'status': 'ok'}}
+            if path.endswith('/news'):
+                return {'state': 'AVAILABLE', 'data': {'state': 'NOT_LOADED', 'data': None}}
+            return {'state': 'UNAVAILABLE'}
+        read_source.side_effect = response
+        self.assertEqual(collect()['news']['reason'], 'NEWS_CACHE_EMPTY')
 
     def test_token_cannot_be_attached_to_arbitrary_path(self):
         with self.assertRaises(ValueError):

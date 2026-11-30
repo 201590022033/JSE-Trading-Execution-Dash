@@ -196,6 +196,8 @@ def build(sources, now, previous=None):
         warnings.append(f'{unclassified_events} session monitor events have another or unverified profile and are excluded from the five-minute scorecard')
     news_feed = _data(sources, 'news')
     news = news_feed.get('data') or {}
+    if news_feed.get('state') in ('STALE', 'PARTIAL', 'UNAVAILABLE', 'LOADING', 'NOT_LOADED'):
+        warnings.append(f"News cache is {news_feed['state'].lower()}; retained headlines may be incomplete")
     if news.get('analysis_method') == 'keywords' or any(x.get('analysis_provider') == 'keywords' for x in news.get('items', [])):
         warnings.append('News analysis includes keyword fallback; sentiment can be misleading')
     if (news.get('sources') or {}).get('NewsAPI') == 'NOT_CONFIGURED':

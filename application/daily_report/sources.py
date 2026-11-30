@@ -8,12 +8,11 @@ from urllib.request import Request, HTTPRedirectHandler, ProxyHandler, build_ope
 
 BASE = 'http://127.0.0.1:5000'
 ENDPOINTS = {
-    'health': '/health',
+    'health': '/api/v1/daily-report/health',
     'watches': '/api/v1/strategy-radar/watches',
     'swing': '/api/v1/strategy-radar/swing',
     'monitor': '/api/v1/daily-report/monitor',
-    'freshness': '/api/v1/data-freshness',
-    'news': '/api/feed/news',
+    'news': '/api/v1/daily-report/news',
     'calendar': '/api/market-intelligence/research-calendar',
     'share_catalog': '/api/public-shares',
     'capture': '/api/v1/daily-report/capture',
@@ -52,13 +51,21 @@ def collect(session=None, journal_token=None):
         return result
     readiness = read('/api/v1/daily-report/radar-ready')
     radar_ready = readiness.get('state') == 'AVAILABLE' and readiness.get('data', {}).get('ready') is True
+    repository_safe = readiness.get('state') == 'AVAILABLE' and readiness.get('data', {}).get('repository_reads_safe') is True
+    # The existing freshness GET initializes several stores; do not call it.
+    result['freshness'] = {'state': 'UNAVAILABLE', 'reason': 'READ_ONLY_FRESHNESS_ENDPOINT_UNAVAILABLE'}
     for name, path in ENDPOINTS.items():
         if name != 'health':
             result[name] = ({'state': 'UNAVAILABLE', 'reason': 'RADAR_SERVICE_NOT_READY'}
-                            if name in ('watches', 'swing') and not radar_ready else read(path))
+                            if name in ('watches', 'swing') and not radar_ready else
+                            {'state': 'UNAVAILABLE', 'reason': 'READ_ONLY_REPOSITORY_UNVERIFIED'}
+                            if name in ('calendar', 'paper') and not repository_safe else read(path))
+    cached_news = result.get('news') or {}
+    if cached_news.get('state') == 'AVAILABLE' and not (cached_news.get('data') or {}).get('data'):
+        result['news'] = {'state': 'UNAVAILABLE', 'reason': 'NEWS_CACHE_EMPTY'}
     token = journal_token or os.environ.get('JSE_REPORT_JOURNAL_TOKEN')
     result['journal'] = {'state': 'UNAVAILABLE', 'reason': 'AUTHORIZATION_NOT_CONFIGURED'}
-    if token:
+    if token and repository_safe:
         accounts = read('/api/portfolio/accounts', journal_token=token)
         if accounts.get('state') == 'AVAILABLE' and accounts.get('data', {}).get('control_access') is True:
             entries = []
@@ -95,7 +102,8 @@ def collect(session=None, journal_token=None):
             encoded = quote(instrument, safe='')
             result['quotes'][instrument] = read('/api/v1/daily-report/quotes/' + encoded)
             result['evidence'][instrument] = read('/api/v1/strategy-radar/evidence/' + encoded + '?profile=jse_swing_3_5d&view=summary')
-            result['issuer_news'][instrument] = read('/api/market-intelligence/issuer-news/' + encoded + '?product=CASH_SHARE')
+            result['issuer_news'][instrument] = (read('/api/market-intelligence/issuer-news/' + encoded + '?product=CASH_SHARE')
+                                                  if repository_safe else {'state': 'UNAVAILABLE', 'reason': 'READ_ONLY_REPOSITORY_UNVERIFIED'})
             evaluation = result.get('swing', {}).get('data', {}).get('evaluations', {}).get(instrument, {})
             if watch.get('pinned') or watch.get('state') in ('DEVELOPING', 'ENTRY_MET') or evaluation.get('entry_conditions_met') is True:
                 result['proposals'][instrument] = read('/api/v1/strategy-radar/research-proposal/' + encoded + '?product=CASH_SHARE')

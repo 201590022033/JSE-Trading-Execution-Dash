@@ -14,7 +14,7 @@ from .assembly import prepare
 from .storage import latest_preview
 
 
-def create_daily_report_blueprint(root, radar_ready=lambda: False):
+def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lambda: None):
     bp = Blueprint('daily_report', __name__)
     folder = Path(root) / 'runtime' / 'daily-report'
     settings_file = folder / 'settings.json'
@@ -101,7 +101,21 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False):
     def radar_readiness():
         if not local():
             return jsonify(error='Local dashboard only'), 403
-        return jsonify(ready=bool(radar_ready()))
+        database = os.environ.get('DATABASE_URL', '').lower()
+        return jsonify(ready=bool(radar_ready()),
+                       repository_reads_safe=database.startswith(('postgresql://', 'postgres://')))
+
+    @bp.get('/api/v1/daily-report/health')
+    def report_health():
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        return jsonify(status='ok', scope='DASHBOARD_REACHABLE_DATABASE_NOT_CHECKED', live_execution=False)
+
+    @bp.get('/api/v1/daily-report/news')
+    def cached_news():
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        return jsonify(news_peek() or {'state': 'NOT_LOADED', 'data': None})
 
     @bp.get('/api/v1/daily-report/quotes/<instrument>')
     @bp.get('/api/v1/daily-report/intraday/<instrument>')

@@ -34,6 +34,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(path, json={'action':'test'}, base_url='http://evil.test', headers={'Origin':'http://evil.test'}).status_code, 403)
         self.assertEqual(self.client.get('/api/v1/daily-report/status', base_url='http://localhost', environ_overrides={'REMOTE_ADDR':'192.0.2.1'}).status_code, 403)
 
+    def test_safe_readiness_and_cached_news_do_not_start_services(self):
+        with patch.dict(os.environ, {'DATABASE_URL': ''}):
+            response = self.client.get('/api/v1/daily-report/radar-ready', base_url='http://localhost')
+        self.assertEqual(response.json, {'ready': False, 'repository_reads_safe': False})
+        response = self.client.get('/api/v1/daily-report/news', base_url='http://localhost')
+        self.assertEqual(response.json['state'], 'NOT_LOADED')
+        response = self.client.get('/api/v1/daily-report/health', base_url='http://localhost')
+        self.assertEqual(response.json['scope'], 'DASHBOARD_REACHABLE_DATABASE_NOT_CHECKED')
+
     def test_scheduling_is_locked_until_release_flag(self):
         with patch.dict(os.environ, {'JSE_REPORT_SCHEDULING_ENABLED': '0'}):
             response = self.client.post('/api/v1/daily-report/schedule', json={'enabled': True}, base_url='http://localhost')
