@@ -1,6 +1,6 @@
 # Project B master-roadmap M3 checkpoint
 
-**Status:** ACTIVE — PREFLIGHT
+**Status:** ACTIVE — PREFLIGHT CHECKPOINT DELIVERED; IMPLEMENTATION GATED
 
 **Owner authorization:** 30 November 2026 in this Codex task.
 Scope: Project B segment of the master roadmap, not Strategy Radar M3 or a
@@ -22,6 +22,10 @@ legacy research milestone.
 - The seed does not map IT01–IT14 onto M3–M6. No formal IT completion record
   appears in the reviewed current repository documents, so all fourteen remain
   open at the Project B package level. M0/M2 preparation does not close them.
+- The original Project B planning chats and the approved M0 GO pack were
+  reviewed. They recover product intent and four candidate hypotheses, but no
+  detailed approved M3 acceptance criteria or IT01–IT14 milestone mapping.
+  `docs/m3/M3_PREFLIGHT_FINDINGS.md` records the history and architecture audit.
 
 ## M3 entry gates
 
@@ -32,19 +36,27 @@ roadmap, M0/M2 documents, or the earlier `Intraday Terminal Planning` and
 `Locate Project B` chats. M3 preflight therefore starts with requirements
 recovery; no feature scope is being invented.
 
-OST's current page shows a Futures Application Received message with activation
+The previously inspected signed-in OST page showed a Futures Application
+Received message with activation
 taking up to two business days. The supplied Cost Structure screenshot covers
 cash, equity/warrants, and CFDs but contains no Futures cost row. See
 `docs/m2/M2_SHARED_INTERFACE_COMPATIBILITY.md` and the local task evidence
 `C:\Users\Deon\Documents\Codex\2026-11-29\p\work\m2\OST_COST_STRUCTURE_EVIDENCE.md`.
 ALSI/ALMI data entitlement, quote delay/cost, historical OHLCV, depth, export or
 API access, exact current contract identifiers, multiplier/tick, margins,
-fees/VAT, and rollover remain unverified.
+fees/VAT, and rollover remain unverified. The historical JSE ALMI references
+conflict on tick value and are not used as current contract data. The OST cost
+page does not establish which ViewPoint price packages cover futures, and the
+user-provided account cost screenshot has no Futures row. Current-repository
+architecture findings and the public JSE data-licensing gate are recorded in
+`docs/m3/M3_PREFLIGHT_FINDINGS.md`.
 
 ## Boundaries and next action
 
-Continue read-only requirements and data-feasibility work. Keep broker entry and
-submission manual. Do not use sample margin figures as current, enable paid
-market data, change the OST account, promote to operational `master`, or push
-this checkpoint. Complete the M3 acceptance criteria only after the approved
-requirements and data/contract evidence establish what M3 includes.
+Preflight evidence is recorded, but M3 implementation remains gated pending the
+detailed approved scope plus current written data, contract and cost evidence.
+Keep broker entry and submission manual. Do not use sample margin figures as
+current, enable paid market data, change the OST account, promote to operational
+`master`, or push this checkpoint. No M3 feature code has been added. Continue
+with implementation only after the owner-approved M3 scope and these gates are
+verified.
