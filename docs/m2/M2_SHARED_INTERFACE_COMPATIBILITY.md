@@ -65,11 +65,14 @@ linear roadmap. It is not Strategy Radar M2, UIM2, or the older research M2.
   futures market-data entitlement is active.
 - The owner-provided screenshot identifies the in-platform cost path as
   **My account → Cash → Cost Structure**, for the instrument cost schedules.
-  The menu action failed, and a refreshed computer-use screenshot showed the
-  Codex window while its metadata identified Edge; navigation stopped rather
-  than risk acting on a mismatched window. The cost page and its rates were not
-  retrieved. Treat the portal's Cost Structure page as the next source to
-  inspect; the public [fees page](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html)
+  It supplies a partial account-specific snapshot for cash, equity/warrants,
+  and CFDs; a transcription is in the local task evidence file
+  `C:\Users\Deon\Documents\Codex\2026-11-29\p\work\m2\OST_COST_STRUCTURE_EVIDENCE.md`.
+  Its capture date/time is not visible, and no Futures row appears, so current
+  ALSI/ALMI costs remain unverified. The menu action failed, and a refreshed
+  computer-use screenshot showed the Codex window while its metadata identified
+  Edge; navigation stopped rather than risk acting on a mismatched window. The
+  public [fees page](https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html)
   only describes free 15-minute delayed prices and per-quote live index pricing
   without clearly stating whether these cover futures contracts. Neither source
   yet documents futures depth, OHLCV export, streaming/API access, or historical
