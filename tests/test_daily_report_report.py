@@ -12,7 +12,8 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(trading_day(date(2026, 12, 16)))
         self.assertFalse(trading_day(date(2026, 11, 29)))
         self.assertTrue(trading_day(date(2026, 11, 30)))
-        self.assertIsNone(trading_day(date(2027, 1, 4)))
+        self.assertTrue(trading_day(date(2027, 1, 4)))
+        self.assertIsNone(trading_day(date(2028, 1, 3)))
 
     def test_unreachable_and_html_escaping(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)

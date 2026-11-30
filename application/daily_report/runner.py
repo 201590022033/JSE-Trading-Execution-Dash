@@ -12,7 +12,7 @@ from .sources import collect, read, ENDPOINTS
 from .storage import delivered_snapshots, last_snapshot, write_report
 from .weekly import summarize
 from .tallies import summarize as summarize_tallies
-from application.opportunities.session_freshness import latest_expected_session
+from .calendar import latest_expected_session
 
 
 def run(config, root, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sleep,

@@ -7,15 +7,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .attention import select_headlines
 from .scorecard import score_event
 from .reference_plan import calculate
-from application.opportunities.session_freshness import HOLIDAYS_2026, latest_expected_session
+from .calendar import trading_day, latest_expected_session
 
 SAST = timezone(timedelta(hours=2))
-
-
-def trading_day(day):
-    if day.year != 2026:
-        return None
-    return day.weekday() < 5 and day.isoformat() not in HOLIDAYS_2026
 
 
 def _data(sources, key):
@@ -412,6 +406,8 @@ def render(report):
               'Illustrative replay settings; historical close is a reference price; costs are assumed, account tariffs and fills unverified; trailing values are static distances; research reference only, not advice.',
               'Conditional cash references use the dashboard scenario: R5000 price-risk budget, R100000 cap, 0.5% brokerage and 20 bps spread.',
               'Breakout and EMA20 reclaim share a checklist row; either can pass.']
+    if datetime.fromisoformat(report['generated_at']).astimezone(SAST).year == 2027:
+        lines.append('2027 report calendar: South African public holidays and independent JSE market listings; exceptional closures may change.')
     # Keep provider clocks separate rather than implying any one receipt is
     # the publication time or a live quote.
     clocks = health.get('daily_source_receipts') or {}

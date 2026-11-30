@@ -53,13 +53,14 @@ portfolio token; preserve this control and report the gap until an authorized
 read path is supplied. The current trade-plan calculator is POST-only, whereas
 the spec calls for dashboard GETs; do not silently calculate different figures.
 The data freshness check and after-hours scheduling remain to be built and
-verified. The JSE holiday calendar in the repository covers 2026 only; fail
-closed on unsupported years until a verified calendar is supplied. Public
-secondary calendars identify JSE Market Notice 373/2026 as the 2027 calendar,
-but the linked JSE document could not be opened through the available source
-tool on 30 November. Do not silently promote their dates into a verified
-exchange calendar. The scheduled runner shows a Windows warning when the year
-is unsupported.
+verified. The shared research calendar covers 2026 only. Following the owner's
+30 November instruction to use credible secondary calendars, the report has
+its own 2027 weekday-closure list, corroborated against the government public
+holiday calendar and independent JSE listings at https://freshtim.es/markets/jse/
+and https://exchanges.com/stocks/johannesburg-stock-exchange. It does not change
+the shared research calendar or claim direct access to the JSE notice. Unknown
+years still show a Windows warning. The shared radar may separately flag its
+2027 research dates as unavailable until its own calendar is updated.
 
 The first preview is an incomplete development artifact under ignored
 `runtime/daily-report/`; it is not a sent report or a previous-report baseline.

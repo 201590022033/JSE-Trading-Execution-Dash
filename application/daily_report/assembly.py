@@ -5,7 +5,7 @@ from .sources import collect
 from .storage import delivered_snapshots, last_snapshot, write_report
 from .tallies import summarize as summarize_tallies
 from .weekly import summarize
-from application.opportunities.session_freshness import latest_expected_session
+from .calendar import latest_expected_session
 
 
 def prepare(root, *, now=None, journal_token=None, test=False, collector=collect):
