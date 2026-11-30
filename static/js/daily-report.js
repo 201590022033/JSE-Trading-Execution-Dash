@@ -1,0 +1,44 @@
+(() => {
+  const status = document.getElementById('daily-report-status');
+  const output = document.getElementById('daily-report-output');
+  if (!status || !output) return;
+  let timer = null;
+  const api = async (path, options) => {
+    const response = await fetch(path, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Email report unavailable.');
+    return data;
+  };
+  const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const refresh = async () => {
+    clearTimeout(timer);
+    try {
+      const data = await api('/api/v1/daily-report/status');
+      status.textContent = `${data.message} Mail settings: ${data.configured ? 'configured' : 'not configured'}. Scheduled delivery: not active.`;
+      if (data.preview_available) {
+        const preview = await api('/api/v1/daily-report/preview');
+        output.textContent = preview.text || 'No preview yet.';
+      }
+      if (data.status === 'RUNNING') timer = setTimeout(refresh, 2000);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  document.getElementById('daily-report-configure').addEventListener('click', async () => {
+    try {
+      const field = document.getElementById('daily-report-env-file');
+      await post('/api/v1/daily-report/config', {env_file: field.value.trim()});
+      field.value = '';
+      await refresh();
+    } catch (error) { status.textContent = error.message; }
+  });
+  for (const [id, action] of [['daily-report-preview', 'preview'], ['daily-report-test', 'test']]) {
+    document.getElementById(id).addEventListener('click', async () => {
+      try {
+        await post('/api/v1/daily-report/run', {action});
+        await refresh();
+      } catch (error) { status.textContent = error.message; }
+    });
+  }
+  refresh();
+})();

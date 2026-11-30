@@ -1,0 +1,33 @@
+import unittest
+from datetime import datetime, timezone
+from application.daily_report.attention import attention, select_headlines
+
+
+class AttentionTests(unittest.TestCase):
+    def test_missing_components_are_renormalised_and_flagged(self):
+        row = attention({'headline': 'VOD results'}, [{'instrument': 'VOD'}], None)
+        self.assertEqual(row['components_used'], 2)
+        self.assertEqual(row['score'], round(100 * (35 + 30 * .9) / 65, 1))
+        self.assertFalse(row['unmapped'])
+        self.assertFalse(row['unclassified'])
+        unknown = attention({'headline': 'Other announcement'}, [], None)
+        self.assertTrue(unknown['unmapped'])
+        self.assertTrue(unknown['unclassified'])
+
+    def test_strict_sentiment_filter_and_provider(self):
+        items = [{'headline': 'VOD results', 'sentiment': 'bullish', 'score': .64, 'analysis_provider': 'keywords'},
+                 {'headline': 'VOD update', 'sentiment': 'bearish', 'score': -.63},
+                 {'headline': 'Neutral', 'sentiment': 'neutral', 'score': 1}]
+        selected = select_headlines(items, [{'instrument': 'VOD'}], None)
+        self.assertEqual(len(selected['items']), 1)
+        self.assertEqual(selected['items'][0]['item']['analysis_provider'], 'keywords')
+        self.assertEqual(selected['not_shown'], 2)
+        self.assertEqual(selected['not_shown_watched'], 1)
+
+    def test_arrival_is_not_guessed_from_publication(self):
+        row = attention({'headline': 'news', 'timestamp': '2026-11-30T10:00:00+00:00'}, [], datetime.now(timezone.utc))
+        self.assertIsNone(row['components']['recency'])
+
+
+if __name__ == '__main__':
+    unittest.main()
