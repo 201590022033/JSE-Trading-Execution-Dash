@@ -93,3 +93,17 @@ does not retroactively assert M3 foundation acceptance.
 - **Decision:** M3 remains PREFLIGHT CHECKPOINTED; FORMAL FOUNDATION ACCEPTANCE
   OPEN. Wait for the activation-dependent read-only review and recover the
   approved M3 criteria before any further M3 implementation.
+
+## Scope-search checkpoint — 30 November 2026, 14:46 SAST
+
+- The complete attached M0 GO pack was re-read. Section 4 gives only the broad
+  M3–M6 progression; its Project B seed lists IT01–IT14 but does not allocate
+  them to M3 or state M3-specific acceptance criteria.
+- A filename and exact-text search across the local Codex documents,
+  Downloads, and attachment folders found no additional Project B M3 scope
+  artifact. The complete active/archived history indexes and relevant Project
+  B conversations likewise yielded no such approved specification.
+- This confirms the current search boundary; it does not infer requirements
+  from the planning-draft B1–B6 table. M3 remains open pending the missing
+  approved criteria and the already-recorded account-dependent data, contract,
+  and cost review.

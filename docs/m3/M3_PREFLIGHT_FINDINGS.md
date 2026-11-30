@@ -252,3 +252,15 @@ checked read-only after activation; the separate Cost Structure review reminder
 remains 2 December at 09:00 SAST. Until those checks and the missing approved
 criteria are resolved, M3 acceptance remains OPEN and no M3 promotion is
 authorized by this checkpoint.
+
+### Scope search extension — 30 November 2026, 14:46 SAST
+
+The complete attached M0 GO pack was checked against the M3 question. Section 4
+only labels the broad M3–M6 phases; the approved Project B planning seed lists
+IT01–IT14 without allocating them to M3 or defining M3 acceptance. A filename
+and exact-text search across local Codex documents, Downloads, and attachment
+folders found no additional Project B M3 specification. The searchable active
+and archived ChatGPT/Codex histories and the accessible Projects A & B Space
+were also exhausted for this scope. No Project B M3 acceptance artifact was
+recovered in those sources; the planning-draft B1–B6 table remains unapproved
+for this mapping.
