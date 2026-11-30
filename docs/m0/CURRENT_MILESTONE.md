@@ -1,12 +1,15 @@
 # Master roadmap current checkpoint
 
-Version 0.5, 29 November 2026.
+Version 0.6, 30 November 2026.
 
 M0 passed G00–G08 and is complete. M1 existing user-journey audit and repairs
 is complete in the isolated `development` worktree. It is a separate
-master-roadmap track from Strategy Radar M1 and the research M series. M2 is
-not started or authorized. See `docs/m1/M1_EXECUTION.md` for the checkpoint,
-validation and remaining operational research holds.
+master-roadmap track from Strategy Radar M1 and the research M series. The
+owner authorized master-roadmap M2, compatibility/shared-interface
+verification, on 30 November 2026 in the isolated `development` worktree. M2
+is complete; see `docs/m2/M2_EXECUTION.md`. Strategy Radar M2 and other
+historical M2 labels are separate milestones. See `docs/m1/M1_EXECUTION.md`
+for M1 validation and remaining operational research holds.
 
 M0 preparation passed G00–G08 for isolated development. Its ledger and report are in the separate Codex
 task workspace for 29 November 2026. The owner approved `3127ba9` as the
@@ -21,5 +24,6 @@ has a detailed passing receipt. The Satrix data and scheduled SENS recovery
 results are verified. The original Codex record confirms two prepared news
 receipts, with no verified five-minute ViewPoint import that morning. The
 unidentified historical manual sign-off remains a hold on operational
-baseline promotion. The controller is a synthetic preparation proof. M1 needs
-separate authorisation.
+baseline promotion. The controller is a synthetic preparation proof. M1's
+separate authorization was received and M1 is complete. M2 does not promote
+the operational baseline or close the remaining research holds.

@@ -27,9 +27,10 @@ Project C records two distinct notification needs:
 - Research alerts and trade status must retain source identity and timestamps.
   Missing or delayed evidence must be shown as such rather than reported as a
   successful delivery or completed trade.
-- Keep Project C cross-cutting until its dependencies and placement are
-  reconciled with the existing Project B then Project A sequence and the M2
-  shared-interface review. Do not renumber or start existing milestones here.
+- Keep Project C cross-cutting as a planning item. M2 recorded its shared
+  evidence and notification boundaries; resolve exact placement against the
+  existing Project B then Project A sequence before implementation. Do not
+  renumber or start existing milestones here.
 - Confirm delivery requirements, privacy/recipient handling, failure and retry
   behavior, deduplication, retention, and acceptance evidence before
   implementation.
