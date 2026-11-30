@@ -20,9 +20,13 @@ def run(config, root, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sl
     now = clock()
     day_state = run_day(now)
     if day_state != 'RUN':
+        if day_state == 'CALENDAR_UNVERIFIED' and notify:
+            notify('JSE Dash email skipped: trading calendar is unverified for this year.')
         return {'state': day_state}
     session = latest_expected_session(now)
     if not session:
+        if notify:
+            notify('JSE Dash email skipped: previous trading session is unverified.')
         return {'state': 'CALENDAR_UNVERIFIED'}
     folder = Path(root)
     folder.mkdir(parents=True, exist_ok=True)
@@ -39,13 +43,8 @@ def run(config, root, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sl
         return {'state': state, **({'folder': str(path)} if path is not None else {})}
     day = now.astimezone(SAST).date().isoformat()
     marker = folder / ('delivery-attempt-' + day + '.lock')
-    # An ambiguous delivery result cannot safely be retried by another process.
-    try:
-        descriptor = os.open(str(marker), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
+    if marker.exists():
         return {'state': 'ALREADY_ATTEMPTED'}
-    with os.fdopen(descriptor, 'w', encoding='ascii') as stream:
-        stream.write('Claimed; inspect the associated report before any retry.\n')
     try:
         sources = collector(session)
         fresh = freshness(sources, session, clock())
@@ -64,8 +63,6 @@ def run(config, root, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sl
             sources = collector(session)
             fresh = freshness(sources, session, clock())
         report = build(sources, clock(), last_snapshot(folder))
-        if fresh != 'FRESH' and not report.get('dashboard_unreachable'):
-            report['warnings'].insert(0, f'Daily data stale or unverified: ShareData capture/radar comparison {fresh}; expected session {session}.')
         previous_reports = delivered_snapshots(folder)
         report['weekly'] = summarize([*previous_reports, report], clock().astimezone(SAST).date())
         report['tallies'] = summarize_tallies(previous_reports, report)
@@ -76,6 +73,15 @@ def run(config, root, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sl
                 resolved_config = config() if callable(config) else config
             except (OSError, UnicodeError, ValueError, TypeError, KeyError):
                 raise DeliveryError('Mail configuration file could not be read.') from None
+            # Claim only immediately before sending: a crash during report
+            # preparation must not prevent a safe retry. A crash during SMTP
+            # can be ambiguous and must not trigger an automatic duplicate.
+            try:
+                descriptor = os.open(str(marker), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                return {'state': 'ALREADY_ATTEMPTED'}
+            with os.fdopen(descriptor, 'w', encoding='ascii') as stream:
+                stream.write('SMTP attempted; inspect the associated report before any retry.\n')
             sender(resolved_config, subject, plain, html)
         except DeliveryError as exc:
             (path / 'delivery-status.txt').write_text('FAILED: ' + str(exc) + '\n', encoding='utf-8')

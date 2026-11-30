@@ -19,6 +19,23 @@ class WeeklyTests(unittest.TestCase):
         self.assertNotIn('2026-12-16', result['missing_sessions'])
         self.assertEqual(len(result['missing_sessions']), 4)
 
+    def test_completed_week_uses_snapshots_and_conservative_ambiguity(self):
+        snapshots = []
+        for day in range(23, 28):
+            snapshots.append({'session': f'2026-11-{day}', 'generated_at': f'2026-11-{day}T18:00:00+02:00',
+                              'monitor_available': True, 'source_states': {'watches': 'AVAILABLE', 'calendar': 'AVAILABLE'},
+                              'scorecard': [{'tier': 'FULL', 'outcome': 'AMBIGUOUS'}] if day == 27 else [],
+                              'cards': [{'instrument': 'VOD', 'in_top5': True}], 'warnings': [],
+                              'trades': [], 'trade_gap': None,
+                              'events_upcoming': [{'event_date': '2026-12-01', 'title': 'Meeting', 'state': 'CONFIRMED'}]})
+        result = summarize(snapshots, date(2026, 11, 30))
+        self.assertEqual(result['outcomes']['STOPPED'], 1)
+        self.assertEqual(result['ambiguous_in_stopped'], 1)
+        self.assertEqual(result['stayed_all_week'], ['VOD'])
+        self.assertEqual(result['trade_summary']['net_pnl'], '0')
+        self.assertEqual(result['events_week_ahead'][0]['title'], 'Meeting')
+        self.assertFalse(result['alert_coverage_complete'])
+
 
 if __name__ == '__main__':
     unittest.main()

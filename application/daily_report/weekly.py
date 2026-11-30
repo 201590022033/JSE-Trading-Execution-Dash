@@ -74,6 +74,7 @@ def summarize(snapshots, monday):
     week_end = (monday + timedelta(days=6)).isoformat()
     week_ahead = [event for event in (last_report or {}).get('events_upcoming', [])
                   if event.get('event_date') and monday.isoformat() <= event['event_date'] <= week_end]
+    calendar_available = bool(last_report and (last_report.get('source_states') or {}).get('calendar') == 'AVAILABLE')
     first, last = (set(lists[0]), set(lists[-1])) if lists else (set(), set())
     turnover = {'entered': sorted(last-first), 'left': sorted(first-last)} if watch_complete and lists else None
     sens_count = sum(x.get('source_kind') == 'RETAINED_SENS' for x in issuer_items.values())
@@ -84,7 +85,7 @@ def summarize(snapshots, monday):
               f"({'complete snapshot coverage' if alert_complete else 'partial or unknown coverage'}). "
               f"Top 5 turnover {turnover if turnover is not None else 'unknown'}, stayed {stayed if stayed is not None else 'unknown'}. "
               f"Trades {trade_text}; at least {sens_count} retained issuer SENS. "
-              f"Events ahead {week_ahead if last_report else 'unknown'}. Health incidents: {len(incidents)} recorded. "
+              f"Events ahead {week_ahead if calendar_available else 'unknown'}. Health incidents: {len(incidents)} recorded. "
               f"Missing snapshots: {', '.join(missing) or 'none'}. Research observations only.")[:1500]
     return {'start': start.isoformat(), 'end': end.isoformat(), 'snapshots': len(days),
             'missing_sessions': missing, 'calendar_unknown': calendar_unknown, 'tiers': dict(tiers), 'outcomes': dict(outcomes), 'ambiguous_in_stopped': ambiguous, 'alert_coverage_complete': alert_complete,
@@ -96,4 +97,4 @@ def summarize(snapshots, monday):
                              'highest_attention': [{'headline': h.get('headline'), 'source': h.get('source'),
                                                     'attention_score': (h.get('attention') or {}).get('score'),
                                                     'url': h.get('url')} for h in top_headlines]} if days else None,
-            'events_week_ahead': week_ahead if last_report and 'events_upcoming' in last_report else None, 'digest': digest}
+            'events_week_ahead': week_ahead if calendar_available else None, 'digest': digest}

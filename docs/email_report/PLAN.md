@@ -11,9 +11,10 @@ monitor to deploy this work without the gates below.
 
 - [x] Read the supplied spec and accompanying conversation; identify current
   endpoints and the user's separate E: configuration file without copying it.
-- [x] Build SMTP transport with TLS, safe diagnostics and retries. A clearly
-  labelled connection-only test was accepted by the Gmail SMTP server on
-  30 November 2026. Inbox receipt remains owner-verifiable.
+- [x] Build SMTP transport with TLS, safe diagnostics and retries. A labelled
+  connection test and an assembled development report test were accepted by
+  the Gmail SMTP server on 30 November 2026. Inbox receipt remains
+  owner-verifiable; a test report is never a delivered production baseline.
 - [x] Start report-side tiering and sequential-bar outcome evaluation; missing
   or disputed bars are not scored. Add focused fixture tests.
 - [x] Start configurable display-only headline attention and preserve the
@@ -53,12 +54,32 @@ read path is supplied. The current trade-plan calculator is POST-only, whereas
 the spec calls for dashboard GETs; do not silently calculate different figures.
 The data freshness check and after-hours scheduling remain to be built and
 verified. The JSE holiday calendar in the repository covers 2026 only; fail
-closed on unsupported years until a verified calendar is supplied.
+closed on unsupported years until a verified calendar is supplied. Public
+secondary calendars identify JSE Market Notice 373/2026 as the 2027 calendar,
+but the linked JSE document could not be opened through the available source
+tool on 30 November. Do not silently promote their dates into a verified
+exchange calendar. The scheduled runner shows a Windows warning when the year
+is unsupported.
 
 The first preview is an incomplete development artifact under ignored
 `runtime/daily-report/`; it is not a sent report or a previous-report baseline.
 The builder currently displays explicit no-data states for incomplete sections.
 No scheduled task or production service was changed.
+
+## Continuation checkpoint — 30 November 2026
+
+The development report has separate local, read-only monitor, retained quote
+and intraday snapshot endpoints. They use SQLite read-only connections and do
+not create missing stores. Fifty focused report tests pass, including checks
+that reading fixture databases leaves their bytes unchanged. Live master does
+not yet have these endpoints, so those sources remain unavailable there until
+promotion. Other dashboard GET endpoints need an end-to-end side-effect audit,
+including whether lazy construction of RadarService initializes its database.
+
+Recheck the spec sections, test the finished System UI, and run the required
+three full suites and protected checks on the unchanged candidate. Verify inbox
+delivery and the scheduled path after the authorized operational gates. Phase 2
+remains dependent on Phase 1 going live.
 
 ## Development checkpoint — 30 November 2026
 
@@ -67,7 +88,8 @@ the E: file, and generated a preview; the temporary server was stopped. The
 preview included MTN's stale 11 November quote and flagged unavailable freshness
 and keyword news analysis. It does not establish a live deployment or email
 acceptance. The user-supplied SMTP configuration sent one labelled connection
-test which the server accepted; inbox arrival has not been observed.
+test which the server accepted; a later labelled full report test was also
+accepted. Inbox arrival has not been observed.
 
 The development code now includes a task-installer script, a scheduled runner,
 same-session capture freshness checks, an optional authenticated demo-journal
@@ -83,6 +105,14 @@ scheduled end-to-end comparison remains unverified. The supplied E: configuratio
 contains no journal token; the optional `JSE_REPORT_JOURNAL_TOKEN` must match
 the already-configured dashboard portfolio access token before journal reads
 can be verified. Do not place that token in Git or logs. Current mail controls
-remain labelled development preview. The Monday digest, health, news windows,
+remain labelled development preview. System-tab schedule controls are locked
+unless the post-gate process explicitly enables `JSE_REPORT_SCHEDULING_ENABLED=1`;
+no task has been registered. The Monday digest, health, news windows,
 running tallies, scheduler integration, delivery idempotence and Phase 2 still
 need full acceptance against the supplied spec.
+
+The first full offline suite run completed with 2,345 tests and five skips,
+and one protected-artifact check passed 54/54. Report code continued changing
+during that run, so it is a diagnostic result only, not one of the three final
+unchanged-revision release runs. The labelled full test email used an earlier
+development preview; it did not activate scheduling or prove inbox receipt.

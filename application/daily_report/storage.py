@@ -14,8 +14,11 @@ def write_report(root, report, plain, html):
     digest = sha256(data).hexdigest()
     (folder / 'snapshot.json').write_bytes(data)
     (folder / 'snapshot.sha256').write_text(digest + '\n', encoding='ascii')
-    (folder / 'report.txt').write_text(plain, encoding='utf-8', newline='\n')
-    (folder / 'report.html').write_text(html, encoding='utf-8', newline='\n')
+    text_bytes, html_bytes = plain.encode('utf-8'), html.encode('utf-8')
+    (folder / 'report.txt').write_bytes(text_bytes)
+    (folder / 'report.html').write_bytes(html_bytes)
+    (folder / 'report.txt.sha256').write_text(sha256(text_bytes).hexdigest() + '\n', encoding='ascii')
+    (folder / 'report.html.sha256').write_text(sha256(html_bytes).hexdigest() + '\n', encoding='ascii')
     return folder, digest
 
 
@@ -54,3 +57,22 @@ def delivered_snapshots(root):
         except (OSError, ValueError, TypeError):
             continue
     return items
+
+
+def latest_preview(root):
+    """Return a preview only when its accompanying snapshot hash matches."""
+    for path in sorted(Path(root).glob('*/snapshot.json'), reverse=True):
+        try:
+            raw = path.read_bytes()
+            if len(raw) > 16_000_000 or sha256(raw).hexdigest() != path.with_name('snapshot.sha256').read_text(encoding='ascii').strip():
+                continue
+            text_file = path.with_name('report.txt')
+            if text_file.stat().st_size > 4_000_000:
+                continue
+            content = text_file.read_bytes()
+            if sha256(content).hexdigest() != path.with_name('report.txt.sha256').read_text(encoding='ascii').strip():
+                continue
+            return content.decode('utf-8')
+        except (OSError, ValueError, UnicodeError):
+            continue
+    return None

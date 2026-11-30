@@ -30,7 +30,7 @@ def summarize(snapshots, current):
         for label, rows in sorted(groups.items()):
             counts = {name: 0 for name in ('RAN', 'STOPPED', 'FIZZLED', 'NO DATA')}
             ambiguous = 0
-            best, worst = [], []
+            best, worst, best_rand, worst_rand = [], [], [], []
             for row in rows:
                 outcome = row.get('outcome')
                 if outcome == 'AMBIGUOUS':
@@ -47,10 +47,18 @@ def summarize(snapshots, current):
                         best.append(b); worst.append(w)
                 except (InvalidOperation, TypeError, KeyError):
                     pass
+                try:
+                    b, w = Decimal(str(row['best_rand'])), Decimal(str(row['worst_rand']))
+                    if b.is_finite() and w.is_finite():
+                        best_rand.append(b); worst_rand.append(w)
+                except (InvalidOperation, TypeError, KeyError):
+                    pass
             scored = len(rows) - counts['NO DATA']
             result[kind][label] = {'count': len(rows), 'scored': scored, 'outcomes': counts,
                                   'ambiguous_in_stopped': ambiguous,
                                   'average_best_r': str(sum(best)/len(best)) if best else None,
                                   'average_worst_r': str(sum(worst)/len(worst)) if worst else None,
+                                  'average_best_rand': str(sum(best_rand)/len(best_rand)) if best_rand else None,
+                                  'average_worst_rand': str(sum(worst_rand)/len(worst_rand)) if worst_rand else None,
                                   'qualification': 'too few to judge' if scored < 30 else 'descriptive only'}
     return result

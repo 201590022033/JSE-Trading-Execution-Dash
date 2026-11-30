@@ -18,8 +18,9 @@ are checkpoints, not claims that historical runtime state is still current.
 - The owner provided a local E: FileHistory environment file. Development
   `runtime/daily-report/settings.json` holds its path; the file holds Gmail
   settings. Credentials are never copied to Git, logs or report output. A
-  labelled setup email was accepted by SMTP on 30 November; inbox receipt is
-  not independently confirmed. The current file has no optional portfolio
+  labelled setup email and a labelled full development test report were
+  accepted by SMTP on 30 November; inbox receipt is not independently
+  confirmed. The current file has no optional portfolio
   journal token. Do not assume empty journal results mean no trades.
 - `JSE Dash Morning Report` was not registered as of this checkpoint. No
   operational promotion or restart was performed. The supplied spec gates the

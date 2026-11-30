@@ -1,5 +1,5 @@
 """Local same-origin controls for the developing daily report."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -10,12 +10,8 @@ from urllib.parse import urlsplit
 from flask import Blueprint, jsonify, request
 from .config import load_mail_env
 from .mail import DeliveryError, MailConfig, deliver
-from .report import build, render
-from .sources import collect
-from .storage import delivered_snapshots, last_snapshot, write_report
-from .weekly import summarize
-from .tallies import summarize as summarize_tallies
-from application.opportunities.session_freshness import latest_expected_session
+from .assembly import prepare
+from .storage import latest_preview
 
 
 def create_daily_report_blueprint(root):
@@ -33,10 +29,12 @@ def create_daily_report_blueprint(root):
         if os.name != 'nt':
             return None
         try:
-            result = subprocess.run(['schtasks.exe', '/Query', '/TN', 'JSE Dash Morning Report'],
+            command = "$ErrorActionPreference='Stop'; $t=@(Get-ScheduledTask | Where-Object { $_.TaskName -eq 'JSE Dash Morning Report' }); if ($t.Count -eq 0) { 'MISSING' } elseif ($t.Count -ne 1) { 'UNKNOWN' } elseif ($t[0].State -eq 'Disabled') { 'DISABLED' } else { 'PRESENT' }"
+            result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
                                     capture_output=True, timeout=5,
                                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            value = True if result.returncode == 0 else None
+            output = result.stdout.strip() if result.returncode == 0 else b''
+            value = True if output == b'PRESENT' else False if output in (b'MISSING', b'DISABLED') else None
         except (OSError, subprocess.TimeoutExpired):
             value = None
         schedule_cache.update(checked_at=now, value=value)
@@ -80,7 +78,9 @@ def create_daily_report_blueprint(root):
         except (OSError, UnicodeError, DeliveryError):
             configured = False
         return jsonify(status=state['status'], message=state['message'], configured=configured,
-                       preview_available=state['preview'] is not None, scheduled=schedule_status(), last_delivery=last_delivery(),
+                       preview_available=state['preview'] is not None or latest_preview(folder) is not None,
+                       scheduled=schedule_status(), last_delivery=last_delivery(),
+                       schedule_controls_enabled=os.name == 'nt' and os.environ.get('JSE_REPORT_SCHEDULING_ENABLED') == '1',
                        implementation='IN_PROGRESS', live_execution=False)
 
     @bp.get('/api/v1/daily-report/capture')
@@ -89,6 +89,27 @@ def create_daily_report_blueprint(root):
             return jsonify(error='Local dashboard only'), 403
         from .capture import latest_capture
         return jsonify(latest_capture(root, datetime.now(timezone.utc)))
+
+    @bp.get('/api/v1/daily-report/monitor')
+    def monitor_snapshot():
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        from .monitor_snapshot import read_monitor
+        return jsonify(read_monitor(root, datetime.now(timezone.utc)))
+
+    @bp.get('/api/v1/daily-report/quotes/<instrument>')
+    @bp.get('/api/v1/daily-report/intraday/<instrument>')
+    def market_snapshot(instrument):
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        import sqlite3
+        from .market_snapshot import read_intraday, read_quote
+        try:
+            result = (read_quote(root, instrument, datetime.now(timezone.utc))
+                      if '/quotes/' in request.path else read_intraday(root, instrument))
+            return jsonify(result)
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+            return jsonify(error='Retained market data unavailable'), 503
 
     @bp.post('/api/v1/daily-report/config')
     def configure():
@@ -110,34 +131,47 @@ def create_daily_report_blueprint(root):
             return jsonify(error='The file could not be read or mail settings are incomplete.'), 422
         return jsonify(configured=True)
 
+    @bp.post('/api/v1/daily-report/schedule')
+    def schedule():
+        if not mutation():
+            return jsonify(error='Local same-origin JSON required'), 403
+        if os.name != 'nt' or os.environ.get('JSE_REPORT_SCHEDULING_ENABLED') != '1':
+            return jsonify(error='Scheduling controls are unavailable until release gates are complete.'), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
+            return jsonify(error='An explicit enable or disable action is required.'), 422
+        script = Path(root) / 'scripts' / 'install_morning_report_task.ps1'
+        args = ['powershell.exe', '-NoProfile', '-NonInteractive', '-File', str(script)]
+        if not body['enabled']:
+            args.append('-Remove')
+        try:
+            result = subprocess.run(args, capture_output=True, timeout=30,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except (OSError, subprocess.TimeoutExpired):
+            return jsonify(error='Task operation failed; inspect Windows Task Scheduler.'), 503
+        schedule_cache['checked_at'] = 0.0
+        if result.returncode != 0:
+            return jsonify(error='Task operation failed or an existing task needs inspection.'), 409
+        return jsonify(scheduled=body['enabled'])
+
     def run(job):
         try:
+            path = config_path()
+            try:
+                settings = load_mail_env(path) if path else {}
+            except (OSError, UnicodeError):
+                settings = {}
             if job == 'test':
-                path = config_path()
                 if path is None:
                     raise DeliveryError('Select the mail configuration file first.')
-                config = MailConfig.from_mapping(load_mail_env(path))
-                deliver(config, 'JSE Dash · email setup test',
-                        'This is a test of the JSE Dash email connection. The morning report is still being built.\n',
-                        '<html><body><p>This is a test of the JSE Dash email connection. The morning report is still being built.</p></body></html>')
-                state.update(status='COMPLETE', message='Test email accepted by the mail server.')
+                config = MailConfig.from_mapping(settings)
+            result = prepare(folder, journal_token=settings.get('JSE_REPORT_JOURNAL_TOKEN'), test=(job == 'test'))
+            state['preview'] = result['plain']
+            if job == 'test':
+                deliver(config, result['subject'], result['plain'], result['html'])
+                state.update(status='COMPLETE', message='Test report accepted by the mail server.')
             else:
-                now = datetime.now(timezone.utc)
-                session = latest_expected_session(now)
-                if session is None:
-                    raise ValueError('JSE calendar not verified for this date.')
-                path = config_path()
-                try:
-                    journal_token = load_mail_env(path).get('JSE_REPORT_JOURNAL_TOKEN') if path else None
-                except (OSError, UnicodeError):
-                    journal_token = None
-                report = build(collect(session, journal_token=journal_token), now, last_snapshot(folder))
-                previous_reports = delivered_snapshots(folder)
-                report['weekly'] = summarize([*previous_reports, report], now.astimezone(timezone(timedelta(hours=2))).date())
-                report['tallies'] = summarize_tallies(previous_reports, report)
-                _, plain, html = render(report)
-                write_report(folder, report, plain, html)
-                state.update(status='COMPLETE', message='Preview generated. Report features are still being completed.', preview=plain)
+                state.update(status='COMPLETE', message='Preview generated. Report features are still being completed.')
         except DeliveryError as exc:
             state.update(status='FAILED', message=str(exc))
         except Exception:
@@ -167,7 +201,7 @@ def create_daily_report_blueprint(root):
     def preview():
         if not local():
             return jsonify(error='Local dashboard only'), 403
-        return jsonify(text=state['preview'], implementation='IN_PROGRESS')
+        return jsonify(text=state['preview'] if state['preview'] is not None else latest_preview(folder), implementation='IN_PROGRESS')
 
     @bp.after_request
     def no_store(response):

@@ -68,6 +68,16 @@ class RunnerTests(unittest.TestCase):
                          sender=lambda *args: self.fail('must not send'))
             self.assertEqual(result['state'], 'WINDOW_MISSED')
 
+    def test_preparation_failure_does_not_block_safe_retry(self):
+        now = datetime(2026, 11, 30, 6, 21, tzinfo=timezone.utc)
+        def broken(session): raise OSError('unavailable')
+        with tempfile.TemporaryDirectory() as root:
+            result = run(None, root, clock=lambda: now, collector=broken)
+            self.assertEqual(result['state'], 'REPORT_FAILED')
+            self.assertFalse((Path(root) / 'delivery-attempt-2026-11-30.lock').exists())
+            result = run(None, root, clock=lambda: now, collector=lambda session: {'health': {'state': 'UNAVAILABLE'}}, sender=lambda *args: None)
+            self.assertEqual(result['state'], 'SENT')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -78,10 +78,20 @@ class ReportTests(unittest.TestCase):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
         events = [{'id': 1, 'instrument': 'VOD', 'observed_at': '2026-11-27T08:00:00+00:00',
                    'trace': {'strategy_id': 'intraday_30m_research_v1', 'timeframe_minutes': 30}}]
-        sources = {'health': available({'status': 'ok'}), 'monitor': available({'worker_running': True, 'events': events})}
+        sources = {'health': available({'status': 'ok'}), 'monitor': available({'state': 'AVAILABLE', 'worker_running': True, 'events': events})}
         report = build(sources, now)
         self.assertEqual(report['scorecard'], [])
         self.assertTrue(any('excluded from the five-minute scorecard' in x for x in report['warnings']))
+
+    def test_paper_fills_are_labelled_and_strip_account_identifiers(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        fill = {'instrument_id': 'VOD', 'direction': 'LONG', 'quantity': 5, 'fill_price': 110,
+                'transaction_cost': 2, 'filled_at': '2026-11-27T09:00:00+02:00', 'account_id': 'private-id'}
+        report = build({'health': available({'status':'ok'}),
+                        'paper': available({'mode':'PAPER', 'recent_fills':[fill]})}, now)
+        self.assertNotIn('private-id', str(report))
+        self.assertIn('PAPER SIMULATION — NOT BROKER FILLS', render(report)[1])
+        self.assertEqual(report['paper_fills'][0]['instrument_id'], 'VOD')
 
 
 if __name__ == '__main__':

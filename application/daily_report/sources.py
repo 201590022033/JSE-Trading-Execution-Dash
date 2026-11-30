@@ -11,12 +11,13 @@ ENDPOINTS = {
     'health': '/health',
     'watches': '/api/v1/strategy-radar/watches',
     'swing': '/api/v1/strategy-radar/swing',
-    'monitor': '/api/v1/strategy-radar/monitor',
+    'monitor': '/api/v1/daily-report/monitor',
     'freshness': '/api/v1/data-freshness',
     'news': '/api/feed/news',
     'calendar': '/api/market-intelligence/research-calendar',
     'share_catalog': '/api/public-shares',
     'capture': '/api/v1/daily-report/capture',
+    'paper': '/api/paper/status',
 }
 
 
@@ -84,14 +85,15 @@ def collect(session=None, journal_token=None):
     result['proposals'] = {}
     for instrument in sorted(x for x in chosen if isinstance(x, str)):
         if isinstance(instrument, str) and instrument.isalnum() and len(instrument) <= 16:
-            result['intraday'][instrument] = read('/api/v1/strategy-radar/intraday/' + quote(instrument, safe=''))
+            result['intraday'][instrument] = read('/api/v1/daily-report/intraday/' + quote(instrument, safe=''))
     for watch in watches:
         instrument = watch.get('instrument')
         if (watch.get('in_top5') or watch.get('pinned')) and isinstance(instrument, str) and instrument.isalnum() and len(instrument) <= 16:
             encoded = quote(instrument, safe='')
-            result['quotes'][instrument] = read('/api/v1/strategy-radar/quotes/' + encoded + '?view=swing')
+            result['quotes'][instrument] = read('/api/v1/daily-report/quotes/' + encoded)
             result['evidence'][instrument] = read('/api/v1/strategy-radar/evidence/' + encoded + '?profile=jse_swing_3_5d&view=summary')
             result['issuer_news'][instrument] = read('/api/market-intelligence/issuer-news/' + encoded + '?product=CASH_SHARE')
-            if watch.get('pinned') or watch.get('state') in ('DEVELOPING', 'ENTRY_MET'):
+            evaluation = result.get('swing', {}).get('data', {}).get('evaluations', {}).get(instrument, {})
+            if watch.get('pinned') or watch.get('state') in ('DEVELOPING', 'ENTRY_MET') or evaluation.get('entry_conditions_met') is True:
                 result['proposals'][instrument] = read('/api/v1/strategy-radar/research-proposal/' + encoded + '?product=CASH_SHARE')
     return result

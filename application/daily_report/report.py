@@ -42,12 +42,38 @@ def _safe_url(value):
         url = urlsplit(value)
         if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password:
             return None
-        sensitive = ('token', 'secret', 'password', 'apikey', 'api_key', 'authorization', 'access_key')
+        sensitive = ('token', 'secret', 'password', 'apikey', 'api_key', 'authorization', 'access_key', 'session', 'signature')
         query = [(key, item) for key, item in parse_qsl(url.query, keep_blank_values=True)
-                 if not any(word in key.lower() for word in sensitive)]
+                 if key.lower() not in ('key', 'auth', 'code') and not any(word in key.lower() for word in sensitive)]
         return urlunsplit((url.scheme, url.netloc, url.path, urlencode(query), ''))
     except (TypeError, ValueError):
         return None
+
+
+def _html_report(subject, lines):
+    headings = {'LAST WEEK IN REVIEW', 'DATA WARNINGS', 'CHANGES SINCE PREVIOUS REPORT',
+                'TODAY AT A GLANCE', 'WATCHED SHARES', 'ALERT SCORECARD', 'YOUR TRADES',
+                'PAPER SIMULATION — NOT BROKER FILLS', 'BULLISH AND BEARISH HEADLINES',
+                'DATA HEALTH', 'PASTEABLE MONDAY DIGEST'}
+    out = ['<html><body style="font-family:Arial,sans-serif;line-height:1.5;color:#182230;max-width:800px;margin:auto">',
+           '<h1 style="font-size:21px">' + escape(subject) + '</h1>']
+    for line in lines[1:]:
+        if not line:
+            continue
+        if line in headings:
+            out.append('<h2 style="font-size:16px;border-bottom:1px solid #cbd5e1;padding-top:12px">' + escape(line.title()) + '</h2>')
+        else:
+            # Treat links as content, never as markup from an untrusted source.
+            pieces, offset = [], 0
+            for match in re.finditer(r'https?://[^\s<>]+', line):
+                pieces.append(escape(line[offset:match.start()]))
+                url = _safe_url(match.group())
+                pieces.append('<a href="' + escape(url, quote=True) + '">' + escape(url) + '</a>' if url else escape(match.group()))
+                offset = match.end()
+            pieces.append(escape(line[offset:]))
+            out.append('<p style="margin:5px 0;overflow-wrap:anywhere">' + ''.join(pieces) + '</p>')
+    out.append('</body></html>')
+    return ''.join(out)
 
 
 def _news_key(item):
@@ -76,6 +102,10 @@ def build(sources, now, previous=None):
     swing = _data(sources, 'swing').get('evaluations', {})
     warnings = [f'{key}: no data' for key in ('watches', 'swing', 'monitor', 'freshness', 'news', 'calendar')
                 if (sources.get(key) or {}).get('state') != 'AVAILABLE']
+    from .schedule import freshness
+    capture_comparison = freshness(sources, session, now)
+    if capture_comparison != 'FRESH':
+        warnings.insert(0, f'Daily data stale or unverified: ShareData capture/radar comparison {capture_comparison}; expected session {session}.')
     cards = []
     for watch in watch_rows:
         instrument = watch.get('instrument')
@@ -118,7 +148,12 @@ def build(sources, now, previous=None):
             ordinary.append({'id': 'breakout_or_reclaim', 'state': state})
         close = next((r.get('value') for r in rules if r.get('id') == 'ema_uptrend'), None)
         proposal = (sources.get('proposals') or {}).get(instrument, {}).get('data', {})
-        cards.append({'instrument': instrument, 'state': watch.get('state'),
+        entry_state = evaluation.get('entry_conditions_met')
+        display_state = ('ENTRY_MET' if entry_state is True else
+                         'WATCHING' if entry_state is False and watch.get('state') == 'ENTRY_MET' else
+                         'UNKNOWN' if entry_state is None and watch.get('state') == 'ENTRY_MET' else watch.get('state'))
+        cards.append({'instrument': instrument, 'state': display_state,
+                      'stored_watch_state': watch.get('state'), 'entry_conditions_met': evaluation.get('entry_conditions_met'),
                       'rank': watch.get('rank'), 'pinned': bool(watch.get('pinned')),
                       'in_top5': bool(watch.get('in_top5')), 'session': evaluation.get('session'),
                       'passed': evaluation.get('passed'), 'applicable': evaluation.get('applicable'),
@@ -130,13 +165,17 @@ def build(sources, now, previous=None):
                       'pullback': {k: pullback.get(k) for k in ('state', 'components_evaluable', 'components_total', 'score', 'data_quality')},
                       'reference_plan': calculate(proposal) if proposal and proposal.get('session') == session and proposal.get('freshness') not in ('STALE', 'UNKNOWN') else None})
     previous_cards = (previous or {}).get('cards', [])
+    prior_all = {c['instrument']: c for c in previous_cards if c.get('instrument')}
     prior = {c['instrument']: c for c in previous_cards if c.get('in_top5')}
     current = {c['instrument']: c for c in cards if c.get('in_top5')}
     changes = None if previous is None else {'entered': sorted(current.keys()-prior.keys()),
                'left': sorted(prior.keys()-current.keys()),
-               'state_changes': [f"{c['instrument']}: {prior[c['instrument']].get('state')} → {c.get('state')}"
-                                 for c in cards if c['instrument'] in prior and c.get('state') != prior[c['instrument']].get('state')]}
-    monitor = _data(sources, 'monitor')
+               'state_changes': [f"{c['instrument']}: {prior_all[c['instrument']].get('state')} → {c.get('state')}"
+                                 for c in cards if c['instrument'] in prior_all and c.get('state') != prior_all[c['instrument']].get('state')]}
+    monitor_result = _data(sources, 'monitor')
+    monitor = monitor_result if monitor_result.get('state') in ('AVAILABLE', 'PARTIAL') else {}
+    if monitor_result.get('state') == 'PARTIAL':
+        warnings.append(f"{monitor_result.get('invalid_event_count', 'Some')} monitor events have invalid traces and were excluded")
     if len(monitor.get('events', [])) >= 100:
         warnings.append('Monitor endpoint returned its 100-event limit; older alerts may be missing')
     if not monitor.get('worker_running'):
@@ -195,11 +234,23 @@ def build(sources, now, previous=None):
     headlines = []
     for row in news_selection['items']:
         item = row['item']
+        try:
+            numeric_score = float(item.get('score'))
+            sentiment_conflict = (str(item.get('sentiment', '')).lower() == 'bullish' and numeric_score < 0) or (str(item.get('sentiment', '')).lower() == 'bearish' and numeric_score > 0)
+        except (TypeError, ValueError):
+            sentiment_conflict = True
         headlines.append({'headline': item.get('headline'), 'source': item.get('source'), 'url': _safe_url(item.get('url')),
                           'timestamp': item.get('timestamp'), 'timestamp_kind': item.get('timestamp_kind'),
                           'sentiment': item.get('sentiment'), 'score': item.get('score'),
-                          'analysis_provider': item.get('analysis_provider'), 'attention': row['attention']})
+                          'analysis_provider': item.get('analysis_provider'), 'sentiment_conflict': sentiment_conflict,
+                          'attention': row['attention']})
     journal = sources.get('journal') or {}
+    paper_source = _data(sources, 'paper')
+    paper_fills = []
+    if paper_source.get('mode') == 'PAPER' and isinstance(paper_source.get('recent_fills'), list):
+        for fill in paper_source['recent_fills']:
+            if _local_date(fill.get('filled_at')) == session:
+                paper_fills.append({k: fill.get(k) for k in ('instrument_id', 'direction', 'quantity', 'fill_price', 'transaction_cost', 'filled_at')})
     trades = []
     if journal.get('state') in ('AVAILABLE', 'PARTIAL'):
         for row in journal.get('data', []):
@@ -222,7 +273,8 @@ def build(sources, now, previous=None):
     for watch in watch_rows:
         daily_sources = (watch.get('daily') or {}).get('sources') or {}
         feed_clocks[watch['instrument']] = {name: item.get('latest_acquired_at') for name, item in daily_sources.items() if isinstance(item, dict)}
-    health = {'monitor_last_check': (monitor.get('config') or {}).get('last_check'),
+    health = {'capture_comparison': capture_comparison,
+              'monitor_last_check': (monitor.get('config') or {}).get('last_check'),
               'monitor_last_status': (monitor.get('config') or {}).get('last_status'),
               'last_retained_alert': max((e.get('observed_at') for e in monitor.get('events', []) if e.get('observed_at')), default=None),
               'viewpoint_checked_at': collected.get('checked_at'), 'viewpoint_state': collected.get('state'),
@@ -238,8 +290,9 @@ def build(sources, now, previous=None):
             'news_window': ('Newly retained relative to the previous delivered snapshot; provider publication and observation clocks remain distinct.'
                             if previous_keys is not None else 'No previous delivered news snapshot; retained headlines shown, reporting window unverified.'),
             'monitor_running': monitor.get('worker_running'), 'monitor_available': bool(monitor),
-            'monitor_endpoint_not_truncated': bool(monitor) and len(monitor.get('events', [])) < 100,
+            'monitor_endpoint_not_truncated': bool(monitor) and monitor.get('state') == 'AVAILABLE' and len(monitor.get('events', [])) < 100,
             'health': health,
+            'paper_fills': paper_fills if paper_source.get('mode') == 'PAPER' and isinstance(paper_source.get('recent_fills'), list) else None,
             'trades': trades if journal.get('state') in ('AVAILABLE', 'PARTIAL') else None,
             'trade_gap': 'Manual journal unavailable or only partially available.' if journal.get('state') != 'AVAILABLE' else None,
             'source_states': {k: (sources.get(k) or {}).get('state', 'UNAVAILABLE') for k in
@@ -259,18 +312,32 @@ def render(report):
     report_date = datetime.fromisoformat(report['generated_at']).astimezone(SAST).strftime('%A %Y-%m-%d')
     sens = sum(item.get('source_kind') == 'RETAINED_SENS' for item in report.get('issuer_items', []))
     sens_label = f'at least {sens}' if sens else 'unknown'
-    subject = f"JSE Dash · {report_date} (covers {session}) · {sum(counts.values()) if counts is not None else 'unknown'} alerts · Top 5 changed {turnover if turnover is not None else 'unknown'} · SENS {sens_label}"
+    subject = f"JSE Dash · {report_date} (covers {session}) · {sum(counts.values()) if counts is not None else 'unknown'} retained alerts · Top 5 changed {turnover if turnover is not None else 'unknown'} · SENS {sens_label}"
     trade_count = len(report['trades']) if report['trades'] is not None and not report['trade_gap'] else 'no data or partial'
     tier_text = ', '.join(f'{k}: {v}' for k, v in counts.items()) if counts is not None else 'no data'
     lines = [subject, '', f"Alerts: {tier_text}; journal entries: {trade_count}; data warnings: {len(report['warnings'])}"]
     weekly = report.get('weekly')
     if weekly:
         lines += ['', 'LAST WEEK IN REVIEW',
-                  f"{weekly['start']} to {weekly['end']} · {weekly['snapshots']} delivered daily snapshots · missing: {', '.join(weekly['missing_sessions']) or 'none'}",
+                  f"{weekly['start']} to {weekly['end']} · {weekly['snapshots']} daily report snapshots, including this report · missing: {', '.join(weekly['missing_sessions']) or 'none'}",
                   f"Alerts by tier: {weekly['tiers']}; outcomes: {weekly['outcomes']}; ambiguous included in stopped: {weekly['ambiguous_in_stopped']}; coverage {'complete snapshots' if weekly['alert_coverage_complete'] else 'partial or unknown'}; fewer than 30 per cell: too few to judge.",
-                  f"Top 5 by session: {weekly['top5_by_session']}; turnover: {weekly.get('turnover_first_to_last')}; stayed all week: {weekly['stayed_all_week'] if weekly['stayed_all_week'] is not None else 'no data'}",
-                  f"Trades: {weekly['trade_summary'] if weekly['trade_summary'] is not None else 'no data or incomplete'}; SENS/news: {weekly['sens_summary'] if weekly['sens_summary'] is not None else 'no data'}; events ahead: {weekly['events_week_ahead'] if weekly['events_week_ahead'] is not None else 'no data'}.",
+                  f"Top 5 by session: {weekly['top5_by_session']}; turnover: {weekly.get('turnover_first_to_last') or 'no data'}; stayed all week: {weekly['stayed_all_week'] if weekly['stayed_all_week'] is not None else 'no data'}",
+                  f"Trades: {weekly['trade_summary'] if weekly['trade_summary'] is not None else 'no data or incomplete'}.",
                   f"Data health incidents: {weekly['incidents'] if weekly['incidents'] else 'none recorded in available snapshots' if weekly['snapshots'] else 'no data'}"]
+        news_week = weekly.get('sens_summary')
+        if news_week:
+            lines.append(f"Retained issuer SENS: at least {news_week['retained_issuer_sens_at_least']}; passing headlines: at least {news_week['passing_headlines_at_least']}, including {news_week['unmapped_passing_at_least']} unmapped.")
+            for item in news_week['highest_attention']:
+                lines.append(f"Attention {item['attention_score']}: {item['source']} · {item['headline']} · {item['url']}")
+        else:
+            lines.append('SENS/news: no data.')
+        if weekly['events_week_ahead'] is None:
+            lines.append('Events ahead: no data.')
+        elif not weekly['events_week_ahead']:
+            lines.append('Events ahead: none in the available calendar snapshot.')
+        else:
+            lines.append('Events ahead:')
+            lines += [f"{event['event_date']} · {event['title']} · {event['state']}" for event in weekly['events_week_ahead']]
     lines += ['', 'DATA WARNINGS'] + (report['warnings'] or ['None.'])
     lines += ['', 'CHANGES SINCE PREVIOUS REPORT']
     if changes is None:
@@ -279,13 +346,18 @@ def render(report):
         lines.append('No changes.')
     else:
         lines += [f"Entered: {', '.join(changes['entered']) or 'none'}; left: {', '.join(changes['left']) or 'none'}"] + changes['state_changes']
+    highlighted = [f"{c['instrument']} {c['state']}" for c in report['cards'] if c.get('state') in ('DEVELOPING', 'ENTRY_MET')]
+    if highlighted:
+        lines.append('Currently developing or entry met: ' + ', '.join(highlighted))
     lines += ['', 'TODAY AT A GLANCE'] + ([f"{e['event_date']} · {e['title']} · {e['state']}" for e in report['events_today']] or ['No events available.'])
     lines.append('Issuer SENS/news observed since the previous close (up to five retained items per share):')
     lines += [f"{item['instrument']} · {item['source_kind']} · observed {item['observed_at']} · published {item['published_at'] or 'unknown'} · {item['headline']} · {item['url']}" for item in report.get('issuer_items', [])] or ['No qualifying issuer items available.']
     lines += ['', 'WATCHED SHARES']
     for c in report['cards']:
         p = c.get('pullback') or {}
-        lines.append(f"{c['instrument']} · {c['state']} · {c['passed'] if c['passed'] is not None else 'no data'}/{c['applicable'] if c['applicable'] is not None else 'no data'} · fails: {', '.join(c['failures']) or 'none recorded'} · unknown: {', '.join(c['unknown_rules']) or 'none'} · close R{c['close'] if c['close'] is not None else 'no data'} ({c['session'] or 'date unknown'}) · momentum: {c['momentum'] or 'no data'} ({c.get('momentum_quality') or 'quality unknown'}) · breakout/pullback: {p.get('state') or 'no data'}, {p.get('components_evaluable') if p.get('components_evaluable') is not None else 'no data'} of {p.get('components_total') if p.get('components_total') is not None else 5} components, research rank {p.get('score') if p.get('score') is not None else 'no data'} ({p.get('data_quality') or 'quality unknown'}) · {c['quote']}")
+        lines.append(f"{c['instrument']} · {c['state'] or 'UNKNOWN'} · {c['passed'] if c['passed'] is not None else 'no data'}/{c['applicable'] if c['applicable'] is not None else 'no data'} · fails: {', '.join(c['failures']) or 'none recorded'} · unknown: {', '.join(c['unknown_rules']) or 'none'} · close {'R'+str(c['close']) if c['close'] is not None else 'no data'} ({c['session'] or 'date unknown'}) · momentum: {c['momentum'] or 'no data'} ({c.get('momentum_quality') or 'quality unknown'}) · breakout/pullback: {p.get('state') or 'no data'}, {p.get('components_evaluable') if p.get('components_evaluable') is not None else 'no data'} of {p.get('components_total') if p.get('components_total') is not None else 5} components, research rank {p.get('score') if p.get('score') is not None else 'no data'} ({p.get('data_quality') or 'quality unknown'}) · {c['quote']}")
+        if c.get('entry_conditions_met') is None:
+            lines.append('Daily entry conditions: unverified.')
         if c['pinned'] or c['state'] in ('DEVELOPING', 'ENTRY_MET'):
             plan = c.get('reference_plan')
             if plan:
@@ -297,13 +369,15 @@ def render(report):
     lines += ['', 'ALERT SCORECARD', 'Hypothetical reference outcomes; no fills or costs. Ambiguous bars count as stopped.']
     for row in report['scorecard']:
         if row['tier'] in ('FULL', 'STRONG', 'UNKNOWN'):
-            lines.append(f"{row['observed_at']} · {row['instrument']} · {row['tier']} · {row['outcome']} · trigger {row['trigger']} · stop {row['stop']} · target {row['target']} · best {row['best_rand']} ({row['best_r']}R) · worst {row['worst_rand']} ({row['worst_r']}R) · close versus trigger {row['close_vs_trigger']} · missing {row['missing_bars']} · rules {row['rules']}")
+            def val(key):
+                return row.get(key) if row.get(key) is not None else 'no data'
+            lines.append(f"{row['observed_at']} · {row['instrument']} · {row['tier']} · {row['outcome']} · trigger {val('trigger')} · stop {val('stop')} · target {val('target')} · best {val('best_rand')} rand per share ({val('best_r')} R) · worst {val('worst_rand')} rand per share ({val('worst_r')} R) · close versus trigger {val('close_vs_trigger')} rand per share · missing {val('missing_bars')} · rules {row['rules']}")
     lines.append(f"BASIC: {counts['BASIC'] if counts is not None else 'no data'}; fewer than 30 alerts per cell: too few to judge.")
     lines.append('Running tallies by tier, share and SAST hour (retained report snapshots only):')
     for group, values in (report.get('tallies') or {}).items():
         for label, tally in values.items():
             outcomes = ', '.join(f'{name}: {count}' for name, count in tally['outcomes'].items())
-            lines.append(f"{group} {label}: {tally['count']} alerts; {outcomes}; ambiguous included in stopped: {tally['ambiguous_in_stopped']}; average best {tally['average_best_r'] or 'no data'}R, worst {tally['average_worst_r'] or 'no data'}R · {tally['qualification']}")
+            lines.append(f"{group} {label}: {tally['count']} alerts; {outcomes}; ambiguous included in stopped: {tally['ambiguous_in_stopped']}; average best {tally['average_best_rand'] or 'no data'} rand/share ({tally['average_best_r'] or 'no data'}R), worst {tally['average_worst_rand'] or 'no data'} rand/share ({tally['average_worst_r'] or 'no data'}R) · {tally['qualification']}")
     if not report.get('tallies') or not any(report['tallies'].values()):
         lines.append('No scored alert history retained in report snapshots.')
     lines += ['', 'YOUR TRADES', 'Demo trades below are self-reported; broker fills are unverified.']
@@ -313,10 +387,19 @@ def render(report):
         lines.append(f"{trade['instrument']} · {trade['direction']} · qty {trade['quantity']} · entry {trade['entry_price']} ({trade['opened_at']}) · exit {trade['exit_price'] if trade['exit_price'] is not None else 'no data'} · costs no data · net R {trade['net_pnl'] if trade['net_pnl'] is not None else 'no data'} · R multiple {trade['r_multiple'] if trade['r_multiple'] is not None else 'no data'} · your reason: {trade['reason'] or 'not supplied'} · close note: {trade['closing_note'] or 'not supplied'}")
     if report['trades'] == [] and not report['trade_gap']:
         lines.append('No journal entries for this session.')
+    lines += ['', 'PAPER SIMULATION — NOT BROKER FILLS']
+    if report.get('paper_fills') is None:
+        lines.append('Paper fills: no data.')
+    elif not report['paper_fills']:
+        lines.append('No fills for the session in the latest 20 retained paper fills; older history is not checked.')
+    else:
+        lines += [f"{item['filled_at']} · {item['instrument_id']} · {item['direction']} · quantity {item['quantity']} · simulated price {item['fill_price']} · simulated cost {item['transaction_cost']}" for item in report['paper_fills']]
+        lines.append('This is limited to the latest 20 retained paper fills.')
     lines += ['', 'BULLISH AND BEARISH HEADLINES', report['news_window'], 'Attention score, display only. Not materiality, not a prediction.']
     for row in report['headlines']:
         a = row['attention']
-        flags = ', '.join(name for name in ('unmapped', 'unclassified') if a.get(name)) or 'classified'
+        flags = ', '.join([name for name in ('unmapped', 'unclassified') if a.get(name)] +
+                          (['sentiment label/score conflict'] if row.get('sentiment_conflict') else [])) or 'classified'
         lines.append(f"{row['sentiment']} {row['score']} [{row['analysis_provider'] or 'provider unknown'}] · {row['timestamp']} ({row['timestamp_kind']}) · {row['source']} · {row['headline']} · {row['url']} · attention {a['score']} ({a['components_used']} of 5): {a['components']} · {flags}")
     news_counts = report['headline_counts']
     lines.append(f"{news_counts['not_shown']} neutral or below threshold not shown, including {news_counts['not_shown_watched']} naming a watched share; {news_counts['more_passing']} more passing; {news_counts['model_excluded']} excluded by model-only setting; {news_counts['below_display_floor']} below attention display floor.")
@@ -340,4 +423,4 @@ def render(report):
     if weekly:
         lines += ['', 'PASTEABLE MONDAY DIGEST', weekly['digest']]
     text = '\n'.join(lines) + '\n'
-    return subject, text, '<html><body><pre style="white-space:pre-wrap;font-family:sans-serif">' + escape(text) + '</pre></body></html>'
+    return subject, text, _html_report(subject, lines)

@@ -1,6 +1,7 @@
 """Gmail-compatible report delivery. Never include SMTP responses in errors."""
 from dataclasses import dataclass, field
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 import smtplib
 import ssl
 import time
@@ -18,6 +19,7 @@ class MailConfig:
     password: str = field(repr=False)
     sender: str = field(repr=False)
     recipient: str = field(repr=False)
+    journal_token: str = field(default='', repr=False)
 
     @classmethod
     def from_mapping(cls, values):
@@ -25,7 +27,7 @@ class MailConfig:
             config = cls(values.get('JSE_REPORT_SMTP_HOST', 'smtp.gmail.com'),
                          int(values.get('JSE_REPORT_SMTP_PORT', '465')),
                          values['JSE_REPORT_SMTP_USER'], values['JSE_REPORT_SMTP_PASSWORD'],
-                         values['JSE_REPORT_FROM'], values['JSE_REPORT_TO'])
+                         values['JSE_REPORT_FROM'], values['JSE_REPORT_TO'], values.get('JSE_REPORT_JOURNAL_TOKEN', ''))
         except (KeyError, ValueError, TypeError):
             raise DeliveryError('Mail configuration is incomplete or invalid.') from None
         if not all((config.host, config.user, config.password, config.sender, config.recipient)) or config.port not in (465, 587):
@@ -34,8 +36,16 @@ class MailConfig:
 
 
 def deliver(config, subject, plain, html, *, attempts=3, delay=2):
+    secrets = {config.password, config.password.replace(' ', ''), config.journal_token}
+    if any(value and (value in subject or value in plain or value in html)
+           for value in secrets):
+        raise DeliveryError('Report contains a configured secret; delivery was stopped.')
     message = EmailMessage()
     message['Subject'], message['From'], message['To'] = subject, config.sender, config.recipient
+    message['Date'] = formatdate(localtime=True)
+    # Reuse one identity across transport retries; SMTP still cannot guarantee
+    # exactly-once receipt after a connection drops during acceptance.
+    message['Message-ID'] = make_msgid(domain='localhost')
     message.set_content(plain)
     message.add_alternative(html, subtype='html')
     context = ssl.create_default_context()
