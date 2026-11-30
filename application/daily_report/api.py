@@ -14,7 +14,7 @@ from .assembly import prepare
 from .storage import latest_preview
 
 
-def create_daily_report_blueprint(root):
+def create_daily_report_blueprint(root, radar_ready=lambda: False):
     bp = Blueprint('daily_report', __name__)
     folder = Path(root) / 'runtime' / 'daily-report'
     settings_file = folder / 'settings.json'
@@ -96,6 +96,12 @@ def create_daily_report_blueprint(root):
             return jsonify(error='Local dashboard only'), 403
         from .monitor_snapshot import read_monitor
         return jsonify(read_monitor(root, datetime.now(timezone.utc)))
+
+    @bp.get('/api/v1/daily-report/radar-ready')
+    def radar_readiness():
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        return jsonify(ready=bool(radar_ready()))
 
     @bp.get('/api/v1/daily-report/quotes/<instrument>')
     @bp.get('/api/v1/daily-report/intraday/<instrument>')

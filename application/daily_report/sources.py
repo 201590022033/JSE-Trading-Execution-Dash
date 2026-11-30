@@ -50,9 +50,12 @@ def collect(session=None, journal_token=None):
     result = {'health': read(ENDPOINTS['health'], timeout=5)}
     if result['health']['state'] != 'AVAILABLE':
         return result
+    readiness = read('/api/v1/daily-report/radar-ready')
+    radar_ready = readiness.get('state') == 'AVAILABLE' and readiness.get('data', {}).get('ready') is True
     for name, path in ENDPOINTS.items():
         if name != 'health':
-            result[name] = read(path)
+            result[name] = ({'state': 'UNAVAILABLE', 'reason': 'RADAR_SERVICE_NOT_READY'}
+                            if name in ('watches', 'swing') and not radar_ready else read(path))
     token = journal_token or os.environ.get('JSE_REPORT_JOURNAL_TOKEN')
     result['journal'] = {'state': 'UNAVAILABLE', 'reason': 'AUTHORIZATION_NOT_CONFIGURED'}
     if token:
