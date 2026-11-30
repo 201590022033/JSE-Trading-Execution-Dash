@@ -1,6 +1,6 @@
 # Project B master-roadmap M3 checkpoint
 
-**Status:** ACTIVE — PREFLIGHT CHECKPOINT DELIVERED; IMPLEMENTATION GATED
+**Status:** PREFLIGHT CHECKPOINT DELIVERED; FORMAL FOUNDATION ACCEPTANCE OPEN
 
 **Owner authorization:** 30 November 2026 in this Codex task.
 Scope: Project B segment of the master roadmap, not Strategy Radar M3 or a
@@ -47,14 +47,15 @@ Futures row. The Product Registration `Apply` control was not used. See
 
 JSE's 2026 exchange-level on-screen/reported index-futures fee rates were
 verified. The public OST fee and futures pages reviewed on 30 November list
-index-futures brokerage of R12.50 per contract plus VAT; their examples charge
-separately on opening and closing. This narrows the public broker-fee component,
-but the authenticated account cannot trade Index Futures and its Cost Structure
-page has no Futures row, so account applicability, exchange-fee pass-through,
-other account fees and full round-trip cost remain unconfirmed. Futures quote
-pricing/entitlement and history/export/API rights remain unresolved. Current
-contract minimum tick and account-specific roll/settlement terms are not fully
-verified. No M3 feature code was added.
+index-futures brokerage at R12.50 per contract, excluding VAT; their examples
+charge separately on opening and closing. On 30 November the owner authorized
+using R12.50 ex VAT as a **provisional** broker-fee input, pending a repeat
+check of My Account → Cash → Cost Structure on Wednesday 2 December at 09:00
+SAST. This is not verified as applicable to the account. Exchange-fee
+pass-through, other account fees and full round-trip cost remain unconfirmed.
+Futures quote pricing/entitlement and history/export/API rights remain
+unresolved. Current contract minimum tick and account-specific roll/settlement
+terms are not fully verified. No M3 feature code was added.
 
 ## Boundaries and next action
 
@@ -64,4 +65,6 @@ Keep broker entry and submission manual. Do not use sample margin figures as
 current, enable paid market data, change the OST account, promote to operational
 `master`, or push this checkpoint. No M3 feature code has been added. Continue
 with implementation only after the owner-approved M3 scope and these gates are
-verified.
+verified. On 30 November the owner directed transition to M4 research
+preparation; that authorization is recorded in `docs/m4/M4_EXECUTION.md` and
+does not retroactively assert M3 foundation acceptance.

@@ -55,7 +55,7 @@ record preflight evidence only; they do not close any IT package.
 | IT03 charts | Candidate review exists in the M0 report; no library was selected or installed. |
 | IT04 workspace | No detailed layout or journey acceptance was recovered. |
 | IT05 contracts | Partial. OST shows the December 2026 contracts, expiry, point multipliers and account margin display; minimum tick and full current contract terms remain unverified. |
-| IT06 costs/risk | Partial. The JSE 2026 exchange rates and OST displayed initial margins were found. Public OST pages list index-futures brokerage at R12.50 per contract plus VAT, with examples charging both opening and closing legs; the authenticated account's Cost Structure still has no Futures row, so account applicability, all-in costs, financing and market-data fees remain unverified. |
+| IT06 costs/risk | Partial. The JSE 2026 exchange rates and OST displayed initial margins were found. Public OST pages list index-futures brokerage at R12.50 per contract excluding VAT, with examples charging both opening and closing legs. The owner authorized this as a provisional model input on 30 November; recheck the authenticated account's Cost Structure page on Wednesday 2 December at 09:00 SAST. Account applicability, all-in costs, financing and market-data fees remain unverified. |
 | IT07–IT14 | No package acceptance claimed. These include research, ticket/stops, demo, replay/paper, session risk, journey and integration. |
 
 ## Current-repository architecture audit
@@ -94,12 +94,14 @@ record preflight evidence only; they do not close any IT package.
 The owner's undated OST Cost Structure screenshot and the current signed-in
 Cost Structure page inspected on 30 November show cash, equity/warrants and CFD
 rows but no Futures row. The separate public OST fees and futures pages, checked
-30 November 2026, list index-futures brokerage at R12.50 per contract plus VAT;
-the futures page's examples apply that charge separately to open and close legs.
-The public page does not prove the fee has been enabled or will be debited on
-this account. It also does not settle exchange-fee pass-through/bundling, other
-fees, spread, financing or futures market-data charges. CFD values must not be
-applied to futures.
+30 November 2026, list index-futures brokerage at R12.50 per contract excluding
+VAT; the futures page's examples apply that charge separately to open and close
+legs. On 30 November the owner authorized R12.50 ex VAT as a **provisional**
+model input, pending a repeat account-page review on Wednesday 2 December at
+09:00 SAST. The public page does not prove the fee is enabled or will be debited
+on this account. It also does not settle exchange-fee pass-through/bundling,
+other fees, spread, financing or futures market-data charges. CFD values must
+not be applied to futures.
 
 ### Exchange fee component
 
