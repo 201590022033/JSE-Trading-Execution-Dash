@@ -8,4 +8,6 @@
 {% for key,label in [('entry','Opening fill'),('exit','Closing fill')] %}<label>{{label}} in index points (up to 10,000,000)<input name="{{key}}" type="number" step="any" min="0.000001" max="10000000" required value="{{request.form.get(key,'')}}"></label>{% endfor %}
 <button>Calculate paper result</button></form>
 {% if error %}<p role="alert">{{error}}</p>{% endif %}
-{% if result %}<section><h2>Paper result</h2><p>Gross P&amp;L <strong>R{{'%.2f'|format(result.gross)}}</strong></p><p>Provisional brokerage for both legs <strong>R{{'%.2f'|format(result.brokerage)}} ex VAT</strong></p><p>Net P&amp;L unavailable pending complete costs. This preview is unsaved.</p></section>{% endif %}</main></html>
+{% if result %}<section><h2>Paper result</h2><p>Gross P&amp;L <strong>R{{'%.2f'|format(result.gross)}}</strong></p><p>Provisional brokerage for both legs <strong>R{{'%.2f'|format(result.brokerage)}} ex VAT</strong></p><p>Net P&amp;L unavailable pending complete costs. Save the preview below to retain it in this browser.</p><button type="button" id="save-paper" data-ticket="{{ {'side':request.form.side,'quantity':request.form.quantity,'entry':request.form.entry,'exit':request.form.exit,'gross':result.gross|string,'brokerage':result.brokerage}|tojson|forceescape }}">Save paper trade</button></section>{% endif %}
+<section><h2>Saved paper trades</h2><p id="journal-status" role="status"></p><div id="journal"></div></section>
+<script defer src="{{ url_for('static', filename='js/project-b-journal.js') }}"></script></main></html>
