@@ -63,8 +63,33 @@ Preflight evidence is recorded, but M3 implementation remains gated pending the
 detailed approved scope plus current written data, contract and cost evidence.
 Keep broker entry and submission manual. Do not use sample margin figures as
 current, enable paid market data, change the OST account, promote to operational
-`master`, or push this checkpoint. No M3 feature code has been added. Continue
-with implementation only after the owner-approved M3 scope and these gates are
-verified. On 30 November the owner directed transition to M4 research
+`master`, or push this checkpoint. The M3 preflight itself added no feature
+code. Later M4–M6 commits include limited downstream contract-unit and paper
+workflow behavior, which does not close M3 acceptance. Continue with any
+M3-specific implementation only after the owner-approved M3 scope and these
+gates are verified. On 30 November the owner directed transition to M4 research
 preparation; that authorization is recorded in `docs/m4/M4_EXECUTION.md` and
 does not retroactively assert M3 foundation acceptance.
+
+## Resumption checkpoint — 30 November 2026, 14:35 SAST
+
+- Before this checkpoint edit, development was clean at `development@d8709bc`,
+  17 commits ahead of `origin/development`; this update changes documentation
+  only. Operational `master` remains `3127ba9`.
+- Requirements recovery: the full accessible Projects A & B Space contains
+  only its root and the planning-draft Playbook. The requested readiness
+  checklist Page was not created. Targeted Space searches and the relevant
+  Project B ChatGPT histories found no approved master-roadmap M3 criteria or
+  IT01–IT14-to-M3–M6 map. The detailed evidence is appended to
+  `docs/m3/M3_PREFLIGHT_FINDINGS.md`.
+- Downstream M4–M6 code now contains limited research, contract-unit and paper
+  workflow behavior. It is not M3 acceptance evidence for live entitlement,
+  full contract terms, all-in costs, or approved M3 scope.
+- The owner expects the futures account activation to be reviewable on
+  1 December. Recheck the existing signed-in OST account read-only after it is
+  active. The separate Cost Structure reminder remains 2 December at 09:00
+  SAST. No new login, application submission, paid data, order action, restart,
+  push, or operational promotion occurred in this checkpoint.
+- **Decision:** M3 remains PREFLIGHT CHECKPOINTED; FORMAL FOUNDATION ACCEPTANCE
+  OPEN. Wait for the activation-dependent read-only review and recover the
+  approved M3 criteria before any further M3 implementation.

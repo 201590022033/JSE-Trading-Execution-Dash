@@ -212,3 +212,43 @@ replace written confirmation of current terms.
 - [JSE Market Data Policies v5.0](https://www.jse.co.za/sites/default/files/media/documents/jse-market-data-policies/JSE%20Market%20Data%20Policies%20v5.0.pdf) — derivative pricing, non-display use and data-agreement framework.
 - [JSE Market Data Connect FAQ](https://www.jse.co.za/market-data/market-data-connect-portal-faq) — the portal exposes the price list and product licences to market-data customers; public answer pages do not state the applicable personal subscription cost. Market Data Sales Support: `mdsupport@jse.co.za`, `+27 11 520 7157`, weekdays 08:00–17:00 SAST.
 - [JSE Equity Derivatives Data Records](https://www.jse.co.za/files/equity-derivatives-data-records) — product-category entry point; direct product and price details still require JSE confirmation.
+
+## Resumption audit — 30 November 2026, 14:35 SAST
+
+The Project B Space was searched again using the checklist title, M3/ALMI
+acceptance terms, and the IT01–IT14 mapping. Its complete page listing contains
+only the root `Projects A & B — JSE Autonomous Development` and
+`Autonomous Coding Playbook — Projects A & B`; no separate
+`Project B — Implementation and Readiness Checklist` page exists in the
+accessible Space. The ChatGPT thread with that title contains only the request
+to create the Page, not an approved checklist or a completed-page result.
+
+The relevant ChatGPT histories were read again, including `Intraday Terminal
+Planning`, `Locate Project B`, `Explain ALMI Top 40`, `Create Coding Playbook`,
+`Create Readiness Checklist`, and `Cheapest Geared Instrument JSE`. They recover
+the ALMI/ALSI workspace intent and four candidate hypotheses, but contain no
+formal master-roadmap M3 acceptance criteria or mapping of IT01–IT14 to M3–M6.
+The shared Playbook's B1–B6 acceptance table is still explicitly a planning
+draft. It does not provide that missing M3 approval or map.
+
+The current development history now includes downstream M4–M6 changes,
+including a partial brokerage model, futures research checks, a paper worksheet,
+and whole-contract quantity enforcement. These later features do not establish
+M3 acceptance: the paper cost remains provisional and incomplete, account
+activation and current tick/roll terms are unverified, live/delayed quote class
+and licensed history rights remain unresolved, and the approved M3 criteria
+remain absent. M6's 30 November checkpoint likewise leaves M3 foundation
+acceptance open. The earlier statement that no M3 feature code was added refers
+to the original M3 preflight; it must not be read as a description of all later
+downstream commits.
+
+Immediately before this checkpoint edit, the development worktree was clean at
+`d8709bc` on `development`, 17 commits ahead of `origin/development`. The
+operational worktree remained at `master@3127ba9`; this audit changed only
+development checkpoint documents, not application code, the OST account, any
+market-data package, or broker state. The owner expects futures
+activation to be reviewable on 1 December. The authenticated account should be
+checked read-only after activation; the separate Cost Structure review reminder
+remains 2 December at 09:00 SAST. Until those checks and the missing approved
+criteria are resolved, M3 acceptance remains OPEN and no M3 promotion is
+authorized by this checkpoint.
