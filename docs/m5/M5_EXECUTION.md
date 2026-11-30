@@ -1,6 +1,6 @@
 # Project B assisted execution
 
-Open Dashboard > More research tools > ALMI paper fills. Enter simulated opening and closing prices, direction and whole contracts. The DEC-26 worksheet uses the observed OST multiplier of R1 per point and provisional R12.50 ex VAT brokerage per contract per side. It shows gross P&L and round-trip brokerage. Net P&L awaits complete costs. A preview can be saved and reopened in the same browser using the paper journal. Clearing browser storage removes those records.
+Open Dashboard > More research tools > ALMI paper fills. Enter simulated opening and closing prices, direction and whole contracts. The DEC-26 worksheet uses the observed OST multiplier of R1 per point and provisional R12.50 ex VAT brokerage per contract per side. It shows gross P&L and round-trip brokerage. Net P&L awaits complete costs. A preview can be saved and reopened in the same browser using the paper journal. The paper session loss alert uses a user-entered threshold and counts today's paper gross less provisional brokerage only. VAT, spread, slippage and exchange charges remain unknown, so the alert is an estimate. Clearing browser storage removes these records and settings.
 
 M3 follow-up enforces exact whole contract positions. M4 confirmation checks expiry and session under the current ALMI_DEC26 / ALSI_DEC26 naming convention. Impulse lineage now includes the previous close used in the ATR calculation.
 
