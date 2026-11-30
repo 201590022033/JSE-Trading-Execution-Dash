@@ -55,7 +55,10 @@ def run(config, root, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sl
             sleep(max(0, (target - clock().astimezone(SAST)).total_seconds()))
             if clock().astimezone(SAST).date().isoformat() != day:
                 return finish('WINDOW_MISSED')
-            sources['watches'] = reader(ENDPOINTS['watches'])
+            readiness = reader('/api/v1/daily-report/radar-ready')
+            sources['watches'] = (reader(ENDPOINTS['watches'])
+                                  if readiness.get('state') == 'AVAILABLE' and readiness.get('data', {}).get('ready') is True
+                                  else {'state': 'UNAVAILABLE', 'reason': 'RADAR_SERVICE_NOT_READY'})
             sources['capture'] = reader(ENDPOINTS['capture'])
             fresh = freshness(sources, session, clock())
         # Rebuild the other inputs at the final attempt, if it was delayed.
