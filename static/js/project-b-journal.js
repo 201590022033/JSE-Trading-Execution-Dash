@@ -9,13 +9,13 @@
   const tradePrefix = "project-b:almi-dec26:paper:v1:";
   const thresholdKey = "project-b:almi-dec26:paper-session-loss:v1";
 
-  function todayInJohannesburg() {
+  function johannesburgDate(value = new Date()) {
     const parts = new Intl.DateTimeFormat("en", {
       timeZone: "Africa/Johannesburg",
       year: "numeric",
       month: "2-digit",
       day: "2-digit"
-    }).formatToParts(new Date());
+    }).formatToParts(value);
     const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
     return values.year + "-" + values.month + "-" + values.day;
   }
@@ -40,10 +40,10 @@
     alert.hidden = true;
     try {
       const trades = loadTrades();
-      const today = todayInJohannesburg();
-      const todaysTrades = trades.filter(trade => todayInJohannesburg(
-        new Date(trade.time)
-      ) === today);
+      const today = johannesburgDate();
+      const todaysTrades = trades.filter(
+        trade => johannesburgDate(new Date(trade.time)) === today
+      );
       const sessionEstimate = todaysTrades.reduce(
         (total, trade) => total + Number(trade.gross) - Number(trade.brokerage), 0
       );
