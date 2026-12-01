@@ -100,9 +100,14 @@ class RadarService:
 
     def prune_intraday(self, *, retention_sessions=10):
         from .intraday_store import IntradayCache
+        from application.daily_report.prune_protection import pending_instruments
         watches = self.store.list_watches()
         active = [item['instrument'] for item in watches]
         pinned = [item['instrument'] for item in watches if item['pinned']]
+        pending = pending_instruments(self.root, self.folder / 'monitor.sqlite3')
+        if pending is None:
+            return {'state': 'ALERT_EVIDENCE_UNAVAILABLE', 'deleted': 0}
+        pinned = list(set(pinned) | pending)
         return IntradayCache(self.folder / 'intraday.sqlite3').prune(
             self.clock(), active, retention_sessions=retention_sessions, protected_instruments=pinned)
 

@@ -22,6 +22,10 @@ class MonitorStore:
             INSERT OR IGNORE INTO monitor_config(id) VALUES(1);
             CREATE TABLE IF NOT EXISTS monitor_state(instrument TEXT PRIMARY KEY,eligible_state TEXT NOT NULL,observed_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS monitor_events(id INTEGER PRIMARY KEY AUTOINCREMENT,instrument TEXT NOT NULL,state TEXT NOT NULL,observed_at TEXT NOT NULL,trace TEXT NOT NULL,desktop_status TEXT NOT NULL DEFAULT 'NOT_REQUESTED');''')
+            db.executescript('''CREATE TABLE IF NOT EXISTS monitor_tier_progress(instrument TEXT NOT NULL,profile TEXT NOT NULL,state TEXT NOT NULL,passed INTEGER NOT NULL,observed_at TEXT NOT NULL,PRIMARY KEY(instrument,profile));
+            CREATE TABLE IF NOT EXISTS monitor_tier_upgrades(id INTEGER PRIMARY KEY AUTOINCREMENT,instrument TEXT NOT NULL,profile TEXT NOT NULL,state TEXT NOT NULL,previous_passed INTEGER NOT NULL,passed INTEGER NOT NULL,observed_at TEXT NOT NULL,trace TEXT NOT NULL,desktop_status TEXT NOT NULL DEFAULT 'NOT_REQUESTED',UNIQUE(instrument,profile,observed_at,passed));
+            CREATE TABLE IF NOT EXISTS monitor_tier_settings(id INTEGER PRIMARY KEY CHECK(id=1),popup_min TEXT NOT NULL DEFAULT 'OFF');
+            INSERT OR IGNORE INTO monitor_tier_settings(id) VALUES(1);''')
             if 'autostart' not in {row['name'] for row in db.execute('PRAGMA table_info(monitor_config)')}:
                 db.execute('ALTER TABLE monitor_config ADD COLUMN autostart INTEGER NOT NULL DEFAULT 0')
             if 'profile' not in {row['name'] for row in db.execute('PRAGMA table_info(monitor_config)')}:
@@ -58,12 +62,44 @@ class MonitorStore:
             state_key=instrument+'|'+evaluation_profile
             old=db.execute('SELECT eligible_state FROM monitor_state WHERE instrument=?',(state_key,)).fetchone()
             previous=old['eligible_state'] if old else None
+            # Keep upgrades in separate additive tables; legacy state and event
+            # records retain their exact behavior and existing notification path.
+            rules=evaluation.get('rules')
+            if evaluation_profile=='intraday_5m_research_v1' and isinstance(rules,list) and len(rules)==5 and all(isinstance(rule,dict) and rule.get('state') in ('PASS','FAIL','UNKNOWN') for rule in rules):
+                passed=sum(rule['state']=='PASS' for rule in rules)
+                progress=db.execute('SELECT state,passed,observed_at FROM monitor_tier_progress WHERE instrument=? AND profile=?',(instrument,evaluation_profile)).fetchone()
+                if progress is None or stamp > progress['observed_at']:
+                    if progress and previous==state and progress['state']==state and state in ('DEVELOPING','ENTRY_MET') and passed>progress['passed']:
+                        db.execute('INSERT OR IGNORE INTO monitor_tier_upgrades(instrument,profile,state,previous_passed,passed,observed_at,trace) VALUES(?,?,?,?,?,?,?)',(instrument,evaluation_profile,state,progress['passed'],passed,stamp,trace))
+                    db.execute('INSERT INTO monitor_tier_progress VALUES(?,?,?,?,?) ON CONFLICT(instrument,profile) DO UPDATE SET state=excluded.state,passed=excluded.passed,observed_at=excluded.observed_at',(instrument,evaluation_profile,state,passed,stamp))
             db.execute('INSERT INTO monitor_state VALUES(?,?,?) ON CONFLICT(instrument) DO UPDATE SET eligible_state=excluded.eligible_state,observed_at=excluded.observed_at',(state_key,state,stamp))
             if state in ('DEVELOPING','ENTRY_MET') and state!=previous:
                 cur=db.execute('INSERT INTO monitor_events(instrument,state,observed_at,trace) VALUES(?,?,?,?)',(instrument,state,stamp,trace)); return cur.lastrowid
         return None
     def mark_desktop(self,event_id,state):
         with closing(self.connect()) as db,db: db.execute('UPDATE monitor_events SET desktop_status=? WHERE id=?',(state,event_id))
+    def tier_popup(self):
+        with closing(self.connect()) as db: return db.execute('SELECT popup_min FROM monitor_tier_settings WHERE id=1').fetchone()['popup_min']
+    def configure_tier_popup(self,minimum):
+        if minimum not in ('OFF','BASIC','STRONG','FULL'): raise ValueError('invalid tier popup threshold')
+        with closing(self.connect()) as db,db: db.execute('UPDATE monitor_tier_settings SET popup_min=? WHERE id=1',(minimum,))
+    def claim_tier_popup(self,instrument,evaluation,now):
+        from application.daily_report.scorecard import tier
+        rules=evaluation.get('rules')
+        if not isinstance(rules,list) or len(rules)!=5 or not all(isinstance(rule,dict) for rule in rules): return None
+        level=tier(evaluation); ranks={'BASIC':3,'STRONG':4,'FULL':5}
+        stamp=now.astimezone(timezone.utc).isoformat()
+        with closing(self.connect()) as db,db:
+            db.execute('BEGIN IMMEDIATE')
+            config=db.execute('SELECT enabled,desktop,profile FROM monitor_config WHERE id=1').fetchone()
+            minimum=db.execute('SELECT popup_min FROM monitor_tier_settings WHERE id=1').fetchone()['popup_min']
+            if not config['enabled'] or not config['desktop'] or config['profile']!='intraday_5m_research_v1' or minimum not in ranks or ranks.get(level,0)<ranks[minimum]: return None
+            row=db.execute("SELECT id FROM monitor_tier_upgrades WHERE instrument=? AND profile=? AND observed_at=? AND desktop_status='NOT_REQUESTED'",(instrument,config['profile'],stamp)).fetchone()
+            if not row: return None
+            db.execute("UPDATE monitor_tier_upgrades SET desktop_status='CLAIMED' WHERE id=?",(row['id'],))
+            return row['id'],level
+    def mark_tier_desktop(self,event_id,state):
+        with closing(self.connect()) as db,db: db.execute('UPDATE monitor_tier_upgrades SET desktop_status=? WHERE id=?',(state,event_id))
     def events(self,limit=100):
         with closing(self.connect()) as db:
             return [dict(row,trace=json.loads(row['trace'])) for row in db.execute('SELECT * FROM monitor_events ORDER BY id DESC LIMIT ?', (limit,))]
@@ -108,6 +144,11 @@ def check_once(store,service,now,*,evaluator=None,notifier=None,load_exports=Non
                     try: result='UNAVAILABLE' if notifier is None else notifier(watch['instrument'],evaluation['state'])
                     except Exception: result='WINDOWS_NOTIFICATION_FAILED'
                     store.mark_desktop(event_id,result)
+            upgrade=store.claim_tier_popup(watch['instrument'],evaluation,now)
+            if upgrade:
+                try: result='UNAVAILABLE' if notifier is None else notifier(watch['instrument'],'TIER UPGRADE '+upgrade[1])
+                except Exception: result='WINDOWS_NOTIFICATION_FAILED'
+                store.mark_tier_desktop(upgrade[0],result)
         state='ERROR' if errors==len(watches) else 'SOURCE_UNAVAILABLE' if unknown==len(watches) else 'PARTIAL_SOURCE' if unknown or errors else 'CHECKED'
         error = 'WATCH_EVALUATION_FAILED' if errors else None
         if import_errors:

@@ -48,7 +48,7 @@ def tier(trace):
 def score_event(event, bars):
     """Score up to three complete subsequent bars; uncertainty is explicit."""
     trace = event.get('trace') or {}
-    result = {'id': event.get('id'), 'instrument': event.get('instrument'),
+    result = {'id': event.get('id'), 'event_kind': event.get('event_kind', 'STATE_CHANGE'), 'instrument': event.get('instrument'),
               'observed_at': event.get('observed_at'), 'tier': tier(trace),
               'outcome': 'NO DATA', 'missing_bars': None, 'bars_used': [],
               'trigger': None, 'stop': None, 'target': None,

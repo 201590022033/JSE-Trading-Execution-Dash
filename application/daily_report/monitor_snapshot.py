@@ -19,9 +19,15 @@ def read_monitor(root, now):
                 return {'state': 'UNAVAILABLE', 'reason': 'MONITOR_CONFIG_MISSING'}
             config = dict(config)
             rows = db.execute('SELECT id,instrument,state,observed_at,trace FROM monitor_events ORDER BY id DESC LIMIT 100').fetchall()
+            upgrades = []
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='monitor_tier_upgrades'").fetchone():
+                upgrades = db.execute('SELECT id,instrument,state,observed_at,trace FROM monitor_tier_upgrades ORDER BY id DESC LIMIT 100').fetchall()
         events, invalid = [], 0
-        for row in rows:
+        for row, is_upgrade in [(row, False) for row in rows] + [(row, True) for row in upgrades]:
             item = dict(row)
+            if is_upgrade:
+                item['id'] = 'upgrade:' + str(item['id'])
+                item['event_kind'] = 'TIER_UPGRADE'
             try:
                 item['trace'] = json.loads(item['trace'])
                 if not isinstance(item['trace'], dict):
@@ -29,6 +35,8 @@ def read_monitor(root, now):
                 events.append(item)
             except (ValueError, TypeError):
                 invalid += 1
+        events.sort(key=lambda event: event.get('observed_at') or '', reverse=True)
+        events = events[:100]
         try:
             expiry = datetime.fromisoformat(config['lease_until'].replace('Z', '+00:00'))
             running = bool(config['enabled'] and config['lease_owner'] and expiry.utcoffset() is not None and expiry > now.astimezone(timezone.utc))

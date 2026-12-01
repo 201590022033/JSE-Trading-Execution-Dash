@@ -52,5 +52,18 @@
       } catch (error) { status.textContent = error.message; }
     });
   }
+  const tierSetting = document.getElementById('tier-popup-min');
+  const tierStatus = document.getElementById('tier-popup-status');
+  const tierEndpoint = '/api/v1/strategy-radar/monitor/tier-popup';
+  if (tierSetting && tierStatus) {
+    api(tierEndpoint).then(data => { tierSetting.value = data.minimum; })
+      .catch(() => { tierStatus.textContent = 'Alert threshold unavailable.'; });
+    document.getElementById('tier-popup-save').addEventListener('click', async () => {
+      try {
+        const data = await post(tierEndpoint, {minimum: tierSetting.value});
+        tierStatus.textContent = `Tier-upgrade threshold: ${data.minimum}. Monitor desktop notifications must also be enabled.`;
+      } catch (error) { tierStatus.textContent = error.message; }
+    });
+  }
   refresh();
 })();

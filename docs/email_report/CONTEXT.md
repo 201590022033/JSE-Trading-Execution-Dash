@@ -1,3 +1,5 @@
+> Current 1 December continuation: see [CURRENT_CONTINUATION.md](CURRENT_CONTINUATION.md). The 30 November checkpoint below is historical.
+
 # Project B and email report context cache
 
 Last reconciled 30 November 2026. Read this and `PLAN.md` before repeating

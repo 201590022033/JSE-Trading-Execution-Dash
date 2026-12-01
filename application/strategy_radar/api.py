@@ -525,6 +525,19 @@ def create_radar_blueprint(factory):
         except (TypeError,ValueError): running=False
         return jsonify(config=config,worker_running=running,events=store.events(),viewpoint_collection=collection,source='LOCAL_RETAINED_EVIDENCE_ONLY',live_execution=False)
 
+    @bp.route('/api/v1/strategy-radar/monitor/tier-popup', methods=['GET','POST'])
+    def monitor_tier_popup():
+        if request.method=='GET' and not local(): return jsonify(error='Local dashboard only'),403
+        if request.method=='POST' and not mutation_allowed(): return jsonify(error='Local same-origin JSON required'),403
+        from .monitor import MonitorStore
+        store=MonitorStore(factory().folder/'monitor.sqlite3')
+        if request.method=='POST':
+            body=request.get_json(silent=True)
+            if not isinstance(body,dict) or set(body)!={'minimum'}: return jsonify(error='Invalid threshold'),422
+            try: store.configure_tier_popup(body['minimum'])
+            except (ValueError,TypeError): return jsonify(error='Invalid threshold'),422
+        return jsonify(minimum=store.tier_popup(),live_execution=False)
+
     @bp.post('/api/v1/strategy-radar/monitor')
     def monitor_control():
         if not mutation_allowed(): return jsonify(error='Local same-origin JSON required'),403

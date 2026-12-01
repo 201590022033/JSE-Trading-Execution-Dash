@@ -400,7 +400,8 @@ def render(report):
         if row['tier'] in ('FULL', 'STRONG', 'UNKNOWN'):
             def val(key):
                 return row.get(key) if row.get(key) is not None else 'no data'
-            lines.append(f"{row['observed_at']} · {row['instrument']} · {row['tier']} · {row['outcome']} · trigger {val('trigger')} · stop {val('stop')} · target {val('target')} · best {val('best_rand')} rand per share ({val('best_r')} R) · worst {val('worst_rand')} rand per share ({val('worst_r')} R) · close versus trigger {val('close_vs_trigger')} rand per share · missing {val('missing_bars')} · rules {row['rules']}")
+            kind = ' · TIER UPGRADE' if row.get('event_kind') == 'TIER_UPGRADE' else ''
+            lines.append(f"{row['observed_at']} · {row['instrument']} · {row['tier']}{kind} · {row['outcome']} · trigger {val('trigger')} · stop {val('stop')} · target {val('target')} · best {val('best_rand')} rand per share ({val('best_r')} R) · worst {val('worst_rand')} rand per share ({val('worst_r')} R) · close versus trigger {val('close_vs_trigger')} rand per share · missing {val('missing_bars')} · rules {row['rules']}")
     lines.append(f"BASIC: {counts['BASIC'] if counts is not None else 'no data'}; fewer than 30 alerts per cell: too few to judge.")
     lines.append('Running tallies by tier, share and SAST hour (retained report snapshots only):')
     for group, values in (report.get('tallies') or {}).items():
@@ -474,6 +475,7 @@ def render(report):
         lines += ['', 'PASTEABLE MONDAY DIGEST', weekly['digest']]
     text = '\n'.join(lines) + '\n'
     basic_details = [f"{row.get('observed_at') or 'unknown time'} · {row.get('instrument') or 'unknown share'} · "
+                     f"{'TIER UPGRADE · ' if row.get('event_kind') == 'TIER_UPGRADE' else ''}"
                      f"{row.get('outcome') or 'NO DATA'} · rules {row.get('rules') or 'no data'}"
                      for row in report['scorecard'] if row.get('tier') == 'BASIC']
     return subject, text, _html_report(subject, lines, basic_details)
