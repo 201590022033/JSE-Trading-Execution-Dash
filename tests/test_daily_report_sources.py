@@ -41,6 +41,15 @@ class SourceTests(unittest.TestCase):
             read('//other.example/path')
 
     @patch('application.daily_report.sources.build_opener')
+    def test_capture_and_swing_reads_allow_cold_dashboard_extra_time(self, opener):
+        opener.return_value.open.side_effect = OSError('unavailable')
+        for path in ('/api/v1/daily-report/capture', '/api/v1/strategy-radar/swing'):
+            self.assertEqual(read(path)['state'], 'UNAVAILABLE')
+            self.assertEqual(opener.return_value.open.call_args.kwargs['timeout'], 30)
+        read('/api/v1/daily-report/monitor')
+        self.assertEqual(opener.return_value.open.call_args.kwargs['timeout'], 8)
+
+    @patch('application.daily_report.sources.build_opener')
     def test_journal_authorization_is_restricted_and_errors_are_sanitized(self, opener):
         opener.return_value.open.side_effect = OSError('private')
         response = read('/api/v1/daily-report/journal', journal_token='private')

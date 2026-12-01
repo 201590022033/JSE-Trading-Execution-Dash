@@ -25,9 +25,17 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read(path, timeout=8, journal_token=None):
+SLOW_LOCAL_READS = frozenset({ENDPOINTS['capture'], ENDPOINTS['swing']})
+
+
+def read(path, timeout=None, journal_token=None):
     if not path.startswith('/') or path.startswith('//') or '\\' in path:
         raise ValueError('local path required')
+    # These endpoints may rebuild retained local data on a cold dashboard.
+    # Keep an upper bound, but do not mistake a successful 10-second read for
+    # unavailable data just because ordinary lightweight GETs allow 8 seconds.
+    if timeout is None:
+        timeout = 30 if path in SLOW_LOCAL_READS else 8
     headers = {'Accept': 'application/json'}
     if journal_token:
         if path != '/api/v1/daily-report/journal':
