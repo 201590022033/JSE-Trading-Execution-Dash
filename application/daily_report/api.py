@@ -92,7 +92,7 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
                        preview_available=state['preview'] is not None or latest_preview(folder) is not None,
                        scheduled=schedule_status(), last_delivery=last_delivery(),
                        schedule_controls_enabled=os.name == 'nt' and os.environ.get('JSE_REPORT_SCHEDULING_ENABLED') == '1',
-                       implementation='IN_PROGRESS', live_execution=False)
+                       implementation='AVAILABLE', live_execution=False)
 
     @bp.get('/api/v1/daily-report/capture')
     def capture_status():
@@ -258,7 +258,7 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
                 deliver(config, result['subject'], result['plain'], result['html'])
                 state.update(status='COMPLETE', message='Test report accepted by the mail server.')
             else:
-                state.update(status='COMPLETE', message='Preview generated. Report features are still being completed.')
+                state.update(status='COMPLETE', message='Preview generated. Check the report for data warnings.')
         except DeliveryError as exc:
             state.update(status='FAILED', message=str(exc))
         except Exception:
@@ -288,7 +288,7 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
     def preview():
         if not local():
             return jsonify(error='Local dashboard only'), 403
-        return jsonify(text=state['preview'] if state['preview'] is not None else latest_preview(folder), implementation='IN_PROGRESS')
+        return jsonify(text=state['preview'] if state['preview'] is not None else latest_preview(folder), implementation='AVAILABLE')
 
     @bp.after_request
     def no_store(response):

@@ -21,8 +21,8 @@ def prepare(root, *, now=None, journal_token=None, test=False, collector=collect
     subject, plain, html = render(report)
     if test:
         subject = '[TEST] ' + subject
-        plain = 'TEST EMAIL — development preview; report sections may be incomplete.\n\n' + plain
+        plain = 'TEST EMAIL — report sections may contain data warnings.\n\n' + plain
         pos = html.find('>', html.find('<body')) + 1
-        html = html[:pos] + '<p><strong>TEST EMAIL — development preview; report sections may be incomplete.</strong></p>' + html[pos:]
+        html = html[:pos] + '<p><strong>TEST EMAIL — report sections may contain data warnings.</strong></p>' + html[pos:]
     folder, digest = write_report(root, report, plain, html)
     return {'report': report, 'subject': subject, 'plain': plain, 'html': html, 'folder': folder, 'sha256': digest}
