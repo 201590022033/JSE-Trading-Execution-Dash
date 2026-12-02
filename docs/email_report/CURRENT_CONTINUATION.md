@@ -11,7 +11,7 @@ The development branch also adds a separate scoped journal-read credential. This
 
 ## 2 December 11:15 SAST — latest candidate
 
-Development branch `email-report-phase2` is checkpointed at `7e75e17d3a8e5a60b6143888be689ecb7de56f55`. This commit preserves the existing session filter for the manual demo journal, warns when a record cannot be assigned to a session, carries the journal's currency into the report, distinguishes owner-reported net-of-costs from itemized costs, and prevents weekly totals from mixing currencies. It does not change the operational checkout.
+Development branch tip is documentation-only commit `8cffb2a`; its tested code parent is `7e75e17d3a8e5a60b6143888be689ecb7de56f55`, and the source/test tree is unchanged from that validated candidate. This commit preserves the existing session filter for the manual demo journal, warns when a record cannot be assigned to a session, carries the journal's currency into the report, distinguishes owner-reported net-of-costs from itemized costs, and prevents weekly totals from mixing currencies. It does not change the operational checkout.
 
 Validation on this source: 79 daily-report tests passed; the repository's safe offline runner passed 2,345 tests with five skips in each of three consecutive runs; the protected-artifact verifier passed 54/54 in each corresponding run. Logs are in ignored `runtime/daily-report/final-report-specific.log`, `final-safe-suite-1.log` through `final-safe-suite-3.log`, and `final-safe-protected-1.log` through `final-safe-protected-3.log`. Use `scripts/run_tests.py` for the full offline suite; broad unittest discovery imports manual probes and is not the release runner.
 
