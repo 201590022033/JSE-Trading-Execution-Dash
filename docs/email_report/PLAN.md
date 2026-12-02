@@ -5,7 +5,41 @@ System tab, use the existing E: mail configuration, and complete the live
 release without disturbing Project B research, OST/ViewPoint sessions or
 broker controls.
 
-## Current status — 2 December 2026, 15:13 SAST
+## Approved morning layout — implementation candidate, 2 December 2026
+
+- [x] Replaced the technical text-dump email with the supplied compact,
+  table-based 680px HTML layout and matching plain-text alternative. It shows
+  the four summary tiles, attention-ranked top five headlines, six-condition
+  share table, placeholder-level backtest candidates, proposed-strategy
+  placeholder, portfolio block, up to three cautions, and dashboard footer.
+  The existing attention values and six checklist states are displayed as
+  supplied; collection, scoring, and the 08:00 schedule were not changed.
+- [x] Added the optional typed PortfolioStatus object and allow-list. The
+  current collector explicitly reports PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED
+  because no read-only ViewPoint portfolio endpoint exists in this checkout.
+  Manual-journal and paper-fill rows are not holdings and are not used to
+  estimate cash, exposure, or P&L. Once Project A supplies this one object,
+  the renderer fills the positions and balance panel automatically.
+- [x] Kept proposed strategy changes as “No new proposals.” The existing
+  research-proposal endpoint supplies per-share conditional references, not a
+  strategy-change or hypothesis-change feed, so it is not presented as one.
+- [x] The 91 daily-report tests pass, including empty/partial report handling,
+  portfolio placeholder and test-only populated data, six dots, candidate
+  ordering, plain text, escaping, and exclusion of the old technical dump.
+- [x] Saved a labelled no-send HTML preview at
+  runtime/daily-report/email-layout-test-preview-2026-12-02.html
+  (SHA-256 b3c9b0cc8ca53ec3ec143271cbe9971a81d5ef07348ef50b977f575b8c54addd).
+  The live source read returned watches, swing, monitor, freshness and calendar
+  data; news was unavailable; portfolio showed the requested placeholder.
+  The generated preview contained no password/account field or internal
+  condition key.
+- [ ] Candidate exact-tip full-suite repetition, protected-artifact checks,
+  browser rendering review and after-close release are pending. The operational
+  dashboard remains on the current master; its port-5000 listener is healthy
+  but still reports schedule controls disabled. Do not promote or restart it
+  before the documented after-close gate.
+
+## Historical phase status — 2 December 2026, 15:13 SAST
 
 Phase 1 is live on operational `master` at `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`.
 Its weekday 08:00 SAST task called the operational checkout today, returned

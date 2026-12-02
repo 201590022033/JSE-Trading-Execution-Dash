@@ -22,7 +22,7 @@ class AssemblyTests(unittest.TestCase):
             result = prepare(root, now=datetime(2026, 11, 30, 6, tzinfo=timezone.utc), test=True, collector=collector)
             self.assertTrue(result['subject'].startswith('[TEST]'))
             self.assertIn('TEST EMAIL', result['plain'])
-            self.assertIn('WATCHED SHARES', result['plain'])
+            self.assertIn('TOP 5 SHARES', result['plain'])
             self.assertIn('TEST EMAIL', result['html'])
             self.assertIsNone(last_snapshot(root))
 

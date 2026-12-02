@@ -55,6 +55,13 @@ def read(path, timeout=None, journal_token=None):
 
 def collect(session=None, journal_token=None):
     result = {'health': read(ENDPOINTS['health'], timeout=5)}
+    # Project A has not yet exposed an authenticated, read-only ViewPoint
+    # portfolio handoff. Keep the email hook explicit and empty until it does;
+    # never infer balances or holdings from journal or paper records.
+    result['portfolio_status'] = {
+        'state': 'UNAVAILABLE',
+        'reason': 'PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED',
+    }
     if result['health']['state'] != 'AVAILABLE':
         return result
     readiness = read('/api/v1/daily-report/radar-ready')

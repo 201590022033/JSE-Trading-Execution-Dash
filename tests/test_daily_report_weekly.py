@@ -90,7 +90,9 @@ class WeeklyTests(unittest.TestCase):
         report = build({'health': {'state': 'AVAILABLE', 'data': {'status': 'ok'}}},
                        datetime(2026, 11, 30, 6, tzinfo=timezone.utc))
         report['weekly'] = missing_opening
-        self.assertIn('entered TEMP; left TEMP; opening comparison unavailable', render(report)[1])
+        self.assertEqual(report['weekly']['turnover_all_week'],
+                         {'entered': ['TEMP'], 'left': ['TEMP'], 'opening_transition_known': False})
+        self.assertNotIn('entered TEMP; left TEMP; opening comparison unavailable', render(report)[1])
 
 
 if __name__ == '__main__':

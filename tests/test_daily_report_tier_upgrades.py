@@ -127,8 +127,9 @@ class TierUpgradeTests(unittest.TestCase):
             report = build(sources, datetime(2026, 12, 1, 6, tzinfo=timezone.utc))
             self.assertEqual(len(report['scorecard']), 2)
             subject, plain, html = render(report)
-            self.assertIn('FULL · TIER UPGRADE', plain)
-            self.assertIn('FULL · TIER UPGRADE', html)
+            self.assertTrue(any(row['event_kind'] == 'TIER_UPGRADE' for row in report['scorecard']))
+            self.assertIn('Alerts fired: 2', plain)
+            self.assertNotIn('TIER UPGRADE', plain + html)
             write_report(Path(root) / 'runtime/daily-report', report, plain, html)
             self.assertEqual(pending_instruments(root, path), set())
 

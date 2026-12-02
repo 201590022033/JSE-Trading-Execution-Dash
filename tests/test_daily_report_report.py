@@ -25,11 +25,11 @@ class ReportTests(unittest.TestCase):
                 'news': available({'data': {'items': [{'headline': '<script>', 'sentiment': 'bullish', 'score': 1}]}})}
         report = build(data, now)
         subject, plain, html = render(report)
-        self.assertIn('Monday 2026-11-30', subject)
+        self.assertIn('Monday 30 November 2026', subject)
         self.assertIn('<script>', plain)
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
-        self.assertIn('no data', plain)
+        self.assertIn('No data', plain)
 
     def test_journal_uses_only_allowlisted_trade_fields(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
@@ -43,10 +43,11 @@ class ReportTests(unittest.TestCase):
                         'r_multiple': 1.2}]}}
         report = build(sources, now)
         _, plain, _ = render(report)
-        self.assertIn('My idea [number redacted]', plain)
-        self.assertNotIn('private-key', plain)
+        self.assertIn('My idea [number redacted]', report['trades'][0]['reason'])
+        self.assertNotIn('My idea', plain)
+        self.assertNotIn('private-key', str(report))
         self.assertNotIn('private-reference', str(report))
-        self.assertIn('costs no data', plain)
+        self.assertNotIn('costs no data', plain)
 
     def test_manual_journal_is_session_scoped_and_currency_costs_are_truthful(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
@@ -73,8 +74,9 @@ class ReportTests(unittest.TestCase):
                         'journal': {'state': 'AVAILABLE', 'data': trades}}, now)
         _, plain, _ = render(report)
         self.assertEqual([trade['instrument'] for trade in report['trades']], ['VOD', 'MTN'])
-        self.assertIn('net result R12 (ZAR)', plain)
-        self.assertIn('costs included in the owner-reported net; itemized amount no data', plain)
+        self.assertEqual(report['trades'][0]['net_pnl'], 12)
+        self.assertTrue(report['trades'][0]['costs_included_in_net'])
+        self.assertNotIn('VOD', plain)
         self.assertNotIn('AGL', plain)
         self.assertNotIn('UNKNOWN ·', plain)
         self.assertTrue(any('missing or invalid session timestamps' in warning for warning in report['warnings']))
@@ -114,8 +116,11 @@ class ReportTests(unittest.TestCase):
                            'analysis_provider': 'keywords', 'assets': [{'name': 'GOLD'}]}]}
         report = build({'health': available({'status': 'ok'}), 'news': available({'data': news})}, now)
         plain = render(report)[1]
-        self.assertIn('GOLD: -0.4 · 1 mention · provider keyword fallback · thin: one mention', plain)
-        self.assertIn('OIL: no data · 0 mentions', plain)
+        self.assertEqual(report['topic_sentiment'][0]['score'], -.4)
+        self.assertEqual(report['topic_sentiment'][0]['providers'], ['keywords'])
+        self.assertTrue(report['topic_sentiment'][0]['thin'])
+        self.assertNotIn('GOLD:', plain)
+        self.assertNotIn('OIL:', plain)
         self.assertEqual(report['topic_sentiment'][0]['score'], -.4)
 
     def test_headline_keeps_sentiment_asset_impacts_separate_from_attention_columns(self):
@@ -134,12 +139,12 @@ class ReportTests(unittest.TestCase):
             {'name': 'GOLD', 'direction': -1, 'strength': .4},
             {'name': 'VOD', 'direction': 1, 'strength': .7},
         ])
-        self.assertIn('SENTIMENT — BULLISH 0.8 [model]', plain)
-        self.assertIn('VOD direction +1 strength 0.70', plain)
-        self.assertIn('ATTENTION —', plain)
-        self.assertIn('SENTIMENT · existing analyzer</th>', html)
-        self.assertIn('ATTENTION · display only</th>', html)
-        self.assertIn('VOD direction +1 strength 0.70', html)
+        self.assertIn('VOD results beat forecasts', plain)
+        self.assertIn('BULLISH', plain)
+        self.assertIn('Reuters South Africa', plain)
+        self.assertIn('Attention ', plain)
+        self.assertNotIn('asset impacts', plain + html)
+        self.assertNotIn('existing analyzer</th>', html)
         self.assertNotIn('BAD', plain + html)
 
     def test_partial_freshness_renders_observed_source_and_limit(self):
@@ -148,8 +153,11 @@ class ReportTests(unittest.TestCase):
                                                   'state': 'STALE', 'observed': '2026-11-26'}]}
         report = build({'health': available({'status': 'ok'}), 'freshness': available(source)}, now)
         plain = render(report)[1]
-        self.assertIn('Freshness summary covers retained report sources only', plain)
-        self.assertIn('Freshness · radar daily · MTN: STALE at 2026-11-26', plain)
+        self.assertTrue(any('Freshness summary covers retained report sources only' in warning
+                            for warning in report['warnings']))
+        self.assertIn({'source': 'radar daily', 'instrument': 'MTN', 'state': 'STALE',
+                       'observed': '2026-11-26'}, report['health']['freshness_checks'])
+        self.assertNotIn('Freshness · radar daily', plain)
 
     def test_non_five_minute_events_are_not_misclassified(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
@@ -167,10 +175,10 @@ class ReportTests(unittest.TestCase):
                    'trace': {'strategy_id': 'intraday_5m_research_v1', 'timeframe_minutes': 5, 'rules': rules}}]
         report = build({'health': available({'status': 'ok'}), 'monitor': available({'state': 'AVAILABLE', 'events': events})}, now)
         _, plain, html = render(report)
-        self.assertIn('BASIC: 1', plain)
-        self.assertNotIn('VOD · BASIC', plain)
-        self.assertIn('<summary>Show BASIC alerts</summary>', html)
-        self.assertIn('VOD', html)
+        self.assertEqual(len(report['scorecard']), 1)
+        self.assertIn('Alerts fired: 1', plain)
+        self.assertNotIn('ALERT SCORECARD', plain + html)
+        self.assertNotIn('<summary>Show BASIC alerts</summary>', html)
 
     def test_paper_fills_are_labelled_and_strip_account_identifiers(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
@@ -179,7 +187,7 @@ class ReportTests(unittest.TestCase):
         report = build({'health': available({'status':'ok'}),
                         'paper': available({'mode':'PAPER', 'recent_fills':[fill]})}, now)
         self.assertNotIn('private-id', str(report))
-        self.assertIn('PAPER SIMULATION — NOT BROKER FILLS', render(report)[1])
+        self.assertNotIn('PAPER SIMULATION — NOT BROKER FILLS', render(report)[1])
         self.assertEqual(report['paper_fills'][0]['instrument_id'], 'VOD')
 
 
