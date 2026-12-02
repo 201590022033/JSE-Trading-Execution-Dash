@@ -5,7 +5,7 @@ System tab, use the existing E: mail configuration, and complete the live
 release without disturbing Project B research, OST/ViewPoint sessions or
 broker controls.
 
-## Current status — 2 December 2026, 13:53 SAST
+## Current status — 2 December 2026, 13:59 SAST
 
 Phase 1 is live on operational `master` at `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`.
 Its weekday 08:00 SAST task called the operational checkout today, returned
@@ -61,13 +61,19 @@ confuse the candidate's PREVIEW/TEST artifacts with production delivery.
 - [x] The supplied E: mail file exists and all six expected mail settings are
   populated. Its filesystem modification time was 30 November 2026 12:59 UTC;
   this check recorded only key names and presence, never values.
+- [x] Read-only runtime check confirmed the System schedule controls and
+  scheduled task are enabled. The flag is in `.env.local`, but the normal
+  dashboard launcher loads `.env`; the project `.env` does not yet contain
+  the flag. Preserve both files and make the flag persistent in `.env` before
+  the release restart.
 
 ## Release still pending
 
 - [ ] After 17:00 SAST, make and verify fresh PostgreSQL and monitor-store
-  backups; preserve and verify the current `.env.local` before adding a
-  separate report-only journal token and setting
-  `JSE_REPORT_SCHEDULING_ENABLED=1`. Never alter the E: mail file.
+  backups; preserve and verify both local environment files before adding a
+  separate report-only journal token to `.env.local` and persisting
+  `JSE_REPORT_SCHEDULING_ENABLED=1` in the launcher-loaded `.env`. Never alter
+  the E: mail file.
 - [ ] Gracefully pause the live monitor, verify its lease clears, tag the
   pre-release master and fast-forward operational master to the exact tested
   candidate. Restart only the dashboard, with the current SHADOW environment.
