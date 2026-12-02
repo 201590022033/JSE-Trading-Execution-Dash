@@ -10,7 +10,7 @@ import time
 from threading import Lock, Thread
 from urllib.parse import urlsplit
 from flask import Blueprint, jsonify, request
-from .config import load_mail_env
+from .config import journal_token, load_mail_env
 from .mail import DeliveryError, MailConfig, deliver
 from .assembly import prepare
 from .storage import latest_preview
@@ -263,7 +263,7 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
                 if path is None:
                     raise DeliveryError('Select the mail configuration file first.')
                 config = MailConfig.from_mapping(settings)
-            result = prepare(folder, journal_token=settings.get('JSE_REPORT_JOURNAL_TOKEN'), test=(job == 'test'))
+            result = prepare(folder, journal_token=journal_token(settings, root), test=(job == 'test'))
             state['preview'] = result['plain']
             if job == 'test':
                 deliver(config, result['subject'], result['plain'], result['html'])

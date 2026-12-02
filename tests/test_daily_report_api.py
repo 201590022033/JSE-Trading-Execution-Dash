@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from threading import Event
 from unittest.mock import patch
 import os
 from pathlib import Path
@@ -27,6 +28,36 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(response.json['configured'])
         self.assertNotIn(b'hidden-secret', response.data)
         self.assertFalse(response.json['scheduled'])
+
+    def test_system_test_uses_scoped_root_token_when_mail_file_omits_it(self):
+        mail_env = Path(self.temp.name) / 'mail.env'
+        mail_env.write_text(
+            'JSE_REPORT_SMTP_HOST=smtp.example.test\n'
+            'JSE_REPORT_SMTP_PORT=465\n'
+            'JSE_REPORT_SMTP_USER=user@example.test\n'
+            'JSE_REPORT_SMTP_PASSWORD=test-password\n'
+            'JSE_REPORT_FROM=user@example.test\n'
+            'JSE_REPORT_TO=user@example.test\n', encoding='utf-8')
+        (Path(self.temp.name) / '.env.local').write_text(
+            'JSE_REPORT_JOURNAL_TOKEN=scoped-read-only-token\n', encoding='utf-8')
+        configured = self.client.post('/api/v1/daily-report/config', json={'env_file': str(mail_env)},
+                                      base_url='http://localhost')
+        self.assertEqual(configured.status_code, 200)
+
+        delivered = Event()
+        def fake_prepare(folder, *, journal_token=None, test=False):
+            self.assertEqual(journal_token, 'scoped-read-only-token')
+            self.assertTrue(test)
+            return {'plain': 'TEST EMAIL', 'subject': '[TEST] Report', 'html': '<p>TEST EMAIL</p>'}
+        def fake_deliver(*args):
+            delivered.set()
+
+        with patch('application.daily_report.api.prepare', side_effect=fake_prepare), \
+                patch('application.daily_report.api.deliver', side_effect=fake_deliver):
+            response = self.client.post('/api/v1/daily-report/run', json={'action': 'test'},
+                                        base_url='http://localhost')
+            self.assertEqual(response.status_code, 202)
+            self.assertTrue(delivered.wait(3), 'System tab test delivery did not complete')
 
     def test_rejects_cross_origin_and_rebinding(self):
         path = '/api/v1/daily-report/run'
