@@ -68,23 +68,40 @@ candidate's PREVIEW/TEST artifacts with production delivery.
 - [x] The supplied E: mail file exists and all six expected mail settings are
   populated. Its filesystem modification time was 30 November 2026 12:59 UTC;
   this check recorded only key names and presence, never values.
-- [x] Read-only runtime check confirmed the System schedule controls and
-  scheduled task are enabled. The flag is in `.env.local`, but the normal
-  dashboard launcher loads `.env`; the project `.env` does not yet contain
-  the flag. Preserve both files and make the flag persistent in `.env` before
-  the release restart.
+- [x] Rechecked after the owner reboot at 15:38 SAST. The Desktop
+  `Start JSE Dashboard.lnk` targets `scripts/start_local_postgres.ps1`;
+  that sources `load_local_env.ps1`, loads operational `.env.local`, and
+  invokes `app.py` only. It does not start PostgreSQL. `.env.local` has one
+  literal scheduling flag set to 1; the six SMTP settings remain in the
+  selected E: file. The current port 5000 server responds HTTP 200 but its
+  status endpoint reports `schedule_controls_enabled=false`, so it is not
+  accepted as the post-promotion server. A second launch failed on that
+  already-occupied port. After promotion, replace only the verified dashboard
+  process tree and check that the fresh server inherited `.env.local` before
+  sending.
 
 ## Release still pending
 
 - [ ] After 17:00 SAST, make and verify fresh PostgreSQL and monitor-store
   backups; preserve and verify both local environment files before adding a
   separate report-only journal token to `.env.local` with the byte-verified
-  helper and persisting `JSE_REPORT_SCHEDULING_ENABLED=1` in the
-  launcher-loaded `.env`. The journal API reads the scoped token directly from
-  that file after restart. Never alter the E: mail file.
+  helper. Verify exactly one literal `JSE_REPORT_SCHEDULING_ENABLED=1` entry
+  in `.env.local`, which the Desktop shortcut loads. If it is missing or not
+  enabled, run the schedule helper against `.env.local` with a separate
+  verified backup. Do not rely on an `.env`-only setting for this launcher.
+  The journal API reads the scoped token directly from `.env.local` after
+  restart. Never alter the E: mail file.
 - [ ] Gracefully pause the live monitor, verify its lease clears, tag the
   pre-release master and fast-forward operational master to the exact tested
-  candidate. Restart only the dashboard, with the current SHADOW environment.
+  candidate. With the morning report task idle, stop only the verified
+  dashboard process tree owning port 5000; confirm port 5000 is free and the
+  PostgreSQL 5433 listener is unchanged. Start once with
+  `scripts/start_local_postgres.ps1`, the target of the Desktop shortcut. This
+  script only loads `.env.local` and launches `app.py`; despite its name, it
+  does not start PostgreSQL. Do not use `scripts/run_local_pc.py dashboard`,
+  which calls `start_database()` for a separate isolated cluster. Require
+  HTTP 200, `schedule_controls_enabled=true`, and the Ready 08:00 task before
+  the test send.
 - [ ] Verify the live System tab and send one labelled post-promotion test;
   confirm the scoped journal read and paper-control denial; restore the
   monitor's existing 5-minute profile, 300-second interval, desktop alerts
