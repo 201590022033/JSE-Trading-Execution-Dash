@@ -1,4 +1,4 @@
-# Current continuation — 1 December 2026
+# Current continuation — 2 December 2026
 
 Operational master `9252b44` is deployed and pushed. The owner explicitly authorized promotion and the historical research-sign-off waiver; historical sign-off evidence itself remains incomplete. A fresh verified 5433/trading backup and rollback tags were made. The first 08:00 report started on schedule, retried at 08:10 and was accepted by SMTP and independently found in the inbox. Its five share cards used the latest 30 November session. The report flagged the stopped five-minute monitor, missing journal token, source conflicts, stale MTN quote and incomplete news. The report scheduler remains enabled for weekday 08:00 SAST; next execution is subject to the configured trading calendar and freshness retries.
 
@@ -8,3 +8,11 @@ The approved Phase 2 is being developed in the same development worktree on bran
 
 
 The development branch also adds a separate scoped journal-read credential. This avoids giving the scheduled email the broader portfolio-control key. The credential is not yet generated or configured on the live dashboard; verify and activate it only during the approved outside-market-hours release. The user's selected E: mail backup remains unchanged.
+
+## 2 December 11:15 SAST — latest candidate
+
+Development branch `email-report-phase2` is checkpointed at `7e75e17d3a8e5a60b6143888be689ecb7de56f55`. This commit preserves the existing session filter for the manual demo journal, warns when a record cannot be assigned to a session, carries the journal's currency into the report, distinguishes owner-reported net-of-costs from itemized costs, and prevents weekly totals from mixing currencies. It does not change the operational checkout.
+
+Validation on this source: 79 daily-report tests passed; the repository's safe offline runner passed 2,345 tests with five skips in each of three consecutive runs; the protected-artifact verifier passed 54/54 in each corresponding run. Logs are in ignored `runtime/daily-report/final-report-specific.log`, `final-safe-suite-1.log` through `final-safe-suite-3.log`, and `final-safe-protected-1.log` through `final-safe-protected-3.log`. Use `scripts/run_tests.py` for the full offline suite; broad unittest discovery imports manual probes and is not the release runner.
+
+The operational master and origin remain `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`. Three user-edited M3/M4 notes remain unstaged in the development worktree and must be preserved. The authorized one-time after-close continuation is scheduled for 17:05 SAST today. At that time revalidate current process/task/repository state, make fresh verified PostgreSQL and monitor SQLite backups, gracefully hand off the existing monitor, provision the scoped report-only journal token with a local environment backup, tag and fast-forward to the tested candidate, restart only outside market hours, run live System/journal/dashboard smoke checks, resume the existing monitor settings, and push only if all checks pass and the remote is unchanged. Do not claim live ViewPoint collection, real tier-upgrade evidence, itemized manual costs, or a production Monday briefing from fixtures.
