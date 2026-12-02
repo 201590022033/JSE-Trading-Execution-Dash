@@ -64,9 +64,13 @@ def summarize(snapshots, monday):
     trade_complete = complete and all(report.get('trades') is not None and not report.get('trade_gap') for report in days.values())
     trades.extend(identified_trades.values())
     closed = [trade for trade in trades if trade.get('closed_at')]
+    currencies = {str(trade.get('account_currency') or '').upper() for trade in closed}
+    currency = next(iter(currencies)) if len(currencies) == 1 and '' not in currencies else None
     try:
-        net = sum((Decimal(str(t['net_pnl'])) for t in closed), Decimal(0)) if trade_complete and all(t.get('net_pnl') is not None for t in closed) else None
-        total_r = sum((Decimal(str(t['r_multiple'])) for t in closed), Decimal(0)) if trade_complete and all(t.get('r_multiple') is not None for t in closed) else None
+        net = (sum((Decimal(str(t['net_pnl'])) for t in closed), Decimal(0))
+               if trade_complete and closed and currency and all(t.get('net_pnl') is not None for t in closed) else None)
+        total_r = (sum((Decimal(str(t['r_multiple'])) for t in closed), Decimal(0))
+                   if trade_complete and closed and all(t.get('r_multiple') is not None for t in closed) else None)
         if net is not None and not net.is_finite(): net = None
         if total_r is not None and not total_r.is_finite(): total_r = None
     except (InvalidOperation, TypeError, ValueError):
@@ -107,7 +111,16 @@ def summarize(snapshots, monday):
     sens_count = sum(x.get('source_kind') == 'RETAINED_SENS' for x in issuer_items.values())
     top_headlines = sorted(headlines.values(), key=lambda x: -(x.get('attention', {}).get('score') or 0))[:5]
     unmatched = sum(bool((item.get('attention') or {}).get('unmapped')) for item in headlines.values())
-    trade_text = f'{len(closed)} closed, net R{net}, total R {total_r if total_r is not None else "unknown"}' if net is not None else 'no data or incomplete'
+    if not trade_complete:
+        trade_text = 'no data or incomplete'
+    elif not closed:
+        trade_text = '0 closed; no completed trade result this week'
+    elif net is None:
+        trade_text = f'{len(closed)} closed; net result no data (mixed/unknown currency or incomplete values)'
+    elif currency == 'ZAR':
+        trade_text = f'{len(closed)} closed, net R{net}, total R {total_r if total_r is not None else "unknown"}'
+    else:
+        trade_text = f'{len(closed)} closed, net {currency} {net}; ZAR conversion unavailable, total R {total_r if total_r is not None else "unknown"}'
     turnover_text = (f"entered {', '.join(weekly_turnover['entered']) or 'none'}; left {', '.join(weekly_turnover['left']) or 'none'}"
                      + ('' if weekly_turnover['opening_transition_known'] else '; opening comparison unavailable')
                      if weekly_turnover is not None else 'unknown')
@@ -122,7 +135,10 @@ def summarize(snapshots, monday):
             'top5_by_session': watch_days, 'stayed_all_week': stayed, 'turnover_first_to_last': turnover,
             'turnover_all_week': weekly_turnover,
             'incidents': incidents,
-            'trade_summary': {'closed': len(closed), 'net_pnl': str(net), 'total_r': str(total_r) if total_r is not None else None} if net is not None else None,
+            'trade_summary': ({'closed': len(closed), 'currency': currency,
+                               'net_pnl': str(net) if net is not None else None,
+                               'total_r': str(total_r) if total_r is not None else None}
+                              if trade_complete else None),
             'sens_summary': {'retained_issuer_sens_at_least': sens_count, 'retained_issuer_items_at_least': len(issuer_items),
                              'passing_headlines_at_least': len(headlines), 'unmapped_passing_at_least': unmatched,
                              'highest_attention': [{'headline': h.get('headline'), 'source': h.get('source'),

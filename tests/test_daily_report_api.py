@@ -72,10 +72,13 @@ class ApiTests(unittest.TestCase):
         path = Path(self.temp.name) / 'fixture.sqlite3'
         store = SQLiteRepository(path)
         account = {'key': 'a' * 24, 'environment': 'DEMO', 'state': 'AVAILABLE', 'account_currency': 'ZAR'}
-        ManualDemoJournal(store, clock=lambda: datetime(2026, 11, 30, 8, tzinfo=timezone.utc)).open(account, {
+        journal = ManualDemoJournal(store, clock=lambda: datetime(2026, 11, 30, 8, tzinfo=timezone.utc))
+        journal.open(account, {
             'trade_id': '00000000-0000-0000-0000-000000000001', 'instrument': 'MTN', 'direction': 'LONG',
             'quantity': 2, 'entry_price': 100, 'opened_at': '2026-11-30T07:00:00+00:00',
             'idea_source': 'MY_IDEA', 'notes': 'My own reason'})
+        journal.close('a' * 24, '00000000-0000-0000-0000-000000000001', {
+            'closed_at': '2026-11-30T07:30:00+00:00', 'exit_price': 110, 'net_pnl': 18, 'notes': 'Closed'})
         store.close()
         before = sha256(path.read_bytes()).hexdigest()
         # Reuse the already-initialized fixture; this exercises the real journal
@@ -89,6 +92,9 @@ class ApiTests(unittest.TestCase):
                                              headers={'Authorization': 'Bearer secret'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json['trades'][0]['entry']['notes'], 'My own reason')
+        self.assertEqual(response.json['trades'][0]['entry']['account_currency'], 'ZAR')
+        self.assertEqual(response.json['trades'][0]['closure']['account_currency'], 'ZAR')
+        self.assertTrue(response.json['trades'][0]['costs_included_in_net'])
         self.assertEqual(before, sha256(path.read_bytes()).hexdigest())
 
     def test_source_policy_endpoint_reads_without_seeding(self):

@@ -48,6 +48,38 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn('private-reference', str(report))
         self.assertIn('costs no data', plain)
 
+    def test_manual_journal_is_session_scoped_and_currency_costs_are_truthful(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        trades = [
+            {'entry': {'trade_id': 'open-close-friday', 'instrument': 'VOD', 'direction': 'LONG',
+                       'quantity': 2, 'entry_price': 100, 'opened_at': '2026-11-27T10:00:00+02:00',
+                       'account_currency': 'ZAR', 'notes': 'Reason'},
+             'closure': {'closed_at': '2026-11-27T14:00:00+02:00', 'exit_price': 110,
+                         'net_pnl': 12, 'account_currency': 'ZAR'},
+             'costs_included_in_net': True, 'r_multiple': 1.2},
+            {'entry': {'trade_id': 'opened-thursday', 'instrument': 'MTN', 'direction': 'LONG',
+                       'quantity': 1, 'entry_price': 100, 'opened_at': '2026-11-26T10:00:00+02:00',
+                       'account_currency': 'ZAR'},
+             'closure': {'closed_at': '2026-11-27T11:00:00+02:00', 'exit_price': 101,
+                         'net_pnl': 1, 'account_currency': 'ZAR'},
+             'costs_included_in_net': True, 'r_multiple': None},
+            {'entry': {'trade_id': 'old-open', 'instrument': 'AGL', 'direction': 'LONG',
+                       'quantity': 1, 'entry_price': 100, 'opened_at': '2026-11-26T10:00:00+02:00',
+                       'account_currency': 'ZAR'}, 'closure': None, 'r_multiple': None},
+            {'entry': {'trade_id': 'unknown-time', 'instrument': 'UNKNOWN', 'direction': 'LONG',
+                       'quantity': 1, 'entry_price': 100}, 'closure': None, 'r_multiple': None},
+        ]
+        report = build({'health': available({'status': 'ok'}),
+                        'journal': {'state': 'AVAILABLE', 'data': trades}}, now)
+        _, plain, _ = render(report)
+        self.assertEqual([trade['instrument'] for trade in report['trades']], ['VOD', 'MTN'])
+        self.assertIn('net result R12 (ZAR)', plain)
+        self.assertIn('costs included in the owner-reported net; itemized amount no data', plain)
+        self.assertNotIn('AGL', plain)
+        self.assertNotIn('UNKNOWN ·', plain)
+        self.assertTrue(any('missing or invalid session timestamps' in warning for warning in report['warnings']))
+        self.assertNotIn('ZAR conversion no data', plain)
+
     def test_issuer_news_uses_observation_not_publication_for_window(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
         sources = {'health': available({'status': 'ok'}), 'issuer_news': {'VOD': available({

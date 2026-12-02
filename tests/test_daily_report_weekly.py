@@ -43,9 +43,31 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(result['outcomes']['STOPPED'], 1)
         self.assertEqual(result['ambiguous_in_stopped'], 1)
         self.assertEqual(result['stayed_all_week'], ['VOD'])
-        self.assertEqual(result['trade_summary']['net_pnl'], '0')
+        self.assertEqual(result['trade_summary']['closed'], 0)
+        self.assertIsNone(result['trade_summary']['net_pnl'])
+        self.assertIn('0 closed; no completed trade result this week', result['digest'])
         self.assertEqual(result['events_week_ahead'][0]['title'], 'Meeting')
         self.assertFalse(result['alert_coverage_complete'])
+
+    def test_weekly_trade_totals_do_not_mix_currencies(self):
+        snapshots = []
+        for day in range(23, 28):
+            trades = []
+            if day == 27:
+                trades = [
+                    {'report_trade_id': 'one', 'closed_at': '2026-11-27T10:00:00+02:00',
+                     'net_pnl': 10, 'account_currency': 'ZAR', 'r_multiple': 1},
+                    {'report_trade_id': 'two', 'closed_at': '2026-11-27T11:00:00+02:00',
+                     'net_pnl': 2, 'account_currency': 'USD', 'r_multiple': .5},
+                ]
+            snapshots.append({'session': f'2026-11-{day}', 'generated_at': f'2026-11-{day}T18:00:00+02:00',
+                              'source_states': {'watches': 'AVAILABLE'}, 'cards': [], 'warnings': [],
+                              'scorecard': [], 'trades': trades, 'trade_gap': None})
+        result = summarize(snapshots, date(2026, 11, 30))
+        self.assertEqual(result['trade_summary']['closed'], 2)
+        self.assertIsNone(result['trade_summary']['currency'])
+        self.assertIsNone(result['trade_summary']['net_pnl'])
+        self.assertIn('mixed/unknown currency', result['digest'])
 
     def test_weekly_turnover_includes_temporary_entries_and_opening_transition(self):
         snapshots = [{'session': '2026-11-20', 'generated_at': '2026-11-21T08:00:00+02:00',

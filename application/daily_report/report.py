@@ -278,19 +278,28 @@ def build(sources, now, previous=None):
             if _local_date(fill.get('filled_at')) == session:
                 paper_fills.append({k: fill.get(k) for k in ('instrument_id', 'direction', 'quantity', 'fill_price', 'transaction_cost', 'filled_at')})
     trades = []
+    journal_unclassifiable_trades = 0
     if journal.get('state') in ('AVAILABLE', 'PARTIAL'):
         for row in journal.get('data', []):
             entry, closure = row.get('entry') or {}, row.get('closure') or {}
-            if session not in (_local_date(entry.get('opened_at')), _local_date(closure.get('closed_at'))):
+            opened_session = _local_date(entry.get('opened_at'))
+            closed_session = _local_date(closure.get('closed_at'))
+            if session not in (opened_session, closed_session):
+                if opened_session is None or (row.get('closure') and closed_session is None):
+                    journal_unclassifiable_trades += 1
                 continue
             trades.append({'instrument': entry.get('instrument'), 'direction': entry.get('direction'),
                            'report_trade_id': sha256(str(entry.get('trade_id')).encode()).hexdigest() if entry.get('trade_id') else None,
                            'quantity': entry.get('quantity'), 'entry_price': entry.get('entry_price'),
                            'opened_at': entry.get('opened_at'), 'exit_price': closure.get('exit_price'),
                            'closed_at': closure.get('closed_at'), 'net_pnl': closure.get('net_pnl'),
+                           'account_currency': entry.get('account_currency') or closure.get('account_currency'),
                            'r_multiple': row.get('r_multiple'), 'reason': _safe_note(entry.get('notes')),
                            'closing_note': _safe_note(closure.get('notes')), 'costs': None,
+                           'costs_included_in_net': row.get('costs_included_in_net') is True,
                            'source': 'USER_REPORTED_DEMO_NOT_BROKER_VERIFIED'})
+    if journal_unclassifiable_trades:
+        warnings.append(f'{journal_unclassifiable_trades} manual journal records have missing or invalid session timestamps and were excluded.')
     capture_status = (sources.get('capture') or {}).get('data') or {}
     if capture_status.get('failed_or_unverified'):
         warnings.append(f"ShareData capture failed or could not be verified for {capture_status['failed_or_unverified']} instruments")
@@ -417,10 +426,22 @@ def render(report):
     lines += ['', 'YOUR TRADES', 'Demo trades below are self-reported; broker fills are unverified.']
     if report['trade_gap']:
         lines.append(report['trade_gap'])
+    def reported_result(trade):
+        amount, currency = trade.get('net_pnl'), trade.get('account_currency')
+        if amount is None:
+            return 'no data'
+        currency = str(currency).upper() if currency else None
+        if currency == 'ZAR':
+            return f'R{amount} (ZAR)'
+        if currency:
+            return f'{currency} {amount}; ZAR conversion no data'
+        return f'{amount} (currency unknown; ZAR conversion no data)'
     for trade in report['trades'] or []:
-        lines.append(f"{trade['instrument']} · {trade['direction']} · qty {trade['quantity']} · entry {trade['entry_price']} ({trade['opened_at']}) · exit {trade['exit_price'] if trade['exit_price'] is not None else 'no data'} · costs no data · net R {trade['net_pnl'] if trade['net_pnl'] is not None else 'no data'} · R multiple {trade['r_multiple'] if trade['r_multiple'] is not None else 'no data'} · your reason: {trade['reason'] or 'not supplied'} · close note: {trade['closing_note'] or 'not supplied'}")
+        costs = ('included in the owner-reported net; itemized amount no data'
+                 if trade.get('costs_included_in_net') else 'no data')
+        lines.append(f"{trade['instrument']} · {trade['direction']} · qty {trade['quantity']} · entry {trade['entry_price']} ({trade['opened_at']}) · exit {trade['exit_price'] if trade['exit_price'] is not None else 'no data'} · costs {costs} · net result {reported_result(trade)} · R multiple {trade['r_multiple'] if trade['r_multiple'] is not None else 'no data'} · your reason: {trade['reason'] or 'not supplied'} · close note: {trade['closing_note'] or 'not supplied'}")
     if report['trades'] == [] and not report['trade_gap']:
-        lines.append('No journal entries for this session.')
+        lines.append('No manual journal trades were opened or closed in this session.')
     lines += ['', 'PAPER SIMULATION — NOT BROKER FILLS']
     if report.get('paper_fills') is None:
         lines.append('Paper fills: no data.')

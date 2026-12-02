@@ -184,9 +184,10 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
                 partial = partial or len(items) >= 1000
                 for item in items:
                     entry, closure = item.get('entry') or {}, item.get('closure')
-                    trades.append({'entry': {k: entry.get(k) for k in ('trade_id', 'instrument', 'direction', 'quantity', 'entry_price', 'opened_at', 'notes')},
-                                   'closure': {k: closure.get(k) for k in ('exit_price', 'closed_at', 'net_pnl', 'notes')} if closure else None,
-                                   'r_multiple': item.get('r_multiple')})
+                    trades.append({'entry': {k: entry.get(k) for k in ('trade_id', 'instrument', 'direction', 'quantity', 'entry_price', 'opened_at', 'notes', 'account_currency')},
+                                   'closure': {k: closure.get(k) for k in ('exit_price', 'closed_at', 'net_pnl', 'notes', 'account_currency')} if closure else None,
+                                   'r_multiple': item.get('r_multiple'),
+                                   'costs_included_in_net': bool(closure and closure.get('source') == 'USER_REPORTED_NET_OF_ALL_COSTS')})
             return jsonify(state='PARTIAL' if partial else 'AVAILABLE', trades=trades, live_execution=False)
         except Exception:
             return jsonify(error='Retained journal unavailable'), 503
