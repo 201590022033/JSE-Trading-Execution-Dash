@@ -1,73 +1,107 @@
 # Daily email report — implementation plan
 
-Owner request, 30 November 2026: build the supplied morning-report spec into
-the System tab in the isolated development checkout. The actual data source
-and account-specific OST instrument summaries remain relevant for Project B;
-this reporting work does not replace that source review. Do not modify the
-running dashboard, collector, broker session, research definitions or live
-monitor to deploy this work without the gates below.
+Owner request: implement the supplied morning-report specification under the
+System tab, use the existing E: mail configuration, and complete the live
+release without disturbing Project B research, OST/ViewPoint sessions or
+broker controls.
 
-## Work and evidence
+## Current status — 2 December 2026, 13:47 SAST
 
-- [x] Read the supplied spec and accompanying conversation; identify current
-  endpoints and the user's separate E: configuration file without copying it.
-- [x] Build SMTP transport with TLS, safe diagnostics and retries. A labelled
-  connection test and an assembled development report test were accepted by
-  the Gmail SMTP server on 30 November 2026. Inbox receipt remains
-  owner-verifiable; a test report is never a delivered production baseline.
-- [x] Start report-side tiering and sequential-bar outcome evaluation; missing
-  or disputed bars are not scored. Add focused fixture tests.
-- [x] Start configurable display-only headline attention and preserve the
-  provider's sentiment score separately. Missing score components renormalize.
-- [ ] Complete read-only ingestion and truthful rendering of every specified
-  report section, including quote freshness, evidence, trades, SENS, news,
-  health, alert tallies, previous-report changes and Monday digest. Preserve
-  timestamps, unknowns and endpoint limits; never include account identifiers.
-- [ ] Complete hashed, persistent scorecard and daily/weekly snapshots, with
-  exact input bars, delivery status, idempotence and failure handling.
-- [ ] Finish delivery CLI, missed-run behavior, exchange holidays, retry at
-  08:10/08:20 on stale daily data, unreachable dashboard and SMTP failure
-  notification; installable 08:00 task and disable instructions.
-- [ ] Implement System-tab preview, configuration status and explicit test
-  controls, with local same-origin protection and no secrets displayed.
-- [ ] Phase 2: verified monitor backup and rollback, additive tier-upgrade
-  events, optional notification threshold, retention and focused tests.
-  Phase 2 is owner-approved but the supplied spec places it after Phase 1 is
-  live and behind its own branch and deployment gate.
-- [ ] Run the spec's offline fixtures and required full/protected suites;
-  complete actual UI and local send verification. Record gaps and operating
-  instructions. The specification requires separate promotion gates, backup,
-  a tag, three consecutive clean suites and 54 protected checks, an outside
-  market-hours restart, a live smoke and push. M0 also requires explicit
-  promotion approval. These are separate from development implementation.
+Phase 1 is live on operational `master` at `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`.
+Its weekday 08:00 SAST task called the operational checkout today, returned
+exit 0, and produced the 1 December session report with a delivery marker.
+The prior audit also records the message in the inbox at 08:00:37 SAST.
 
-## Current evidence and known integration gaps
+Phase 2 implementation is complete in development code candidate
+`e13f5b8a66f5f9fdb579a7b0d5de31e0849a7750` on `email-report-phase2`. This is
+a tested descendant of the current operational and remote master. Do not
+confuse the candidate's PREVIEW/TEST artifacts with production delivery.
 
-Current development branch base: `4c68f9b`. Local health, watches, swing,
-monitor, calendar and news endpoints responded on 30 November. The freshness
-endpoint timed out in the first bounded check. Monitor returns its latest 100
-events; the report must not claim a complete history beyond that limit. The
-manual demo journal is behind the existing portfolio access key and its API
-requires a per-account key. The supplied email config does not contain the
-portfolio token; preserve this control and report the gap until an authorized
-read path is supplied. The current trade-plan calculator is POST-only, whereas
-the spec calls for dashboard GETs; do not silently calculate different figures.
-The data freshness check and after-hours scheduling remain to be built and
-verified. The shared research calendar covers 2026 only. Following the owner's
-30 November instruction to use credible secondary calendars, the report has
-its own 2027 weekday-closure list, corroborated against the government public
-holiday calendar and independent JSE listings at https://freshtim.es/markets/jse/
-and https://exchanges.com/stocks/johannesburg-stock-exchange. It does not change
-the shared research calendar or claim direct access to the JSE notice. Unknown
-years still show a Windows warning. The shared radar may separately flag its
-2027 research dates as unavailable until its own calendar is updated.
+## Implementation and candidate evidence
 
-The first preview is an incomplete development artifact under ignored
-`runtime/daily-report/`; it is not a sent report or a previous-report baseline.
-The builder currently displays explicit no-data states for incomplete sections.
-No scheduled task or production service was changed.
+- [x] Read-only report assembly covers the specified sections, session-aware
+  freshness, stale-data retries, holidays, Top 5 changes, share cards,
+  scorecards, owner journal, paper-fill separation, SENS/news, data health,
+  weekly review and digest. Missing or partial inputs remain explicitly
+  labelled; report reads do not write the database.
+- [x] SMTP uses multipart text and HTML, TLS 1.2+, bounded timeouts, three
+  attempts, safe diagnostics and an idempotence marker. A labelled System-tab
+  test on the base Phase 2 candidate was accepted by Gmail SMTP. Its inbox
+  receipt was not independently checked; the latest candidate still requires
+  one post-promotion test.
+- [x] Windows 08:00 weekday scheduling, missed-run handling, stale capture
+  retries at 08:10/08:20, calendar skipping, unreachable-dashboard email,
+  failure notification and duplicate suppression are implemented. The actual
+  task is enabled, `StartWhenAvailable=true`, and points to the operational
+  CLI and the same selected E: file used by the System setting.
+- [x] System tab provides local configuration, preview, test-send, status and
+  gated schedule controls with same-origin checks; the optional tier-upgrade
+  threshold defaults OFF.
+- [x] Phase 2 adds tier-upgrade records without changing legacy alert rows,
+  keeps scorecards and upgrade records across pruning, and documents backup
+  and rollback. The report-only journal token cannot grant paper-control access.
+- [x] The final attention-rendering fix displays sentiment analyzer asset
+  impacts and topic mention counts separately from the display-only attention
+  score. Macro impacts map to explicit macro context, and corroboration counts
+  independent registered sources while grouping mirrored SENS feeds. The 25
+  focused attention, report and weekly tests pass.
+- [x] Candidate validation: the repository safe runner passed 2,345 tests
+  with five skips three consecutive times; all 54 protected-artifact checks
+  passed three consecutive times. The current code commit is
+  `e13f5b8a66f5f9fdb579a7b0d5de31e0849a7750`.
+- [x] A fresh no-send preview of the 1 December session was built from the
+  latest code against the current local dashboard at 13:47 SAST on 2 December.
+  Snapshot SHA-256 is
+  `c5cd8232df04be376ed34f13740627fcf3f1cbe9d2777fbfc67ffa800a3693b3`;
+  snapshot and rendered-file hashes validate, text and HTML are valid UTF-8,
+  sentiment and attention appear in separate columns, and no SMTP password or
+  journal token or account-id field appears in the artifacts. No delivery
+  marker was created.
+- [x] The supplied E: mail file exists and all six expected mail settings are
+  populated. Its filesystem modification time was 30 November 2026 12:59 UTC;
+  this check recorded only key names and presence, never values.
 
-## Continuation checkpoint — 30 November 2026
+## Release still pending
+
+- [ ] After 17:00 SAST, make and verify fresh PostgreSQL and monitor-store
+  backups; preserve and verify the current `.env.local` before adding a
+  separate report-only journal token. Never alter the E: mail file.
+- [ ] Gracefully pause the live monitor, verify its lease clears, tag the
+  pre-release master and fast-forward operational master to the exact tested
+  candidate. Restart only the dashboard, with the current SHADOW environment.
+- [ ] Verify the live System tab and send one labelled post-promotion test;
+  confirm the scoped journal read and paper-control denial; restore the
+  monitor's existing 5-minute profile, 300-second interval, desktop alerts
+  on and autostart off; verify one lease and the 08:00 task.
+- [ ] Push only after clean live acceptance and if remote master is unchanged.
+  Roll back to the pre-release tag on a failed live gate; never restore an old
+  monitor database over newer events.
+
+## Data and acceptance limitations
+
+The active five-minute ViewPoint collector still reports `START_OST_SETUP`;
+the email release does not start a second OST login or alter the signed-in
+session. The owner opened the grey Portfolio button in the existing ViewPoint
+session and selected the owner-designated futures portfolio for a read-only
+observation. That manual portfolio view does not yet provide an automated
+five-minute cash and open-position capture to the dashboard. The live journal
+has not yet been verified with a non-empty owner record; the selected E: file
+has no report-only journal token. No real market-hour tier upgrade, itemized
+trade costs or production Monday briefing has been observed. The report labels
+missing data instead of treating it as zero or a pass. A live report run and
+the labelled System-test SMTP acceptance are distinct from inbox receipt.
+These limitations
+do not change the test evidence above.
+
+Operational mail task: `JSE Dash Morning Report`. In Task Scheduler, disable
+that task to stop future sends; the System schedule controls remain gated by
+release configuration. Keep the M3/M4 OST notes and broker sessions separate
+from this email feature.
+
+## Historical development notes — 30 November 2026 (superseded by this status)
+
+### Historical continuation checkpoint — 30 November 2026
+
 
 The development report has separate local, read-only monitor, retained quote
 and intraday snapshot endpoints. They use SQLite read-only connections and do
