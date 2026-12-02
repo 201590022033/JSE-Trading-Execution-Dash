@@ -5,17 +5,22 @@ System tab, use the existing E: mail configuration, and complete the live
 release without disturbing Project B research, OST/ViewPoint sessions or
 broker controls.
 
-## Current status — 2 December 2026, 13:59 SAST
+## Current status — 2 December 2026, 15:13 SAST
 
 Phase 1 is live on operational `master` at `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`.
 Its weekday 08:00 SAST task called the operational checkout today, returned
 exit 0, and produced the 1 December session report with a delivery marker.
 The prior audit also records the message in the inbox at 08:00:37 SAST.
 
-Phase 2 implementation is complete in development code candidate
-`e13f5b8a66f5f9fdb579a7b0d5de31e0849a7750` on `email-report-phase2`. This is
-a tested descendant of the current operational and remote master. Do not
-confuse the candidate's PREVIEW/TEST artifacts with production delivery.
+Phase 2 implementation is complete in development code commit
+`1e8c65e7986530e80a5d7d51cea6e9f24a749a34` on `email-report-phase2`. It fixes
+a scoped-journal integration gap found during the final release audit: the
+report client loaded its token from `.env.local`, but the journal API previously
+accepted only a process-environment token. The API now reads only the scoped
+key from process environment, dashboard `.env.local`, or the selected mail
+environment file, and duplicate file entries fail closed. This is a tested
+descendant of the current operational and remote master. Do not confuse the
+candidate's PREVIEW/TEST artifacts with production delivery.
 
 ## Implementation and candidate evidence
 
@@ -41,15 +46,17 @@ confuse the candidate's PREVIEW/TEST artifacts with production delivery.
 - [x] Phase 2 adds tier-upgrade records without changing legacy alert rows,
   keeps scorecards and upgrade records across pruning, and documents backup
   and rollback. The report-only journal token cannot grant paper-control access.
+  Tests now prove the post-restart `.env.local` token fallback and the selected
+  mail-file token path, while denying the scoped token access to paper controls.
 - [x] The final attention-rendering fix displays sentiment analyzer asset
   impacts and topic mention counts separately from the display-only attention
   score. Macro impacts map to explicit macro context, and corroboration counts
   independent registered sources while grouping mirrored SENS feeds. The 25
   focused attention, report and weekly tests pass.
-- [x] Candidate validation: the repository safe runner passed 2,345 tests
-  with five skips three consecutive times; all 54 protected-artifact checks
-  passed three consecutive times. The current code commit is
-  `e13f5b8a66f5f9fdb579a7b0d5de31e0849a7750`.
+- [x] Candidate validation on `1e8c65e7986530e80a5d7d51cea6e9f24a749a34`:
+  the repository safe runner passed 2,345 tests with five skips in each of
+  three consecutive runs; all 54 protected-artifact checks passed after each
+  run; the nested daily-report suite passed 86 tests.
 - [x] A fresh no-send preview of the 1 December session was built from the
   latest code against the current local dashboard at 13:47 SAST on 2 December.
   Snapshot SHA-256 is
@@ -71,9 +78,10 @@ confuse the candidate's PREVIEW/TEST artifacts with production delivery.
 
 - [ ] After 17:00 SAST, make and verify fresh PostgreSQL and monitor-store
   backups; preserve and verify both local environment files before adding a
-  separate report-only journal token to `.env.local` and persisting
-  `JSE_REPORT_SCHEDULING_ENABLED=1` in the launcher-loaded `.env`. Never alter
-  the E: mail file.
+  separate report-only journal token to `.env.local` with the byte-verified
+  helper and persisting `JSE_REPORT_SCHEDULING_ENABLED=1` in the
+  launcher-loaded `.env`. The journal API reads the scoped token directly from
+  that file after restart. Never alter the E: mail file.
 - [ ] Gracefully pause the live monitor, verify its lease clears, tag the
   pre-release master and fast-forward operational master to the exact tested
   candidate. Restart only the dashboard, with the current SHADOW environment.
