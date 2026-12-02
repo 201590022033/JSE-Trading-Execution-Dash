@@ -347,10 +347,14 @@ def render(report):
     lines = [subject, '', f"Alerts: {tier_text}; journal entries: {trade_count}; data warnings: {len(report['warnings'])}"]
     weekly = report.get('weekly')
     if weekly:
+        weekly_turnover = weekly.get('turnover_all_week')
+        turnover_text = (f"entered {', '.join(weekly_turnover['entered']) or 'none'}; left {', '.join(weekly_turnover['left']) or 'none'}"
+                         + ('' if weekly_turnover['opening_transition_known'] else '; opening comparison unavailable')
+                         if weekly_turnover is not None else 'no data')
         lines += ['', 'LAST WEEK IN REVIEW',
                   f"{weekly['start']} to {weekly['end']} · {weekly['snapshots']} daily report snapshots, including this report · missing: {', '.join(weekly['missing_sessions']) or 'none'}",
                   f"Alerts by tier: {weekly['tiers']}; outcomes: {weekly['outcomes']}; ambiguous included in stopped: {weekly['ambiguous_in_stopped']}; coverage {'complete snapshots' if weekly['alert_coverage_complete'] else 'partial or unknown'}; fewer than 30 per cell: too few to judge.",
-                  f"Top 5 by session: {weekly['top5_by_session']}; turnover: {weekly.get('turnover_first_to_last') or 'no data'}; stayed all week: {weekly['stayed_all_week'] if weekly['stayed_all_week'] is not None else 'no data'}",
+                  f"Top 5 by session: {weekly['top5_by_session']}; weekly entries/exits: {turnover_text}; stayed all week: {weekly['stayed_all_week'] if weekly['stayed_all_week'] is not None else 'no data'}",
                   f"Trades: {weekly['trade_summary'] if weekly['trade_summary'] is not None else 'no data or incomplete'}.",
                   f"Data health incidents: {weekly['incidents'] if weekly['incidents'] else 'none recorded in available snapshots' if weekly['snapshots'] else 'no data'}"]
         news_week = weekly.get('sens_summary')
