@@ -5,7 +5,7 @@ System tab, use the existing E: mail configuration, and complete the live
 release without disturbing Project B research, OST/ViewPoint sessions or
 broker controls.
 
-## Current status — 2 December 2026, 13:47 SAST
+## Current status — 2 December 2026, 13:53 SAST
 
 Phase 1 is live on operational `master` at `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`.
 Its weekday 08:00 SAST task called the operational checkout today, returned
@@ -35,8 +35,9 @@ confuse the candidate's PREVIEW/TEST artifacts with production delivery.
   task is enabled, `StartWhenAvailable=true`, and points to the operational
   CLI and the same selected E: file used by the System setting.
 - [x] System tab provides local configuration, preview, test-send, status and
-  gated schedule controls with same-origin checks; the optional tier-upgrade
-  threshold defaults OFF.
+  same-origin schedule controls. Schedule controls remain gated until
+  `JSE_REPORT_SCHEDULING_ENABLED=1`; the optional tier-upgrade threshold
+  defaults OFF.
 - [x] Phase 2 adds tier-upgrade records without changing legacy alert rows,
   keeps scorecards and upgrade records across pruning, and documents backup
   and rollback. The report-only journal token cannot grant paper-control access.
@@ -65,7 +66,8 @@ confuse the candidate's PREVIEW/TEST artifacts with production delivery.
 
 - [ ] After 17:00 SAST, make and verify fresh PostgreSQL and monitor-store
   backups; preserve and verify the current `.env.local` before adding a
-  separate report-only journal token. Never alter the E: mail file.
+  separate report-only journal token and setting
+  `JSE_REPORT_SCHEDULING_ENABLED=1`. Never alter the E: mail file.
 - [ ] Gracefully pause the live monitor, verify its lease clears, tag the
   pre-release master and fast-forward operational master to the exact tested
   candidate. Restart only the dashboard, with the current SHADOW environment.
