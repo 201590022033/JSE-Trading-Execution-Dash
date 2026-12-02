@@ -10,7 +10,7 @@ import time
 from threading import Lock, Thread
 from urllib.parse import urlsplit
 from flask import Blueprint, jsonify, request
-from .config import journal_token, load_mail_env
+from .config import journal_token, load_mail_env, scoped_journal_token_from_file
 from .mail import DeliveryError, MailConfig, deliver
 from .assembly import prepare
 from .storage import latest_preview
@@ -155,11 +155,17 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
         from application.opportunities.operator_api import has_access
         # A distinct read-only report credential never grants portfolio-control
         # access. The existing operator credential continues to work unchanged.
-        expected = os.environ.get('JSE_REPORT_JOURNAL_TOKEN', '')
         header = request.headers.get('Authorization', '')
         supplied = header[7:] if header.startswith('Bearer ') else ''
         try:
-            report_access = bool(expected and supplied) and hmac.compare_digest(expected, supplied)
+            expected_tokens = [os.environ.get('JSE_REPORT_JOURNAL_TOKEN', '')]
+            for token_path in (Path(root) / '.env.local', config_path()):
+                token = scoped_journal_token_from_file(token_path)
+                if token:
+                    expected_tokens.append(token)
+            report_access = bool(supplied) and any(
+                expected and hmac.compare_digest(expected, supplied)
+                for expected in expected_tokens)
         except TypeError:
             report_access = False
         if not has_access() and not report_access:

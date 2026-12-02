@@ -22,12 +22,35 @@ def load_mail_env(path):
     return result
 
 
+def scoped_journal_token_from_file(path):
+    """Read only the report token; duplicate keys fail closed."""
+    if path is None:
+        return None
+    found = []
+    try:
+        for line in Path(path).read_text(encoding='utf-8-sig').splitlines():
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            if line.startswith('export '):
+                line = line[7:].lstrip()
+            if '=' not in line:
+                continue
+            name, value = line.split('=', 1)
+            if name.strip() != 'JSE_REPORT_JOURNAL_TOKEN':
+                continue
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                value = value[1:-1]
+            found.append(value)
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return found[0] if len(found) == 1 and found[0] else None
+
+
 def journal_token(settings, root):
     """Use an explicitly supplied report token or the local scoped token."""
     token = settings.get('JSE_REPORT_JOURNAL_TOKEN')
     if token:
         return token
-    try:
-        return load_mail_env(Path(root) / '.env.local').get('JSE_REPORT_JOURNAL_TOKEN')
-    except (OSError, UnicodeError, ValueError):
-        return None
+    return scoped_journal_token_from_file(Path(root) / '.env.local')
