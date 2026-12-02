@@ -37,11 +37,57 @@ broker controls.
   data; news was unavailable; portfolio showed the requested placeholder.
   The generated preview contained no password/account field or internal
   condition key.
-- [ ] Candidate exact-tip full-suite repetition, protected-artifact checks and
-  after-close release are pending. The operational dashboard remains on the
-  current master; its port-5000 listener is healthy but still reports schedule
-  controls disabled. Do not promote or restart it before the documented
-  after-close gate.
+- [x] Candidate `40c3dc2ec2572f079cc1d8b6e69d11ce1c52a966` passed three
+  consecutive unchanged-tip safe suites (2,345 tests each; five skips each)
+  and three protected-artifact checks (54/54 each). After-close backups,
+  dashboard-only restart, enabled System controls, Ready 08:00 task, one
+  labelled SMTP-accepted test, journal-scope denial, and post-release smoke
+  checks are recorded in the release checkpoint below.
+
+## Live release checkpoint — 2 December 2026
+
+- [x] Fast-forwarded operational `master` from `9252b444b72e3feb424ab49dc91e20c8f8b5ea10`
+  to tested candidate `40c3dc2ec2572f079cc1d8b6e69d11ce1c52a966`. Rollback
+  tag `project-b-email-pre-release-20261202-9252b44` resolves to the prior
+  commit. Operational worktree is clean; the three unstaged M3/M4 edits remain
+  untouched in the development worktree.
+- [x] Three final safe test runs each passed 2,345 tests with five skips;
+  each following protected-artifact check passed 54/54. The focused daily
+  report suite passed 91 tests.
+- [x] At 17:07 SAST created a PostgreSQL 18.6 dump and monitor SQLite backup.
+  PostgreSQL dump SHA-256 is
+  `e26c0bd58e81f977667dc68f9da3722cc555dd613f86c2c640746728df792443`
+  with 126 TOC entries. Monitor backup SHA-256 is
+  `87dd0b46e61d0a6fc1c3bf4a732d06b9f21df759fca2e5cae42b35c4c707f46c`,
+  SQLite integrity is `ok`, and the retained event count is 21. The receipt
+  is `runtime/daily-report/release-backups/project-b-release-20261202T170738915701+0200.json`.
+- [x] Backed up and hashed operational `.env` and `.env.local` before editing.
+  A separate byte-verified `.env.local` backup was made before adding the
+  report-only journal token. The single
+  `JSE_REPORT_SCHEDULING_ENABLED=1` setting remained intact. The selected E:
+  mail file was not modified.
+- [x] Restarted only the verified dashboard process tree. The new dashboard
+  serves HTTP 200 from port 5000, reports `schedule_controls_enabled=true`,
+  mail configured, task present, `implementation=AVAILABLE`, and
+  `live_execution=false`. PostgreSQL remained on the same port-5433 process;
+  it was not restarted.
+- [x] `JSE Dash Morning Report` is Ready. Restored one local five-minute
+  monitor worker tree with the saved 300-second `intraday_5m_research_v1`
+  profile, desktop alerts enabled, and autostart disabled. Its lease is valid;
+  the after-close status is CLOSED.
+- [x] One post-promotion labelled test report was accepted by the mail server.
+  The saved artifact is
+  `runtime/daily-report/2026-12-01-20261202T152219229121`; the text and HTML
+  are TEST-labelled, all sidecar hashes validate, no configured secret appears,
+  and no production delivery marker was created. The normal 08:00 delivery
+  marker was unchanged. Inbox receipt is not verified.
+- [x] Read-only System-tab smoke passed. The local journal check passed with
+  zero trade rows, and the report-only token was denied paper-control access.
+  The System-tab smoke used the bundled local browser check after CUA could
+  not access the Windows cursor; no OST or ViewPoint browser was touched.
+- [x] Confirmed `origin/master` remained at the verified `9252b44` base and
+  pushed tested candidate `40c3dc2ec2572f079cc1d8b6e69d11ce1c52a966` after
+  clean live acceptance. No force-push was used.
 
 ## Historical phase status — 2 December 2026, 15:13 SAST
 
@@ -69,9 +115,9 @@ candidate's PREVIEW/TEST artifacts with production delivery.
   labelled; report reads do not write the database.
 - [x] SMTP uses multipart text and HTML, TLS 1.2+, bounded timeouts, three
   attempts, safe diagnostics and an idempotence marker. A labelled System-tab
-  test on the base Phase 2 candidate was accepted by Gmail SMTP. Its inbox
-  receipt was not independently checked; the latest candidate still requires
-  one post-promotion test.
+  test on the base Phase 2 candidate was accepted by Gmail SMTP. One labelled
+  post-promotion test on 2 December was also accepted; its inbox receipt was
+  not independently checked.
 - [x] Windows 08:00 weekday scheduling, missed-run handling, stale capture
   retries at 08:10/08:20, calendar skipping, unreachable-dashboard email,
   failure notification and duplicate suppression are implemented. The actual
@@ -103,9 +149,9 @@ candidate's PREVIEW/TEST artifacts with production delivery.
   sentiment and attention appear in separate columns, and no SMTP password or
   journal token or account-id field appears in the artifacts. No delivery
   marker was created.
-- [x] The supplied E: mail file exists and all six expected mail settings are
-  populated. Its filesystem modification time was 30 November 2026 12:59 UTC;
-  this check recorded only key names and presence, never values.
+- [x] The selected E: mail file is the user-supplied history copy dated
+  28 November 2026 09:15:06 UTC. All six expected mail settings are populated.
+  Only key names and presence were inspected; the file was not modified.
 - [x] Rechecked after the owner reboot at 15:38 SAST. The Desktop
   `Start JSE Dashboard.lnk` targets `scripts/start_local_postgres.ps1`;
   that sources `load_local_env.ps1`, loads operational `.env.local`, and
@@ -116,11 +162,11 @@ candidate's PREVIEW/TEST artifacts with production delivery.
   accepted as the post-promotion server. A second launch failed on that
   already-occupied port. After promotion, replace only the verified dashboard
   process tree and check that the fresh server inherited `.env.local` before
-  sending.
+  sending. This records the pre-release state, resolved by the live checkpoint.
 
-## Release still pending
+## Release actions — 2 December 2026
 
-- [ ] After 17:00 SAST, make and verify fresh PostgreSQL and monitor-store
+- [x] After 17:00 SAST, made and verified fresh PostgreSQL and monitor-store
   backups; preserve and verify both local environment files before adding a
   separate report-only journal token to `.env.local` with the byte-verified
   helper. Verify exactly one literal `JSE_REPORT_SCHEDULING_ENABLED=1` entry
@@ -128,25 +174,29 @@ candidate's PREVIEW/TEST artifacts with production delivery.
   enabled, run the schedule helper against `.env.local` with a separate
   verified backup. Do not rely on an `.env`-only setting for this launcher.
   The journal API reads the scoped token directly from `.env.local` after
-  restart. Never alter the E: mail file.
-- [ ] Gracefully pause the live monitor, verify its lease clears, tag the
-  pre-release master and fast-forward operational master to the exact tested
-  candidate. With the morning report task idle, stop only the verified
-  dashboard process tree owning port 5000; confirm port 5000 is free and the
-  PostgreSQL 5433 listener is unchanged. Start once with
+  restart. Never alter the E: mail file. The monitor had no running worker or
+  valid lease at preflight, so no pause was required.
+- [x] Tagged the pre-release master and fast-forwarded operational master to
+  the exact tested candidate. With the morning report task idle, stopped only
+  the verified dashboard process tree owning port 5000; confirmed port 5000
+  was free and the PostgreSQL 5433 listener was unchanged. Started once with
   `scripts/start_local_postgres.ps1`, the target of the Desktop shortcut. This
   script only loads `.env.local` and launches `app.py`; despite its name, it
   does not start PostgreSQL. Do not use `scripts/run_local_pc.py dashboard`,
   which calls `start_database()` for a separate isolated cluster. Require
   HTTP 200, `schedule_controls_enabled=true`, and the Ready 08:00 task before
   the test send.
-- [ ] Verify the live System tab and send one labelled post-promotion test;
-  confirm the scoped journal read and paper-control denial; restore the
+- [x] Verified the read-only System page and sent one labelled
+  post-promotion test through its same-origin endpoint; confirmed the scoped
+  journal read and paper-control denial; restored the
   monitor's existing 5-minute profile, 300-second interval, desktop alerts
-  on and autostart off; verify one lease and the 08:00 task.
-- [ ] Push only after clean live acceptance and if remote master is unchanged.
-  Roll back to the pre-release tag on a failed live gate; never restore an old
-  monitor database over newer events.
+  on and autostart off; verified one worker tree, valid lease and the 08:00
+  task. The test send was accepted, hashes validated and no production marker
+  changed; do not repeat the test.
+- [x] Verified `origin/master` still at the base before pushing the accepted
+  candidate. Pushed `40c3dc2ec2572f079cc1d8b6e69d11ce1c52a966` to `master`
+  without force. The previous code remains available at the rollback tag;
+  never restore an old monitor database over newer events.
 
 ## Data and acceptance limitations
 
@@ -156,8 +206,13 @@ session. The owner opened the grey Portfolio button in the existing ViewPoint
 session and selected the owner-designated futures portfolio for a read-only
 observation. That manual portfolio view does not yet provide an automated
 five-minute cash and open-position capture to the dashboard. The live journal
-has not yet been verified with a non-empty owner record; the selected E: file
-has no report-only journal token. No real market-hour tier upgrade, itemized
+has been verified read-only but returned zero trade rows; its report-only
+token is stored in operational `.env.local`, and the selected E: mail file
+remains unchanged. The Portfolio page currently reads the paper ledger while
+`/api/portfolio` is an in-memory CSV import; neither is a ViewPoint account
+feed. The email accepts a typed, allow-listed `PortfolioStatus` object and
+renders the balance and open-position panel when that verified backend object
+is supplied. No real market-hour tier upgrade, itemized
 trade costs or production Monday briefing has been observed. The report labels
 missing data instead of treating it as zero or a pass. A live report run and
 the labelled System-test SMTP acceptance are distinct from inbox receipt.
@@ -165,9 +220,9 @@ These limitations
 do not change the test evidence above.
 
 Operational mail task: `JSE Dash Morning Report`. In Task Scheduler, disable
-that task to stop future sends; the System schedule controls remain gated by
-release configuration. Keep the M3/M4 OST notes and broker sessions separate
-from this email feature.
+that task to stop future sends; the System schedule controls are enabled in
+the verified post-release process. Keep the M3/M4 OST notes and broker
+sessions separate from this email feature.
 
 ## Historical development notes — 30 November 2026 (superseded by this status)
 
