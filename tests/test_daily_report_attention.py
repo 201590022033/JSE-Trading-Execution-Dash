@@ -13,6 +13,12 @@ class AttentionTests(unittest.TestCase):
         unknown = attention({'headline': 'Other announcement'}, [], None)
         self.assertTrue(unknown['unmapped'])
         self.assertTrue(unknown['unclassified'])
+        macro = attention({'headline': 'Gold prices', 'scope': 'macro'}, [], None)
+        self.assertEqual(macro['components']['issuer_match'], .2)
+        self.assertFalse(macro['unmapped'])
+        macro_asset = attention({'headline': 'Metal prices', 'assets': [{'name': 'GOLD'}]}, [], None)
+        self.assertEqual(macro_asset['components']['issuer_match'], .2)
+        self.assertFalse(macro_asset['unmapped'])
 
     def test_strict_sentiment_filter_and_provider(self):
         items = [{'headline': 'VOD results', 'sentiment': 'bullish', 'score': .64, 'analysis_provider': 'keywords'},
@@ -39,7 +45,7 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual(result['below_display_floor'], 1)
         self.assertEqual(result['items'], [])
 
-    def test_registered_authority_and_sens_priority_are_used_without_guessing_corroboration(self):
+    def test_registered_authority_and_sens_priority_are_used(self):
         items = [{'headline': 'VOD results', 'source': 'Moneyweb', 'sentiment': 'bullish', 'score': .8},
                  {'headline': 'VOD trading statement', 'source': 'JSE SENS (via Moneyweb)',
                   'sentiment': 'bullish', 'score': .8}]
@@ -49,7 +55,38 @@ class AttentionTests(unittest.TestCase):
         self.assertIn('SENS', rows[0]['item']['source'])
         self.assertEqual(rows[0]['attention']['components']['source_authority'], 1.0)
         self.assertEqual(rows[1]['attention']['components']['source_authority'], .5)
-        self.assertIsNone(rows[0]['attention']['components']['corroboration'])
+        self.assertEqual(rows[0]['attention']['components']['corroboration'], 0.0)
+
+    def test_corroboration_uses_distinct_registered_sources_and_groups_sens_mirrors(self):
+        policies = [
+            {'source_id': 'moneyweb_rss', 'source_name': 'Moneyweb', 'authority_tier': 3, 'weight': 1.0},
+            {'source_id': 'reuters_za', 'source_name': 'Reuters South Africa', 'authority_tier': 3, 'weight': 1.0},
+            {'source_id': 'moneyweb_sens', 'source_name': 'JSE SENS via Moneyweb', 'authority_tier': 1, 'weight': 1.0},
+            {'source_id': 'sharedata_sens', 'source_name': 'JSE SENS via ShareData', 'authority_tier': 1, 'weight': 1.0},
+        ]
+        sentiment = {'sentiment': 'bullish', 'score': .8}
+        independent = [
+            {'headline': 'VOD results beat forecasts', 'source': 'Moneyweb', **sentiment},
+            {'headline': 'VOD results beat forecasts', 'source': 'Reuters South Africa', **sentiment},
+        ]
+        rows = select_headlines(independent, [{'instrument': 'VOD'}], None, policies=policies)['items']
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row['attention']['components']['corroboration'] == 1.0 for row in rows))
+        mirrored_sens = [
+            {'headline': 'VOD results beat forecasts', 'source': 'JSE SENS via Moneyweb', **sentiment},
+            {'headline': 'VOD results beat forecasts', 'source': 'JSE SENS via ShareData', **sentiment},
+        ]
+        rows = select_headlines(mirrored_sens, [{'instrument': 'VOD'}], None, policies=policies)['items']
+        self.assertTrue(all(row['attention']['components']['corroboration'] == 0.0 for row in rows))
+
+    def test_attention_order_uses_score_within_watch_group(self):
+        items = [
+            {'headline': 'VOD appointment', 'sentiment': 'bullish', 'score': .8},
+            {'headline': 'VOD results', 'sentiment': 'bullish', 'score': .8},
+        ]
+        rows = select_headlines(items, [{'instrument': 'VOD'}], None)['items']
+        self.assertEqual(rows[0]['item']['headline'], 'VOD results')
+        self.assertGreater(rows[0]['attention']['score'], rows[1]['attention']['score'])
 
 
 if __name__ == '__main__':

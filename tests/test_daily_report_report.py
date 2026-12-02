@@ -118,6 +118,30 @@ class ReportTests(unittest.TestCase):
         self.assertIn('OIL: no data · 0 mentions', plain)
         self.assertEqual(report['topic_sentiment'][0]['score'], -.4)
 
+    def test_headline_keeps_sentiment_asset_impacts_separate_from_attention_columns(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        item = {'headline': 'VOD results beat forecasts', 'source': 'Reuters South Africa',
+                'url': 'https://example.com/vod', 'timestamp': '2026-11-30T05:00:00+00:00',
+                'timestamp_kind': 'observed; publication time unavailable', 'sentiment': 'bullish',
+                'score': .8, 'analysis_provider': 'model',
+                'assets': [{'name': 'VOD', 'direction': 1, 'strength': .7},
+                           {'name': 'GOLD', 'direction': -1, 'strength': .4},
+                           {'name': 'BAD', 'direction': 2, 'strength': 9}]}
+        report = build({'health': available({'status': 'ok'}),
+                        'news': available({'data': {'items': [item]}})}, now)
+        _, plain, html = render(report)
+        self.assertEqual(report['headlines'][0]['sentiment_assets'], [
+            {'name': 'GOLD', 'direction': -1, 'strength': .4},
+            {'name': 'VOD', 'direction': 1, 'strength': .7},
+        ])
+        self.assertIn('SENTIMENT — BULLISH 0.8 [model]', plain)
+        self.assertIn('VOD direction +1 strength 0.70', plain)
+        self.assertIn('ATTENTION —', plain)
+        self.assertIn('SENTIMENT · existing analyzer</th>', html)
+        self.assertIn('ATTENTION · display only</th>', html)
+        self.assertIn('VOD direction +1 strength 0.70', html)
+        self.assertNotIn('BAD', plain + html)
+
     def test_partial_freshness_renders_observed_source_and_limit(self):
         now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
         source = {'state': 'PARTIAL', 'checks': [{'source': 'radar daily', 'instrument': 'MTN',

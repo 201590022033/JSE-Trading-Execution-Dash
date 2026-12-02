@@ -1,6 +1,8 @@
 {
   "weights": {"W_ISSUER_MATCH": 35, "W_ITEM_TYPE": 30, "W_SOURCE_AUTHORITY": 20, "W_RECENCY": 10, "W_CORROBORATION": 5},
   "authority_by_tier": {"1": 1.0, "2": 0.75, "3": 0.5, "4": 0.25},
+  "macro_assets": ["ZAR", "GOLD", "OIL", "PLATINUM", "EMERGING_MARKETS"],
+  "source_independence_groups": {"moneyweb_sens": "jse_sens", "sharedata_sens": "jse_sens", "sharenet_sens": "jse_sens"},
   "headline_types": {"trading statement": 1.0, "profit warning": 1.0, "results": 0.9, "acquisition": 0.9, "disposal": 0.9, "dividend": 0.8, "cautionary": 0.8, "guidance": 0.8, "dealing in securities": 0.6, "appointment": 0.3},
   "unclassified_value": 0.5,
   "display_floor": 0,

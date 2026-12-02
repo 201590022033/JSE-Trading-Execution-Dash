@@ -45,7 +45,26 @@ def _safe_url(value):
         return None
 
 
-def _html_report(subject, lines, basic_details=()):
+def _sentiment_assets(item):
+    result = []
+    for impact in item.get('assets') if isinstance(item.get('assets'), list) else []:
+        if not isinstance(impact, dict):
+            continue
+        name = impact.get('name')
+        direction, strength = impact.get('direction'), impact.get('strength')
+        if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,23}', name.strip()):
+            continue
+        if type(direction) is not int or direction not in (-1, 0, 1):
+            continue
+        if (isinstance(strength, bool) or not isinstance(strength, (int, float)) or
+                not isfinite(strength) or not 0 <= strength <= 1):
+            continue
+        result.append({'name': name.strip().upper(), 'direction': direction,
+                       'strength': round(float(strength), 2)})
+    return sorted(result, key=lambda row: row['name'])
+
+
+def _html_report(subject, lines, basic_details=(), headline_rows=()):
     headings = {'LAST WEEK IN REVIEW', 'DATA WARNINGS', 'CHANGES SINCE PREVIOUS REPORT',
                 'TODAY AT A GLANCE', 'WATCHED SHARES', 'ALERT SCORECARD', 'YOUR TRADES',
                 'PAPER SIMULATION — NOT BROKER FILLS', 'BULLISH AND BEARISH HEADLINES',
@@ -55,7 +74,39 @@ def _html_report(subject, lines, basic_details=()):
     for line in lines[1:]:
         if not line:
             continue
-        if line in headings:
+        if line == '__DAILY_REPORT_HEADLINE_TABLE__':
+            if not headline_rows:
+                out.append('<p>No qualifying headlines.</p>')
+                continue
+            out.append('<table style="border-collapse:collapse;width:100%;font-size:13px"><thead><tr>'
+                       '<th style="text-align:left;border-bottom:1px solid #94a3b8;padding:6px">Headline and source</th>'
+                       '<th style="text-align:left;border-bottom:1px solid #94a3b8;padding:6px">SENTIMENT · existing analyzer</th>'
+                       '<th style="text-align:left;border-bottom:1px solid #94a3b8;padding:6px">ATTENTION · display only</th>'
+                       '</tr></thead><tbody>')
+            for row in headline_rows:
+                url = _safe_url(row.get('url'))
+                title = escape(str(row.get('headline') or 'headline unavailable'))
+                if url:
+                    title = '<a href="' + escape(url, quote=True) + '">' + title + '</a>'
+                metadata = ' · '.join(str(value) for value in (row.get('timestamp'), row.get('timestamp_kind'), row.get('source')) if value)
+                provider = 'keyword fallback' if row.get('analysis_provider') == 'keywords' else str(row.get('analysis_provider') or 'provider unknown')
+                sentiment = (escape(str(row.get('sentiment') or 'no data').upper()) + ' ' +
+                             escape(str(row.get('score') if row.get('score') is not None else 'no data')) +
+                             ' · ' + escape(provider))
+                impacts = row.get('sentiment_assets') or []
+                impact_text = '; '.join(f"{escape(asset['name'])} direction {asset['direction']:+d} strength {asset['strength']:.2f}"
+                                        for asset in impacts) or 'No per-asset impacts reported'
+                a = row['attention']
+                components = '; '.join(f'{escape(str(key))}={escape(str(value))}' for key, value in a['components'].items())
+                flags = ', '.join(row.get('flags') or []) or 'none'
+                attention = (f"{escape(str(a['score']) if a['score'] is not None else 'no data')} / 100 · "
+                             f"{a['components_used']} of 5 components<br>{components}<br>flags: {escape(flags)}")
+                out.append('<tr><td style="vertical-align:top;border-bottom:1px solid #cbd5e1;padding:6px">' +
+                           title + '<br><small>' + escape(metadata) + '</small></td><td style="vertical-align:top;border-bottom:1px solid #cbd5e1;padding:6px">' +
+                           sentiment + '<br>Asset impacts: ' + impact_text + '</td><td style="vertical-align:top;border-bottom:1px solid #cbd5e1;padding:6px">' +
+                           attention + '</td></tr>')
+            out.append('</tbody></table>')
+        elif line in headings:
             out.append('<h2 style="font-size:16px;border-bottom:1px solid #cbd5e1;padding-top:12px">' + escape(line.title()) + '</h2>')
         else:
             # Treat links as content, never as markup from an untrusted source.
@@ -269,6 +320,7 @@ def build(sources, now, previous=None):
                           'timestamp': item.get('timestamp'), 'timestamp_kind': item.get('timestamp_kind'),
                           'sentiment': item.get('sentiment'), 'score': item.get('score'),
                           'analysis_provider': item.get('analysis_provider'), 'sentiment_conflict': sentiment_conflict,
+                          'sentiment_assets': _sentiment_assets(item),
                           'attention': row['attention']})
     journal = sources.get('journal') or {}
     paper_source = _data(sources, 'paper')
@@ -450,16 +502,19 @@ def render(report):
     else:
         lines += [f"{item['filled_at']} · {item['instrument_id']} · {item['direction']} · quantity {item['quantity']} · simulated price {item['fill_price']} · simulated cost {item['transaction_cost']}" for item in report['paper_fills']]
         lines.append('This is limited to the latest 20 retained paper fills.')
-    lines += ['', 'BULLISH AND BEARISH HEADLINES', report['news_window'], 'Attention score, display only. Not materiality, not a prediction.',
+    lines += ['', 'BULLISH AND BEARISH HEADLINES', report['news_window'],
+              'Sentiment is the existing analyzer output. Attention is a separate display-only reading order, not materiality or a prediction.',
               'Authority tier scores are editable display assumptions; unknown components are omitted and the remainder renormalised.']
     if any(row.get('analysis_provider') == 'keywords' for row in report['headlines']):
         lines.append('Keyword fallback can score one-sided words +1 or -1 even when the headline is misleading.')
+    headline_rows = []
     for row in report['headlines']:
         a = row['attention']
-        flags = ', '.join([name for name in ('unmapped', 'unclassified') if a.get(name)] +
-                          (['sentiment label/score conflict'] if row.get('sentiment_conflict') else [])) or 'classified'
-        provider = 'keyword fallback' if row.get('analysis_provider') == 'keywords' else row.get('analysis_provider') or 'provider unknown'
-        lines.append(f"{row['sentiment']} {row['score']} [{provider}] · {row['timestamp']} ({row['timestamp_kind']}) · {row['source']} · {row['headline']} · {row['url']} · attention {a['score']} ({a['components_used']} of 5): {a['components']} · {flags}")
+        flags = [name for name in ('unmapped', 'unclassified') if a.get(name)]
+        if row.get('sentiment_conflict'):
+            flags.append('sentiment label/score conflict')
+        headline_rows.append({**row, 'flags': flags})
+    lines.append('__DAILY_REPORT_HEADLINE_TABLE__')
     news_counts = report['headline_counts']
     if report.get('news_available'):
         lines.append(f"{news_counts['not_shown']} neutral or below threshold not shown, including {news_counts['not_shown_watched']} naming a watched share; {news_counts['more_passing']} more passing; {news_counts['model_excluded']} excluded by model-only setting; {news_counts['below_display_floor']} below attention display floor.")
@@ -498,9 +553,27 @@ def render(report):
         lines.insert(lines.index('Daily-source receipt times by share:') + 1, 'No data.')
     if weekly:
         lines += ['', 'PASTEABLE MONDAY DIGEST', weekly['digest']]
-    text = '\n'.join(lines) + '\n'
+    plain_lines = []
+    for line in lines:
+        if line == '__DAILY_REPORT_HEADLINE_TABLE__':
+            if not headline_rows:
+                plain_lines.append('No qualifying bullish or bearish headlines.')
+            for row in headline_rows:
+                a = row['attention']
+                provider = 'keyword fallback' if row.get('analysis_provider') == 'keywords' else row.get('analysis_provider') or 'provider unknown'
+                impacts = '; '.join(f"{item['name']} direction {item['direction']:+d} strength {item['strength']:.2f}"
+                                    for item in row.get('sentiment_assets') or []) or 'none reported'
+                flags = ', '.join(row.get('flags') or []) or 'none'
+                plain_lines.extend([
+                    f"Headline: {row.get('headline') or 'headline unavailable'} · {row.get('timestamp') or 'time no data'} ({row.get('timestamp_kind') or 'time kind unknown'}) · {row.get('source') or 'source no data'} · {row.get('url') or 'no link'}",
+                    f"SENTIMENT — {str(row.get('sentiment') or 'no data').upper()} {row.get('score') if row.get('score') is not None else 'no data'} [{provider}] · asset impacts: {impacts}",
+                    f"ATTENTION — {a['score'] if a['score'] is not None else 'no data'} / 100 ({a['components_used']} of 5 components): {a['components']} · flags: {flags}",
+                ])
+        else:
+            plain_lines.append(line)
+    text = '\n'.join(plain_lines) + '\n'
     basic_details = [f"{row.get('observed_at') or 'unknown time'} · {row.get('instrument') or 'unknown share'} · "
                      f"{'TIER UPGRADE · ' if row.get('event_kind') == 'TIER_UPGRADE' else ''}"
                      f"{row.get('outcome') or 'NO DATA'} · rules {row.get('rules') or 'no data'}"
                      for row in report['scorecard'] if row.get('tier') == 'BASIC']
-    return subject, text, _html_report(subject, lines, basic_details)
+    return subject, text, _html_report(subject, lines, basic_details, headline_rows)

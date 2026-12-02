@@ -27,7 +27,12 @@ def attention(item, watches, previous_close, source=None, corroborated=None, con
                   'source_authority': None, 'recency': None, 'corroboration': None}
     # A macro classification must come from explicit mapping, never guess from
     # the absence of an issuer match.
-    if not matched and not sector and item.get('scope') == 'macro':
+    macro_names = {str(name).upper() for name in config.get('macro_assets', [])}
+    mentioned_assets = {str(asset.get('name') or '').upper() for asset in item.get('assets', [])
+                        if isinstance(asset, dict)} if isinstance(item.get('assets'), list) else set()
+    macro_context = (not matched and not sector and
+                     (item.get('scope') == 'macro' or bool(macro_names & mentioned_assets)))
+    if macro_context:
         components['issuer_match'] = 0.2
     elif not matched and not sector:
         components['issuer_match'] = 0.0
@@ -48,13 +53,41 @@ def attention(item, watches, previous_close, source=None, corroborated=None, con
     denominator = sum(weights[k] for k, v in components.items() if v is not None)
     score = round(100 * sum(weights[k] * v for k, v in components.items() if v is not None) / denominator, 1) if denominator else None
     return {'score': score, 'components': components, 'components_used': sum(v is not None for v in components.values()),
-            'matched_watches': matched, 'sector_match': sector, 'unmapped': not matched and not sector,
+            'matched_watches': matched, 'sector_match': sector,
+            'unmapped': not matched and not sector and not macro_context,
             'unclassified': item_type is None, 'item_type': item_type[0] if item_type else None,
             'label': 'Attention score, display only. Not materiality, not a prediction.'}
 
 
+def _source_policy(item, registry):
+    matches = {}
+    for value in (item.get('source_id'), item.get('source'), item.get('source_name')):
+        if isinstance(value, str) and value.strip():
+            for policy in registry.get(value.strip().casefold(), []):
+                key = str(policy.get('source_id') or policy.get('source_name') or '').casefold()
+                if key:
+                    matches[key] = policy
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
+def _source_group(policy, config):
+    source_id = str((policy or {}).get('source_id') or '').strip().casefold()
+    if not source_id:
+        return None
+    groups = config.get('source_independence_groups') or {}
+    return str(groups.get(source_id, source_id)).strip().casefold() or None
+
+
+def _headline_key(item):
+    title = item.get('headline') or item.get('title')
+    if not isinstance(title, str) or not title.strip():
+        return None
+    return re.sub(r'\s+', ' ', title).strip().casefold()
+
+
 def select_headlines(items, watches, previous_close, config=None, policies=None):
     config = config or settings()
+    items = list(items or [])
     registry = {}
     for policy in policies or []:
         if not isinstance(policy, dict):
@@ -66,20 +99,34 @@ def select_headlines(items, watches, previous_close, config=None, policies=None)
     # The retained scanner uses this exact source name for Moneyweb's SENS feed.
     if len(registry.get('moneyweb_sens', [])) == 1:
         registry['jse sens (via moneyweb)'] = registry['moneyweb_sens']
+    policy_rows = [_source_policy(item, registry) for item in items]
+    source_groups, unknown_sources = {}, {}
+    for item, policy in zip(items, policy_rows):
+        key = _headline_key(item)
+        if key is None:
+            continue
+        group = _source_group(policy, config)
+        if group:
+            source_groups.setdefault(key, set()).add(group)
+        else:
+            unknown_sources[key] = unknown_sources.get(key, 0) + 1
     selected, omitted, omitted_watched, model_excluded, below_floor = [], 0, 0, 0, 0
-    for item in items:
-        source_name = str(item.get('source') or '').strip().casefold()
-        matches = registry.get(source_name, [])
+    for index, item in enumerate(items):
+        policy = policy_rows[index]
         source = None
-        if len(matches) == 1:
-            policy = matches[0]
+        if policy:
             authority = config.get('authority_by_tier', {}).get(str(policy.get('authority_tier')))
             weight = policy.get('weight')
             if (isinstance(authority, (int, float)) and not isinstance(authority, bool) and isfinite(authority)
                     and 0 <= authority <= 1 and isinstance(weight, (int, float)) and not isinstance(weight, bool)
                     and isfinite(weight) and 0 <= weight <= 1):
                 source = {'authority_score': authority, 'weight': weight}
-        rank = attention(item, watches, previous_close, source=source, config=config)
+        key = _headline_key(item)
+        known_groups = source_groups.get(key, set()) if key else set()
+        corroborated = (True if len(known_groups) > 1 else
+                        False if known_groups and not unknown_sources.get(key, 0) else None)
+        rank = attention(item, watches, previous_close, source=source,
+                         corroborated=corroborated, config=config)
         try:
             score = float(item['score'])
             passes = item.get('sentiment', '').lower() in ('bullish', 'bearish') and abs(score) > config['NEWS_SENTIMENT_MIN_ABS'] and -1 <= score <= 1
