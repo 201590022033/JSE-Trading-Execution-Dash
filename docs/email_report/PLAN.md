@@ -26,6 +26,10 @@ broker controls.
 - [x] The 91 daily-report tests pass, including empty/partial report handling,
   portfolio placeholder and test-only populated data, six dots, candidate
   ordering, plain text, escaping, and exclusion of the old technical dump.
+- [x] Rendered the saved preview in local Edge at 720px: all five sections and
+  the portfolio placeholder are visible, with no horizontal overflow. The
+  visual check is saved at
+  runtime/daily-report/email-layout-preview-2026-12-02.png.
 - [x] Saved a labelled no-send HTML preview at
   runtime/daily-report/email-layout-test-preview-2026-12-02.html
   (SHA-256 b3c9b0cc8ca53ec3ec143271cbe9971a81d5ef07348ef50b977f575b8c54addd).
@@ -33,11 +37,11 @@ broker controls.
   data; news was unavailable; portfolio showed the requested placeholder.
   The generated preview contained no password/account field or internal
   condition key.
-- [ ] Candidate exact-tip full-suite repetition, protected-artifact checks,
-  browser rendering review and after-close release are pending. The operational
-  dashboard remains on the current master; its port-5000 listener is healthy
-  but still reports schedule controls disabled. Do not promote or restart it
-  before the documented after-close gate.
+- [ ] Candidate exact-tip full-suite repetition, protected-artifact checks and
+  after-close release are pending. The operational dashboard remains on the
+  current master; its port-5000 listener is healthy but still reports schedule
+  controls disabled. Do not promote or restart it before the documented
+  after-close gate.
 
 ## Historical phase status — 2 December 2026, 15:13 SAST
 
