@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from application.daily_report.config import load_mail_env
+from application.daily_report.config import journal_token, load_mail_env
 from application.daily_report.mail import DeliveryError, MailConfig, deliver
 from application.daily_report.assembly import prepare
 from application.daily_report.sources import collect
@@ -34,7 +34,7 @@ def main():
         def sources(session):
             try:
                 path = args.env_file or Path(json.loads((OUTPUT / 'settings.json').read_text(encoding='utf-8'))['env_file'])
-                token = load_mail_env(path).get('JSE_REPORT_JOURNAL_TOKEN')
+                token = journal_token(load_mail_env(path), ROOT)
             except (OSError, ValueError, KeyError, TypeError, UnicodeError):
                 token = None
             return collect(session, journal_token=token)
@@ -47,7 +47,7 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, UnicodeError):
         settings = {}
     try:
-        result = prepare(OUTPUT, journal_token=settings.get('JSE_REPORT_JOURNAL_TOKEN'), test=args.send_test)
+        result = prepare(OUTPUT, journal_token=journal_token(settings, ROOT), test=args.send_test)
     except (ValueError, OSError):
         print('Report could not be built; check the local calendar and output folder.', file=sys.stderr)
         return 1

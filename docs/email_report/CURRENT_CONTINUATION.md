@@ -6,3 +6,5 @@ The first cold test showed 8-second source timeouts. Follow-up commit `9252b44` 
 
 The approved Phase 2 is being developed in the same development worktree on branch `email-report-phase2`, after Phase 1 live delivery. It is separate from the released master; see `PHASE2_ROLLBACK.md` for backup, retention and gate details. Do not claim it deployed until its own full acceptance and release. The local database password was accidentally exposed in a diagnostic tool output and should be rotated during a coordinated maintenance window; do not print or repeat it.
 
+
+The development branch also adds a separate scoped journal-read credential. This avoids giving the scheduled email the broader portfolio-control key. The credential is not yet generated or configured on the live dashboard; verify and activate it only during the approved outside-market-hours release. The user's selected E: mail backup remains unchanged.

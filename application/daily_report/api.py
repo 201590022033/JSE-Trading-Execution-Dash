@@ -1,5 +1,6 @@
 """Local same-origin controls for the developing daily report."""
 from datetime import datetime, timezone
+import hmac
 import json
 import os
 from pathlib import Path
@@ -152,7 +153,16 @@ def create_daily_report_blueprint(root, radar_ready=lambda: False, news_peek=lam
         if not local():
             return jsonify(error='Local dashboard only'), 403
         from application.opportunities.operator_api import has_access
-        if not has_access():
+        # A distinct read-only report credential never grants portfolio-control
+        # access. The existing operator credential continues to work unchanged.
+        expected = os.environ.get('JSE_REPORT_JOURNAL_TOKEN', '')
+        header = request.headers.get('Authorization', '')
+        supplied = header[7:] if header.startswith('Bearer ') else ''
+        try:
+            report_access = bool(expected and supplied) and hmac.compare_digest(expected, supplied)
+        except TypeError:
+            report_access = False
+        if not has_access() and not report_access:
             return jsonify(error='Journal access required'), 401
         if repository_factory is None or not os.environ.get('DATABASE_URL', '').lower().startswith(('postgresql://', 'postgres://')):
             return jsonify(error='Read-only journal repository unavailable'), 503

@@ -20,3 +20,14 @@ def load_mail_env(path):
             value = value[1:-1]
         result[name] = value
     return result
+
+
+def journal_token(settings, root):
+    """Use an explicitly supplied report token or the local scoped token."""
+    token = settings.get('JSE_REPORT_JOURNAL_TOKEN')
+    if token:
+        return token
+    try:
+        return load_mail_env(Path(root) / '.env.local').get('JSE_REPORT_JOURNAL_TOKEN')
+    except (OSError, UnicodeError, ValueError):
+        return None
