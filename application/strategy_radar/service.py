@@ -72,6 +72,8 @@ class RadarService:
                                      key=lambda x: (x.get('rank') or 99, x['instrument'])))
         from application.backtest_lab.zebra_field_windows import SECTOR_PROXY
         records = []
+        from instrument_universe import share_eligible
+        rows=[r for r in rows if share_eligible(r['research_key'], as_of=now)]
         for row in rows[:5]:
             key = row['research_key']
             old = previous.get(key, {})
@@ -112,9 +114,12 @@ class RadarService:
             self.clock(), active, retention_sessions=retention_sessions, protected_instruments=pinned)
 
     def select(self, item, *, start_worker=True):
-        from application.opportunities.zebra_instruments import mappings
+        from application.opportunities.zebra_instruments import current_mappings
         key = str(item.get('instrument', '')).strip().upper()
-        mapping = mappings(self.root / 'runtime/local-swing-data/radar-public-prices')
+        mapping = current_mappings()
+        from instrument_universe import share_eligible
+        if not share_eligible(key, as_of=self.clock()):
+            raise ValueError('Share is outside the current JSE Top 40 universe')
         if key not in mapping:
             raise ValueError('select a registered instrument with an identity-checked mapping')
         from application.opportunities.research_classification import classifications
@@ -133,6 +138,9 @@ class RadarService:
         return watch
 
     def set_pin(self, key, value):
+        from instrument_universe import share_eligible
+        if value and not share_eligible(key, as_of=self.clock()):
+            raise ValueError('Share is outside the current JSE Top 40 universe')
         watch = self.store.set_flag(key, 'pinned', value, self.clock())
         self._prepare_after_change('PIN_CHANGED')
         return watch
@@ -195,8 +203,9 @@ class RadarService:
             return {'state': 'UNAVAILABLE', 'error_type': type(exc).__name__}
 
     def catalog(self):
-        from application.opportunities.zebra_instruments import mappings
-        return sorted(mappings(self.root / 'runtime/local-swing-data/radar-public-prices'))
+        from application.opportunities.zebra_instruments import current_mappings
+        from instrument_universe import share_eligible
+        return sorted(k for k in current_mappings() if share_eligible(k, as_of=self.clock()))
 
     def _save_prewarm(self, keys):
         with self.prewarm_lock:
@@ -210,7 +219,8 @@ class RadarService:
         return data
 
     def status(self, include_history=False):
-        watches = self.store.list_watches()
+        from instrument_universe import eligible_watches
+        watches = eligible_watches(self.store.list_watches(), as_of=self.clock())
         keys = [w['instrument'] for w in watches]
         cached, missing = {}, []
         for key in keys:
@@ -251,6 +261,13 @@ class RadarService:
                     jobs = db.execute("SELECT id,instrument FROM radar_daily_job WHERE state='QUEUED' ORDER BY id LIMIT 5").fetchall()
                     if not jobs: break
                     db.executemany("UPDATE radar_daily_job SET state='RUNNING' WHERE id=?", [(r['id'],) for r in jobs])
+                from instrument_universe import share_eligible
+                excluded=[r for r in jobs if not share_eligible(r['instrument'], as_of=self.clock())]
+                with closing(self._db()) as db, db:
+                    db.executemany("UPDATE radar_daily_job SET state='EXCLUDED_UNIVERSE',result=? WHERE id=?",
+                        [(json.dumps({'reason':'OUTSIDE_J200','policy':'j200-shares-20261204'}),r['id']) for r in excluded])
+                jobs=[r for r in jobs if r not in excluded]
+                if not jobs: continue
                 keys = [r['instrument'] for r in jobs]
                 try:
                     try:

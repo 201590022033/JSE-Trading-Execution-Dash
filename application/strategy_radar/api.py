@@ -283,6 +283,37 @@ def create_radar_blueprint(factory):
     def cached_indicators(instrument):
         return retained_intraday(instrument, indicators_only=True)
 
+    @bp.get('/api/v1/strategy-radar/intraday/<instrument>/candles')
+    def retained_candles(instrument):
+        """Latest retained session only. Never fetch providers or create a store."""
+        from contextlib import closing
+        import json
+        from datetime import datetime
+        from .intraday_store import merge_bars
+
+        if not local():
+            return jsonify(error='Local dashboard only'), 403
+        service = factory()
+        now = service.clock()
+        path = service.folder / 'intraday.sqlite3'
+        rows = []
+        if path.is_file():
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+                rows = db.execute("""
+                    SELECT payload FROM bars WHERE instrument=? AND session=(
+                        SELECT MAX(session) FROM bars WHERE instrument=?
+                        AND json_extract(payload,'$.source')='IRESS_VIEWPOINT_TABLE_CSV'
+                        AND json_extract(payload,'$.interval_minutes')=5
+                    ) ORDER BY digest
+                """, (instrument, instrument)).fetchall()
+        records = [r for payload, in rows if (r := json.loads(payload))['interval_minutes'] == 5
+                   and r['source'] == 'IRESS_VIEWPOINT_TABLE_CSV'
+                   and datetime.fromisoformat(r['received_at']) <= now]
+        bars = [b for b in merge_bars(records)['bars'] if not b['provisional']
+                and datetime.fromisoformat(b['bar_end']) <= now]
+        return jsonify(instrument=instrument, bars=bars[-12:], as_of=now.isoformat(),
+                       research_only=True, live_execution=False)
+
     @bp.get('/api/v1/strategy-radar/intraday/<instrument>')
     def intraday(instrument):
         if not local(): return jsonify(error='Local dashboard only'), 403
@@ -586,7 +617,11 @@ def create_radar_blueprint(factory):
         from .trade_plan import build_trade_plan
         from .product_units import format_ost_value
         try:
-            result=build_trade_plan(request.get_json())
+            payload=request.get_json()
+            from instrument_universe import instrument_eligible
+            if payload.get('instrument') and not instrument_eligible(payload['instrument'], payload.get('product','cash_share'), underlying=payload['instrument']):
+                raise ValueError('Share is outside the current JSE Top 40 universe')
+            result=build_trade_plan(payload)
             product=result['product']; prices=result.get('prices_zar',{})
             mappings={key:format_ost_value(product,key,value,'ZAR') for key,value in prices.items()}
             quantity_unit='SHARES' if product=='CASH_SHARE' else 'CONTRACTS' if product in ('CFD','SSF','OPTION') else 'UNITS'

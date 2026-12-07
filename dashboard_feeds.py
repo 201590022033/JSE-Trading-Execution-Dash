@@ -120,12 +120,13 @@ class DashboardFeeds:
 
     def public_chart(self, symbol, period="3mo"):
         """Curated public cash-share chart; no operational or broker mapping."""
-        from application.opportunities.public_research import public_share_catalog
-        if symbol not in public_share_catalog():
+        from application.opportunities.public_research import public_share_catalog, eligible_share_catalog
+        catalog={**public_share_catalog(), **eligible_share_catalog()}
+        if symbol not in catalog:
             raise ValueError("unknown public share")
         if period not in {"1d", "1mo", "3mo", "1y"}:
             raise ValueError("Choose 1d, 1mo, 3mo or 1y")
-        yahoo_symbol = public_share_catalog()[symbol]["yahoo_symbol"]
+        yahoo_symbol = catalog[symbol]["yahoo_symbol"]
         def load():
             from jse_adapter import YahooFinanceFetcher
             return (self._chart_fetcher or YahooFinanceFetcher()).get_chart(yahoo_symbol, period)

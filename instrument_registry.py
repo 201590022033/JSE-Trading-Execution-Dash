@@ -53,4 +53,5 @@ def resolve_instrument(value: str) -> Instrument:
 
 
 def instrument_list():
-    return [item.to_dict() for item in INSTRUMENTS.values()]
+    from instrument_universe import share_eligible
+    return [item.to_dict() for item in INSTRUMENTS.values() if share_eligible(item.yahoo_symbol)]

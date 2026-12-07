@@ -85,6 +85,8 @@ def replay_instruments(root):
     from market_chart_registry import MARKET_CHART_INSTRUMENTS
 
     codes = mappings(Path(root) / 'runtime/local-swing-data/radar-public-prices')
+    from instrument_universe import share_eligible
+    codes = {k:v for k,v in codes.items() if share_eligible(k)}
     labels = classifications(codes)['instruments']
     return [
         {'instrument': key, 'symbol': symbol}

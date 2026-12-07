@@ -12,6 +12,33 @@ from application.strategy_radar.api import create_radar_blueprint
 NOW=datetime(2026,11,6,15,0,tzinfo=timezone.utc)
 
 class IntradayIntegrationTests(unittest.TestCase):
+ def test_candles_only_return_completed_native_bars_on_local_reads(self):
+  from types import SimpleNamespace
+  with tempfile.TemporaryDirectory() as folder:
+   root=Path(folder)
+   app=Flask(__name__)
+   now=datetime(2026,11,6,8,7,tzinfo=timezone.utc)
+   app.register_blueprint(create_radar_blueprint(lambda:SimpleNamespace(folder=root,clock=lambda:now)))
+   client=app.test_client()
+   url='/api/v1/strategy-radar/intraday/MTN/candles'
+   self.assertEqual(client.get(url,environ_base={'REMOTE_ADDR':'192.0.2.1'}).status_code,403)
+   self.assertEqual(client.get(url).json['bars'],[])
+   path=root/'intraday.sqlite3'
+   self.assertFalse(path.exists())
+   raw=(b'Date,Open,High,Low,Close,Volume\n'
+        b'2026-11-06T08:00:00.000Z,23032,23051,22999,23039,35438\n'
+        b'2026-11-06T08:05:00.000Z,23039,23051,22999,23040,10\n')
+   records=viewpoint_table_csv(raw,'MTN','MTN.JSE',now,file_name='MTN.JSE.csv',
+                               accept_operator_conventions=True)
+   IntradayCache(path).put_batch(records,raw,evidence=True)
+   result=client.get(url).json
+   self.assertFalse(result['live_execution'])
+   self.assertEqual(len(result['bars']),1)
+   close=result['bars'][0]['fields']['close']['selected']
+   self.assertEqual(close['value'],'230.39')
+   from hashlib import sha256
+   self.assertEqual(close['source_raw_sha256'],sha256(raw).hexdigest())
+
  def test_manual_unknown_clock_and_exact_volume(self):
   records=manual_viewpoint_rows('ABSPJ',[{'label':'06/11/2026 16:30','open':'22,986','high':'23,100','low':'22,937','close':'23,073'}],NOW)
   parsed=merge_bars(records)

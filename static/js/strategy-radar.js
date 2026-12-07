@@ -728,6 +728,7 @@ function mergeEntryRules(rules) {
           + ' using the reference entry. Current indicative distance R' + trail.distance.toFixed(2) + ' (' + trail.percent.toFixed(2)
           + '% of reference close, ' + trail.multiple + ' × ATR). Initial stop applies until armed; updates take effect next session.');
       }
+      fields.instrument = instrument;
       const calculate = values => json('/api/v1/strategy-radar/trade-plan', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
       const sizing = await calculate(fields);
       if (!current()) return;
@@ -814,6 +815,61 @@ function mergeEntryRules(rules) {
       if (current()) line(panel, 'p', 'Research scenario unavailable: ' + error.message);
     }
   }
+  function drawViewPoint(panel, data) {
+    panel.replaceChildren();
+    line(panel,'h3',data.instrument + ' | ViewPoint completed five-minute bars');
+    const clock = v => new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Johannesburg',hour12:false});
+    const rows = data.bars.filter(b => ['open','high','low','close'].every(k => b.fields[k].selected));
+    if (!rows.length) { line(panel,'p','No completed ViewPoint candles available.'); return; }
+    const value = (b,k) => b.fields[k].selected.value;
+    const last = rows[rows.length-1];
+    const age = Math.floor((Date.parse(data.as_of)-Date.parse(last.bar_end))/60000);
+    line(panel,'p','Retained research | ZAR | SAST | Last close ' + clock(last.bar_end) + ' | ' + age + ' min old at check. Gaps remain blank.');
+    const lo = Math.min(...rows.map(b=>Number(value(b,'low'))));
+    const hi = Math.max(...rows.map(b=>Number(value(b,'high'))));
+    const y = n => hi===lo ? 85 : 150-130*(Number(n)-lo)/(hi-lo);
+    const start = Date.parse(rows[0].bar_start);
+    const slots = (Date.parse(last.bar_end)-start)/300000;
+    function shape(parent,tag,attrs) {
+      const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+      for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+      parent.append(el); return el;
+    }
+    const svg=shape(panel,'svg',{viewBox:'0 0 640 180',width:'100%',role:'img','aria-label':data.instrument+' five-minute candles. Exact values below.'});
+    const table=line(panel,'table','');
+    const header=line(line(table,'thead',''),'tr','');
+    for (const label of ['Start','Open','High','Low','Close','Shares','Close received']) line(header,'th',label);
+    const body=line(table,'tbody','');
+    for (const b of rows) {
+      const x=40+580*((Date.parse(b.bar_start)-start)/300000+0.5)/slots;
+      const w=Math.min(24,350/slots);
+      const o=y(value(b,'open')), c=y(value(b,'close'));
+      const color=c<=o?'#168572':'#d45745';
+      shape(svg,'line',{x1:x,x2:x,y1:y(value(b,'high')),y2:y(value(b,'low')),stroke:color,'stroke-width':2});
+      shape(svg,'rect',{x:x-w/2,y:Math.min(o,c),width:w,height:Math.max(1,Math.abs(o-c)),fill:color});
+      if (b===rows[0] || b===last) shape(svg,'text',{x,y:173,fill:'currentColor','text-anchor':'middle'}).textContent=clock(b.bar_start).slice(-8,-3);
+      const row=line(body,'tr','');
+      for (const v of [clock(b.bar_start).slice(-8),...['open','high','low','close','volume'].map(k=>b.fields[k].selected?.value ?? '-'),clock(b.fields.close.selected.received_at)]) line(row,'td',v);
+      row.title='Close source SHA-256 ' + (b.fields.close.selected.source_raw_sha256 || 'unavailable');
+    }
+  }
+
+  let candleRequest=0;
+  async function refreshCandles() {
+    const panel=document.getElementById('radar-native-candles');
+    if (!panel || panel.hidden || !selectedWatch) return;
+    const instrument=selectedWatch, request=++candleRequest;
+    if (panel.dataset.instrument!==instrument) panel.textContent='Loading retained candles...';
+    panel.dataset.instrument=instrument;
+    try {
+      const data=await json('/api/v1/strategy-radar/intraday/'+encodeURIComponent(instrument)+'/candles',{signal:AbortSignal.timeout(10000)});
+      if (request===candleRequest && data.instrument===selectedWatch) drawViewPoint(panel,data);
+    } catch {
+      if (request===candleRequest) panel.textContent='Five-minute history unavailable. Retrying in one minute.';
+    }
+  }
+  setInterval(refreshCandles,60000);
+
   async function renderSelection() {
     const watch=currentWatches.find(item=>item.instrument===selectedWatch); if (!watch) return;
     if (indicatorPanel.hidden || indicatorPanel.dataset.instrument !== watch.instrument) {
@@ -822,6 +878,15 @@ function mergeEntryRules(rules) {
     }
     const generation=++selectionGeneration;
     const instrument=watch.instrument, product=document.getElementById('plan-product').value, evaluation=radarEvaluations.get(instrument);
+    let candles=document.getElementById('radar-native-candles');
+    if (!candles) {
+      candles=document.createElement('section');
+      candles.id='radar-native-candles';
+      candles.style.overflowX='auto';
+      indicatorPanel.before(candles);
+    }
+    candles.hidden=radarView!=='intraday' || product!=='CASH_SHARE';
+    refreshCandles();
     showResearchScenario(instrument, product, generation);
     document.getElementById('radar-selected-title').textContent = `${instrument} · ${document.getElementById('plan-product').selectedOptions[0].textContent}`;
     const badge=document.getElementById('radar-selected-badge');
@@ -1384,6 +1449,7 @@ function mergeEntryRules(rules) {
     const keys = ['product','direction','price_unit','entry','quantity','stop_trigger','stop_limit','target','trailing_mode','trailing_distance','holding_horizon','brokerage_rate','spread_bps','contract_size','financing','extra_cost','fee_per_leg','margin_rate',...(window.radarSizeSuggestion?.fields || [])];
     const payload = Object.fromEntries(keys.map(key => [key, planValue(key)]));
     const requestedInstrument=planValue('instrument');
+    payload.instrument=requestedInstrument;
     const revision=++planRevision;
     target.replaceChildren(); status.textContent = 'Calculating scenario…';
     try {

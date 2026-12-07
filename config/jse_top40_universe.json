@@ -1,0 +1,276 @@
+{
+  "schema": "jse-top40-universe-v1",
+  "policy_id": "j200-shares-20261204",
+  "index_code": "J200",
+  "effective_from": "2026-12-04",
+  "observed_on": "2026-12-04",
+  "next_review_on": "2027-03-01",
+  "membership_basis": "TradeIntel current 41-security J200 roster; December JSE SENS confirms no constituent changes effective 21 December. Not a licensed full index feed.",
+  "historical_membership_available": false,
+  "sources": [
+    {
+      "url": "https://tradeintel.co.za/jse/constituents",
+      "sha256": "ac0c4487961e7101b0e77531f7fd8473dc47fca85464133872266245b5a40039",
+      "acquired_at": "2026-12-04T15:09:55.318056+00:00"
+    },
+    {
+      "url": "https://sharedata.co.za/sensad.asp?id=568671",
+      "sha256": "aef68a72e053dfe5693e0db71ce0417726a832d63ca1c8bf2315045683dddfcb",
+      "acquired_at": "2026-12-04T15:09:55.889054+00:00"
+    }
+  ],
+  "members": [
+    {
+      "symbol": "GFI",
+      "name": "Gold Fields",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "NPN",
+      "name": "Naspers",
+      "isin": "ZAE000351946",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "ANG",
+      "name": "AngloGold Ashanti",
+      "isin": "GB00BRXH2664",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "FSR",
+      "name": "FirstRand",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "MTN",
+      "name": "MTN Group",
+      "isin": "ZAE000042164",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "CPI",
+      "name": "Capitec",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "SBK",
+      "name": "Standard Bank Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "VAL",
+      "name": "Valterra Platinum",
+      "isin": "ZAE000013181",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "AGL",
+      "name": "Anglo American",
+      "isin": "GB00BTK05J60",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "ABG",
+      "name": "Absa Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "CFR",
+      "name": "Compagnie Financi\u00e8re Richemont",
+      "isin": "CH0210483332",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "SHP",
+      "name": "Shoprite",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "BID",
+      "name": "Bid",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "DSY",
+      "name": "Discovery",
+      "isin": "ZAE000022331",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "PRX",
+      "name": "Prosus",
+      "isin": "NL0013654783",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "IMP",
+      "name": "Impala Platinum",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "HAR",
+      "name": "Harmony Gold Mining Company",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "SLM",
+      "name": "Sanlam",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "BTI",
+      "name": "British American Tobacco",
+      "isin": "GB0002875804",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "SOL",
+      "name": "Sasol",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "ANH",
+      "name": "Anheuser-Busch InBev",
+      "isin": "BE0974293251",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "NED",
+      "name": "Nedbank Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "GLN",
+      "name": "Glencore",
+      "isin": "JE00B4T3BW64",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "VOD",
+      "name": "Vodacom Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "SSW",
+      "name": "Sibanye Stillwater",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "REM",
+      "name": "Remgro",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "NPH",
+      "name": "Northam Platinum",
+      "isin": "ZAE000298253",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "NRP",
+      "name": "NEPI Rockcastle",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "BVT",
+      "name": "Bidvest Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "BHG",
+      "name": "BHP Group",
+      "isin": "AU000000BHP4",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "OUT",
+      "name": "OUTsurance Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "APN",
+      "name": "Aspen Pharmacare",
+      "isin": "ZAE000066692",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "PPH",
+      "name": "Pepkor",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "OMU",
+      "name": "Old Mutual",
+      "isin": "ZAE000255360",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "RNI",
+      "name": "Reinet Investments",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "GRT",
+      "name": "Growthpoint Properties",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "CLS",
+      "name": "Clicks Group",
+      "isin": "ZAE000134854",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "MRP",
+      "name": "Mr Price Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    },
+    {
+      "symbol": "INP",
+      "name": "Investec Group",
+      "isin": "GB00B17BBQ50",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "PAN",
+      "name": "Pan African Resources",
+      "isin": "GB0004300496",
+      "identity_basis": "JSE_SENS_20261202"
+    },
+    {
+      "symbol": "INL",
+      "name": "Investec Group",
+      "isin": null,
+      "identity_basis": "JSE_SYMBOL_SECONDARY_CONSTITUENT_ROSTER"
+    }
+  ],
+  "benchmark_context": [
+    "ETF_STX40",
+    "ETF_STXFIN",
+    "ETF_STXRES",
+    "ETF_STXIND"
+  ]
+}

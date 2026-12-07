@@ -114,6 +114,8 @@ def build_packet(service, *, reason, now, news_report=None, news_status=None, ev
 
     watches = [item for item in service.store.list_watches()
                if item.get('in_top5') or item.get('pinned')][:MAX_CHOICES]
+    from instrument_universe import eligible_watches
+    watches = eligible_watches(watches, as_of=now)
     cache = IntradayCache(service.folder / 'intraday.sqlite3')
     choices = []
     for watch in watches:

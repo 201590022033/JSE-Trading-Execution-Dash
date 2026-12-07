@@ -35,6 +35,37 @@ class DownloadEvent:
 
 
 class ViewPointCollectorTests(unittest.TestCase):
+    def test_timeout_keeps_completed_symbol_receipt(self):
+        with TemporaryDirectory() as folder:
+            worker = collector.ViewPointCollector(SimpleNamespace(folder=Path(folder)))
+            worker.profile.mkdir()
+            (worker.profile / 'Local State').touch()
+            queue = Path(folder) / 'viewpoint-requests'
+            queue.mkdir()
+            (queue / 'heartbeat').write_text('1000')
+            receipt = dict(instruments={'MTN': 'IMPORTED'}, evidence={'MTN': {'sha256': 'a'*64}})
+
+            def partial(path, command):
+                path.touch()
+                path.with_suffix('.partial').write_text(json.dumps(receipt))
+
+            with patch.object(collector, 'monotonic', side_effect=[1000, 1000, 1200]), \
+                    patch.object(collector, 'atomic_json', side_effect=partial):
+                result = worker.collect([{'instrument': 'MTN'}])
+            self.assertEqual(result, dict(receipt, state='COLLECTOR_TIMEOUT'))
+            self.assertEqual([x.name for x in queue.iterdir()], ['heartbeat'])
+
+    def test_blank_previous_chart_does_not_block_next_symbol(self):
+        with TemporaryDirectory() as folder:
+            worker = collector.ViewPointCollector(SimpleNamespace(folder=Path(folder)))
+            page = MagicMock()
+            page.get_by_role.return_value.is_visible.return_value = False
+            page.get_by_role.return_value.wait_for.side_effect = PlaywrightTimeoutError('blank')
+            with patch.object(collector, 'mappings', return_value={'MTN':'MTN'}), \
+                    patch.object(collector, '_export', side_effect=ValueError('fixture')) as export:
+                worker.export_watches(page, [{'instrument':'MTN'}])
+            export.assert_called_once_with(page, 'MTN.JSE')
+
     def test_setup_enables_browser_sandbox(self):
         with TemporaryDirectory() as folder:
             service = SimpleNamespace(folder=Path(folder))

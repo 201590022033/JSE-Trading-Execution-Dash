@@ -35,4 +35,15 @@ def mappings(capture_dir):
                 result[key]=key
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         pass
+    from .public_research import eligible_share_catalog
+    for key,item in eligible_share_catalog().items():
+        result.setdefault(key,item['yahoo_symbol'].removesuffix('.JO'))
     return dict(sorted(result.items()))
+
+
+def current_mappings():
+    """Fast current selector from the reviewed J200 roster; no archive scan."""
+    from .public_research import eligible_share_catalog, public_etf_catalog
+    catalog = {**eligible_share_catalog(), **public_etf_catalog()}
+    return {key:item['yahoo_symbol'].removesuffix('.JO')
+            for key,item in sorted(catalog.items())}

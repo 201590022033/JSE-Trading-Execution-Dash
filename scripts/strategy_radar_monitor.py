@@ -69,7 +69,12 @@ def main():
                 if not store.claim(owner,now()):
                     break
                 check_once(store,service,now(),notifier=windows_notification,load_exports=inbox.load)
-                next_check=time.monotonic()+store.config()['interval_seconds']
+                # Schedule from the start. Skip missed slots without replaying them.
+                interval = store.config()['interval_seconds']
+                next_check = current + interval
+                finished = time.monotonic()
+                if next_check <= finished:
+                    next_check += (int((finished - next_check) // interval) + 1) * interval
             time.sleep(15)
     finally: store.release(owner)
 if __name__=='__main__': main()
