@@ -39,11 +39,14 @@ def screen(data, now):
     """Rank eligible prices using only observed endpoints; preserve partial cases."""
     if not isinstance(data,dict) or not isinstance(data.get('instruments'),dict):
         raise ValueError('observed instrument mapping required')
-    candidates=[]; unavailable=[]; expected=data.get('expected_session'); excluded=[]
+    candidates=[]; unavailable=[]; expected=data.get('expected_session'); excluded=[]; excluded_universe=[]
     for key,item in sorted(data['instruments'].items()):
         try:
             if item.get('asset_class','cash_equity') != 'cash_equity' or key.startswith('ETF_') or item.get('sector') == 'Funds':
                 excluded.append(key);continue
+            from instrument_universe import share_eligible
+            if not share_eligible(item.get('symbol') or key, as_of=now):
+                excluded_universe.append(key); continue
             rows=item['rows']
             if not isinstance(rows,list): raise ValueError('rows required')
             # A later bad/missing close does not erase the last usable close.
@@ -115,7 +118,8 @@ def screen(data, now):
     candidates.sort(key=lambda x:(-x['ranking_score'],x['research_key']))
     for rank,row in enumerate(candidates,1):row['rank']=rank
     return {'schema':SCHEMA,'generated_at':now.isoformat(),'expected_session':expected,
-        'scanned':len(data['instruments'])-len(excluded),'unranked':len(unavailable),'unavailable':unavailable,
+        'scanned':len(data['instruments'])-len(excluded)-len(excluded_universe),'unranked':len(unavailable),'unavailable':unavailable,
+        'excluded_universe':excluded_universe, 'universe_policy':'j200-shares-20261204',
         'excluded_non_equity':excluded,'source_diagnostics':data.get('source_diagnostics',{}),
         'opportunities':candidates,'source':'ZEBRA_RESEARCH_SCREEN','live_execution':False}
 
@@ -133,7 +137,11 @@ class ZebraResearchScreen:
     @staticmethod
     def _load_data(now):
         from .zebra_screen_data import load_zebra_screen_data
-        return load_zebra_screen_data(now=now,max_rows=100)
+        from .zebra_instruments import current_mappings
+        from .ost_data import ROOT
+        from instrument_universe import share_eligible
+        keys=[k for k in current_mappings() if share_eligible(k, as_of=now)]
+        return load_zebra_screen_data(now=now,max_rows=100,instruments=keys)
 
     def _read_snapshot(self):
         try:
@@ -165,8 +173,12 @@ class ZebraResearchScreen:
         expected=latest_expected_session(self.clock())
         with self.lock:
             snap=self.snapshot or {}
+            from instrument_universe import share_eligible
+            eligible=sum(share_eligible(row.get('research_key'), as_of=self.clock())
+                         for row in snap.get('opportunities',[]) if isinstance(row,dict))
             return {'state':self.state,'running':self.running,'last_attempt':self.last_attempt,
                 'last_completed':snap.get('generated_at'),'scanned':snap.get('scanned',0),
+                'eligible_candidates':eligible,
                 'unranked':snap.get('unranked',0),'unavailable':snap.get('unavailable',[]),
                 'expected_session':expected,'snapshot_expected_session':snap.get('expected_session'),
                 'source':'ZEBRA_RESEARCH_SCREEN',
@@ -178,7 +190,10 @@ class ZebraResearchScreen:
         expected=latest_expected_session(self.clock())
         with self.lock:
             rows=deepcopy((self.snapshot or {}).get('opportunities',[]))
-        for row in rows:
+        from instrument_universe import share_eligible
+        rows=[r for r in rows if share_eligible(r['research_key'], as_of=self.clock())]
+        for rank, row in enumerate(rows, 1):
+            row['rank']=rank
             provenance=row['provenance']; provenance['expected_session']=expected
             provenance['freshness']=_freshness(row['latest_session'],expected)
             if expected and row['latest_session']!=expected and 'LATEST_SESSION_NOT_CURRENT' not in row['uncertainty']:

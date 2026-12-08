@@ -1,5 +1,7 @@
 # Project B master-roadmap M4 checkpoint
 
+**Current owner directive (5 December 2026):** Historical requests below for another owner data sample, written export approval, or a repeated historical acceptance exercise are superseded by [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1). The retained native ALSI and ALMI captures are accepted for isolated software development. Unknown broker terms and unproven live status remain explicit; no live order path is enabled.
+
 **Status:** ACTIVE — RESEARCH ENGINEERING AND DATA ACCESS; EMPIRICAL RESEARCH GATED
 
 **Owner authorization:** 30 November 2026 in this Codex task.
@@ -193,3 +195,7 @@ acceptance gates.
 - Keep broker entry, submission and fill confirmation manual. Do not enable a
   paid data package, submit a product application, promote to operational
   `master`, or push this checkpoint.
+
+## 2 December 2026, 09:00 SAST — OST cost follow-up
+
+The scheduled Cost Structure recheck was blocked when the existing session redirected to login. Owner sign-in is needed before rechecking account margin, spreads, market-data charges and current brokerage. The 1 December account display showed index-futures brokerage R12.50 per contract, minimum R12.50, excluding VAT; it did not establish a complete verified round-trip cost schedule.

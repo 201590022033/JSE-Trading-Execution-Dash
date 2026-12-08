@@ -14,6 +14,9 @@ def enqueue(service, lane, *, instrument=None, request_id=None):
             raise ValueError('canonical instrument required')
         if not isinstance(request_id, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', request_id):
             raise ValueError('explicit request identity required')
+        from instrument_universe import share_eligible
+        if not share_eligible(instrument):
+            raise ValueError('Share is outside the current JSE Top 40 universe')
         spec.update(instrument=instrument, request_id=request_id)
     else:
         from datetime import datetime
@@ -127,6 +130,8 @@ def collect_due(service, collector, now):
     watches = sorted(({'instrument': w['instrument'], **(
         {'benchmark': w['benchmark']} if w.get('benchmark') else {})}
         for w in service.store.radar_choices()), key=lambda w: w['instrument'])
+    from instrument_universe import eligible_watches
+    watches = eligible_watches(watches, as_of=now)
     if not watches:
         return {'state': 'EMPTY_WATCHLIST', 'instruments': {}}
     slot = int(now.astimezone(timezone.utc).timestamp()) // 300

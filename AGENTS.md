@@ -1,3 +1,20 @@
+## Binding Project B owner directive — 5 December 2026
+
+[GitHub Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1)
+and the owner's current instruction supersede conflicting Project B development
+gates below. The retained native ALSI and ALMI CSV evidence is accepted for
+implementation. Do not ask the owner for another ViewPoint login, manual CSV,
+recapture, screenshot, or historical data acceptance exercise. Implement in the
+isolated development checkout using retained data and automated tests. Preserve
+normal authentication, source integrity, equity collection, the operational
+checkout, and manual-only broker submission. A closed market or expired session
+does not block offline development. Do not present historical data as live.
+After every meaningful Project B work package, update the canonical recovery
+checkpoint and a concise results Markdown file with changed files, tests,
+verified runtime state, limitations, and the single recommended next executable
+task. Include their links and that next action in the final reply without
+waiting for the owner to ask for a report or handoff.
+
 ## Current Project B and email handoff — 30 November 2026
 
 Read `docs/email_report/CONTEXT.md` and `docs/email_report/PLAN.md` before

@@ -9,7 +9,7 @@ from pathlib import Path
 from intraday_instruments import DataGrade
 
 VERSION='intraday-market-data-v1'
-TIMEFRAMES={'5m':300,'15m':900,'30m':1800,'60m':3600,'1d':86400}
+TIMEFRAMES={'1m':60,'5m':300,'15m':900,'30m':1800,'60m':3600,'1d':86400}
 
 
 def utc(value):

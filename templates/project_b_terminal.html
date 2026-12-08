@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intraday Terminal | Project B</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/project-b-terminal.css') }}">
+</head>
+<body>
+  <header class="terminal-header">
+    <div>
+      <p class="eyebrow">PROJECT B · INTRADAY WORKSPACE</p>
+      <h1>ALMI / ALSI Intraday Terminal</h1>
+      <p class="subhead">A functional research and paper workflow, isolated from swing tools.</p>
+    </div>
+    <div class="header-links">
+      <a href="/">Return to swing dashboard</a>
+      <a href="/project-b/paper">Legacy manual paper fills</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="mode-banner" aria-label="Data and execution boundary">
+      <strong id="mode-label">SIMULATED REPLAY ONLY</strong>
+      <span id="mode-note">This page uses invented fixture prices. It is not a quote, live feed, historical market data, broker ticket or recommendation.</span>
+      <span id="data-state" role="status">Loading the labelled fixture…</span>
+      <span id="native-refresh-state" role="status"></span>
+    </section>
+
+    <nav class="workflow" aria-label="Intraday workflow">
+      <span>1 Instrument</span><span>2 Market analysis</span><span>3 Hypothesis</span>
+      <span>4 Signal</span><span>5 Risk</span><span>6 Paper trade</span><span>7 Position</span><span>8 Report</span>
+    </nav>
+
+    <div class="terminal-grid">
+      <section class="card market-card" aria-labelledby="market-title">
+        <div class="card-heading">
+          <div><p class="eyebrow">MARKET ANALYSIS</p><h2 id="market-title">Replay chart</h2></div>
+          <span id="fixture-badge" class="badge warning">SYNTHETIC · NOT LIVE</span>
+        </div>
+
+        <div class="market-controls">
+          <label>Instrument
+            <select id="instrument">
+              <option value="ALMI_FIXTURE">ALMI · synthetic fixture</option>
+              <option value="ALSI_FIXTURE">ALSI · synthetic fixture</option>
+              <option value="ALSI2026M_SAMPLE">ALSI 2026M · Portara historical sample</option>
+              <option value="ALSI-DEC26.EDM">ALSI-DEC26.EDM · ViewPoint captured replay</option>
+              <option value="ALSIMN-DEC26.EDM">ALSIMN-DEC26.EDM · ViewPoint captured replay</option>
+            </select>
+          </label>
+          <label>Display interval
+            <select id="timeframe"><option value="5m">5 minutes</option><option value="15m">15 minutes</option><option value="30m">30 minutes</option></select>
+          </label>
+          <label>Candidate hypothesis
+            <select id="hypothesis">
+              <option value="opening_range_breakout">Opening-range breakout</option>
+              <option value="vwap_trend_continuation">VWAP trend continuation</option>
+              <option value="impulse_long">Impulse long</option>
+              <option value="impulse_short">Impulse short</option>
+            </select>
+          </label>
+          <label class="compact">Opening range (5m bars)
+            <input id="opening-range-bars" type="number" min="1" max="10" value="3">
+          </label>
+        </div>
+
+        <div class="chart-toolbar" aria-label="Chart controls">
+          <button type="button" id="older-bars">← Older</button>
+          <button type="button" id="zoom-in">Zoom in</button>
+          <button type="button" id="zoom-out">Zoom out</button>
+          <button type="button" id="newer-bars">Newer →</button>
+          <span class="toolbar-divider"></span>
+          <label class="check"><input type="checkbox" id="indicator-sma" checked> SMA 5</label>
+          <label class="check"><input type="checkbox" id="indicator-vwap" checked> Source VWAP</label>
+          <label class="check"><input type="checkbox" id="indicator-rsi"> RSI 14</label>
+        </div>
+
+        <div class="chart-wrap">
+          <svg id="price-chart" viewBox="0 0 900 390" role="img" aria-label="Intraday candlestick replay chart"></svg>
+          <p id="chart-tooltip" class="chart-tooltip" role="status">Move across a candle to inspect its OHLC values.</p>
+          <svg id="rsi-chart" viewBox="0 0 900 120" role="img" aria-label="Research RSI indicator" hidden></svg>
+        </div>
+        <div class="draw-tools" aria-label="Chart drawings">
+          <span>Drawing tools</span>
+          <button type="button" data-draw="trendline">Trendline</button>
+          <button type="button" data-draw="fibonacci">Fibonacci</button>
+          <button type="button" id="clear-drawings">Clear drawings</button>
+          <span id="drawing-status" role="status">No drawing selected.</span>
+        </div>
+        <p id="chart-note" class="muted"></p>
+        <div class="clock-grid" aria-label="Replay clock provenance">
+          <div><small>Replay session</small><strong id="fixture-session">—</strong></div>
+          <div><small>Signal decision</small><strong id="signal-clock">—</strong></div>
+          <div><small>Latest displayed bar</small><strong id="latest-clock">—</strong></div>
+          <div><small>Source / receipt</small><strong id="source-receipt-clock">Invented together · no market clocks</strong></div>
+        </div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card" aria-labelledby="instrument-state-title">
+          <p class="eyebrow">INSTRUMENT & DATA</p>
+          <h2 id="instrument-state-title">Instrument state</h2>
+          <dl class="facts">
+            <div><dt>Contract identity / expiry</dt><dd id="contract-state">Unverified</dd></div>
+            <div><dt>Data entitlement</dt><dd>Unverified</dd></div>
+            <div><dt>Tick / multiplier / margin</dt><dd>Unavailable</dd></div>
+            <div><dt>Live execution</dt><dd>Disabled</dd></div>
+          </dl>
+          <p id="contract-state-note" class="callout">ALMI and ALSI here are fixture identities, not current listed contracts. No market-price or entitlement state is inferred.</p>
+        </section>
+
+        <section class="card" aria-labelledby="signal-title">
+          <p class="eyebrow">HYPOTHESIS → SIGNAL</p>
+          <h2 id="signal-title">Research evaluation</h2>
+          <label class="check confirmation"><input id="confirm-alsi" type="checkbox"> Require an exact-time ALSI confirmation for ALMI</label>
+          <button type="button" class="primary" id="evaluate">Evaluate selected hypothesis</button>
+          <p id="signal-status" class="status" role="status">Choose a hypothesis and load the fixture.</p>
+          <div id="signal-details" class="result-box"></div>
+          <details><summary>Rule and input lineage</summary><div id="signal-lineage" class="lineage">No evaluation yet.</div></details>
+          <h3>In-app candidate notices</h3>
+          <p id="alert-status" class="muted" role="status">Replay-only notices stay in this isolated application; no email, SMS, broker action or live alert is sent.</p>
+          <div id="replay-alerts" class="journal">No replay notices have been recorded.</div>
+        </section>
+
+        <section class="card" aria-labelledby="risk-title">
+          <p class="eyebrow">RISK & POSITION SIZE</p>
+          <h2 id="risk-title">Paper risk budget</h2>
+          <div class="risk-controls">
+            <label>Illustrative capital (ZAR)<input id="capital" inputmode="decimal" type="number" min="0" step="100" value="50000"></label>
+            <label>Risk budget (%)<input id="risk-percent" inputmode="decimal" type="number" min="0.01" max="5" step="0.01" value="1" aria-describedby="risk-setting-note" aria-invalid="false"></label>
+            <label class="range-control">Risk/aggression setting · percentage of capital
+              <input id="risk-aggression" type="range" min="0.01" max="5" step="0.01" value="1" aria-describedby="risk-setting-note">
+              <span id="risk-aggression-value">1.00%</span>
+            </label>
+            <label>Point value (ZAR per point, user supplied)<input id="point-value" type="number" min="0.01" step="0.01" placeholder="Unknown"></label>
+            <label>Margin per contract (ZAR, user supplied)<input id="margin-per-contract" type="number" min="0.01" step="0.01" placeholder="Unknown"></label>
+            <label>Stop distance (index points)<input id="stop-points" type="number" min="0.01" step="0.01" placeholder="Enter stop distance"></label>
+            <label>Round-trip costs per contract (ZAR, user supplied)<input id="round-trip-cost" type="number" min="0" step="0.01" placeholder="Unknown"></label>
+          </div>
+          <button type="button" id="calculate-risk">Calculate illustrative whole-contract size</button>
+          <div id="risk-output" class="result-box" role="status">No capital is connected. This input is a worksheet only.</div>
+          <p class="callout" id="risk-setting-note">Enter your own terms for a labelled illustration. Unknown or blank terms never become broker-ready values. The slider changes the risk budget and whole-contract estimate; live orders remain disabled.</p>
+        </section>
+
+        <section class="card" aria-labelledby="trade-title">
+          <p class="eyebrow">SIMULATED TRADE → POSITION → EXIT</p>
+          <h2 id="trade-title">Synthetic replay position</h2>
+          <p id="trade-status" class="status" role="status">Evaluate a hypothesis first. No live order path exists.</p>
+          <button type="button" id="simulate-trade" class="primary" disabled>Run simulated position</button>
+          <div id="lifecycle" class="timeline"></div>
+          <div class="approval-row">
+            <button type="button" id="approve-paper" disabled>Acknowledge simulation review</button>
+            <button type="button" id="copy-ticket" disabled>Copy simulation note</button>
+          </div>
+          <p id="ticket-status" class="muted" role="status">A broker-ready ticket cannot be prepared from the unverified fixture identity.</p>
+          <textarea id="paper-ticket" readonly aria-label="Simulation-only trade note" hidden></textarea>
+          <button type="button" id="save-report" disabled>Save replay report</button>
+          <p id="report-status" class="muted" role="status">Nothing has been saved.</p>
+        </section>
+
+        <section class="card" aria-labelledby="journal-title">
+          <p class="eyebrow">ISOLATED REPLAY REPORTING</p>
+          <h2 id="journal-title">Saved synthetic replay reports</h2>
+          <div id="replay-journal" class="journal">No replay reports have been saved to the isolated store.</div>
+        </section>
+      </aside>
+    </div>
+    <footer>Independent Project B workspace · source and replay states stay labelled · no broker access, orders, or live execution.</footer>
+  </main>
+  <script defer src="{{ url_for('static', filename='js/project-b-terminal.js') }}"></script>
+</body>
+</html>

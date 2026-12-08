@@ -317,3 +317,9 @@ Sources: [JSE 2012 index-futures specifications](https://www.jse.co.za/sites/def
 No operational system, browser, OST account, subscription, or broker state
 was changed during this public-source review. M3 foundation acceptance remains
 OPEN.
+
+## 2 December 2026, 09:00 SAST — scheduled account recheck
+
+The existing Edge OST tab displayed a retained portfolio page, but opening the account Cost Structure link redirected its content to the OST login page. The session therefore could not be rechecked; no new login, account change, application or trade action was attempted. The user needs to sign in before the requested 2 December check can continue.
+
+The 1 December authenticated account Cost Structure observation confirmed an Index Futures brokerage row of R12.50 per contract, R12.50 minimum, excluding VAT. That is evidence for the displayed brokerage component at that time, not a complete verified cost schedule or confirmation of current margin, spread, market-data charges or trading entitlement. Do not attribute those unobserved charges to the account or treat the whole model as verified.

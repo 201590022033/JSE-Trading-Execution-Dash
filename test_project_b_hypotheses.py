@@ -92,6 +92,30 @@ class ProjectBHypothesisTests(unittest.TestCase):
                                            bars[-1].decision_time + timedelta(minutes=5), SESSION)
         self.assertEqual(stale_cutoff.reason, 'DECISION_TIME_NOT_ALIGNED_TO_LATEST_BAR')
 
+    def test_unrelated_duplicate_instrument_does_not_suppress_selected_signal(self):
+        selected = futures_bars(5, 'ALMI_DEC26')
+        unrelated = futures_bars(5, 'OTHER_FEED')
+        result = evaluate_hypothesis(
+            'opening_range_breakout', 'ALMI_DEC26',
+            [*selected, *unrelated, unrelated[0]], selected[-1].decision_time, SESSION)
+        self.assertTrue(result.available)
+        self.assertEqual(result.side, 1)
+
+    def test_impulse_uses_its_complete_trailing_window_not_full_session_prefix(self):
+        bars = futures_bars(25)
+        earlier_gap = [bar for index, bar in enumerate(bars) if index != 1]
+        available = evaluate_hypothesis(
+            'impulse_long', 'ALMI_DEC26', earlier_gap,
+            earlier_gap[-1].decision_time, SESSION)
+        self.assertTrue(available.available)
+
+        recent_gap = [bar for index, bar in enumerate(bars) if index != 18]
+        unavailable = evaluate_hypothesis(
+            'impulse_long', 'ALMI_DEC26', recent_gap,
+            recent_gap[-1].decision_time, SESSION)
+        self.assertFalse(unavailable.available)
+        self.assertEqual(unavailable.reason, 'IMPULSE_WINDOW_HAS_GAP')
+
     def test_alsi_confirmation_requires_same_time_and_direction(self):
         almi = futures_bars(5, 'ALMI_DEC26')
         alsi = futures_bars(5, 'ALSI_DEC26')

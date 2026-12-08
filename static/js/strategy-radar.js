@@ -728,6 +728,7 @@ function mergeEntryRules(rules) {
           + ' using the reference entry. Current indicative distance R' + trail.distance.toFixed(2) + ' (' + trail.percent.toFixed(2)
           + '% of reference close, ' + trail.multiple + ' × ATR). Initial stop applies until armed; updates take effect next session.');
       }
+      fields.instrument = instrument;
       const calculate = values => json('/api/v1/strategy-radar/trade-plan', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
       const sizing = await calculate(fields);
       if (!current()) return;
@@ -1384,6 +1385,7 @@ function mergeEntryRules(rules) {
     const keys = ['product','direction','price_unit','entry','quantity','stop_trigger','stop_limit','target','trailing_mode','trailing_distance','holding_horizon','brokerage_rate','spread_bps','contract_size','financing','extra_cost','fee_per_leg','margin_rate',...(window.radarSizeSuggestion?.fields || [])];
     const payload = Object.fromEntries(keys.map(key => [key, planValue(key)]));
     const requestedInstrument=planValue('instrument');
+    payload.instrument=requestedInstrument;
     const revision=++planRevision;
     target.replaceChildren(); status.textContent = 'Calculating scenario…';
     try {

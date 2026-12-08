@@ -63,9 +63,23 @@ def public_share_catalog(*, include_inactive=False):
             and (include_inactive or data.get("research_enabled", True))}
 
 
+def eligible_share_catalog():
+    """Current selectable shares; broad retained research identities stay readable."""
+    from instrument_universe import policy, share_eligible
+    result={k:v for k,v in public_share_catalog().items() if share_eligible(v['yahoo_symbol'])}
+    known={v['yahoo_symbol'].removesuffix('.JO') for v in result.values()}
+    for member in policy()['members']:
+        code=member['symbol']
+        if code not in known:
+            result[code]={'name':member['name'],'yahoo_symbol':code+'.JO','sector':'Unclassified',
+                          'identity_basis':'J200_CONSTITUENT_ROSTER','isin':member.get('isin')}
+    return result
+
+
 def public_share_list():
     from .research_classification import classifications
-    labels=classifications(public_share_catalog())['instruments']
+    from instrument_universe import share_eligible
+    labels=classifications(eligible_share_catalog())['instruments']
     return [{"instrument_id": key, "display_symbol": data["yahoo_symbol"].removesuffix(".JO"), "name": data["name"],
              "sector": labels[key]['sector'], "industry":labels[key]['industry'], "yahoo_symbol": data["yahoo_symbol"],
              "asset_class": "equity", "instrument_type": "cash_equity",
@@ -73,7 +87,7 @@ def public_share_list():
                               "legacy_full_analysis": _legacy(key),
                               "operational_analysis": _legacy(key),
                               "broker_execution": False}}
-            for key, data in public_share_catalog().items()]
+            for key, data in eligible_share_catalog().items()]
 
 
 def public_etf_catalog():
@@ -87,7 +101,7 @@ def public_instrument_classes():
     """UI-facing scope with unavailable classes kept explicit, never invented."""
     return [
         {"class_id": "cash_equity", "label": "JSE cash shares", "state": "AVAILABLE",
-         "instrument_count": len(public_share_catalog()),
+         "instrument_count": len(eligible_share_catalog()),
          "reason": "Curated public daily-chart universe with canonical technical screening."},
         {"class_id": "index_etf", "label": "JSE index ETFs", "state": "AVAILABLE",
          "instrument_count": 4,
@@ -291,8 +305,9 @@ def refresh_public_research(*, fetcher=None, evaluated_at=None, universe=None, m
     """One bounded on-demand pass. Failed shares never become ranked records."""
     evaluated_at = evaluated_at or datetime.now(timezone.utc)
     strategy_profile = reference(strategy_profile)
-    catalog = catalog if catalog is not None else public_share_catalog()
-    keys = tuple(key for key in (universe or catalog) if key in catalog)[:30]
+    catalog = catalog if catalog is not None else {**public_share_catalog(), **eligible_share_catalog()}
+    from instrument_universe import share_eligible
+    keys = tuple(key for key in (universe or catalog) if key in catalog and share_eligible(catalog[key]['yahoo_symbol'], as_of=evaluated_at))[:30]
     fetcher = fetcher or YahooFinanceFetcher()
     candidates, unavailable = [], []
     from .swing_history import load_report

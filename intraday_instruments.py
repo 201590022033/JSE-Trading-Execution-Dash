@@ -13,6 +13,7 @@ class DataGrade(str, Enum):
     RESEARCH = 'RESEARCH_DATA'
     DELAYED = 'DELAYED_LIVE_DATA'
     EXECUTION = 'EXECUTION_GRADE_DATA'
+    SYNTHETIC = 'SYNTHETIC_REPLAY_FIXTURE'
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,9 @@ class InstrumentRegistry:
         return self._items[instrument_id]
 
     def instruments(self, enabled_only=False):
-        return tuple(i for i in self._items.values() if i.enabled or not enabled_only)
+        from instrument_universe import instrument_eligible
+        return tuple(i for i in self._items.values() if not enabled_only or (i.enabled and
+            instrument_eligible(i.data_symbol or i.underlying_id, i.instrument_type, underlying=i.underlying_id)))
 
     def for_target(self, signal_target):
         return tuple(i for i in self.instruments(True) if i.signal_target_id == signal_target)

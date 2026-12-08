@@ -274,7 +274,8 @@ def _apply_component_windows(data, chart):
 
 def evaluate_watches(service, *, now=None, instrument=None):
     now = now or datetime.now(timezone.utc)
-    watches = service.store.list_watches()
+    from instrument_universe import eligible_watches
+    watches = eligible_watches(service.store.list_watches(), as_of=now)
     if instrument is not None:
         watches = [watch for watch in watches if watch['instrument'] == instrument]
     from .benchmark_refresh import resolve_benchmark_chart

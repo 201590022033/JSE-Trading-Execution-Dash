@@ -1,0 +1,155 @@
+"""Small, process-safe request protocol for one ViewPoint browser owner.
+
+The browser owner is the existing collector process. Clients only enqueue work;
+they must never open a second persistent Edge context for this profile.
+"""
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+import csv
+import io
+import json
+import re
+from datetime import date, datetime, timedelta, timezone
+from time import monotonic, sleep
+
+from scripts.local_runtime import process_lock
+
+FUTURES_IDS = {"ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM"}  # Exact observed chart codes.
+FUTURES_EXPIRY = {contract_id: date(2026, 12, 17) for contract_id in FUTURES_IDS}
+KINDS = {"equity", "futures"}
+MAX_EXPORT_BYTES = 8 * 1024 * 1024
+
+
+def contract_in_auto_window(contract_id, now_utc):
+    """Never roll an automatic request into an unobserved replacement contract."""
+    from .intraday_store import SAST
+    expiry = FUTURES_EXPIRY.get(contract_id)
+    return expiry is not None and now_utc.astimezone(SAST).date() <= expiry
+FUTURES_HEADERS = ["Date", "Open", "High", "Low", "Close", "% Change",
+                   "% Change vs Average", "Volume"]
+
+
+def automatic_futures_slot(now_utc):
+    """One catch-up export per closed day, then each completed 5m market bar.
+
+    The 20-second grace avoids requesting a bar at its exact close. Unknown
+    market calendars do not create an automatic export schedule.
+    """
+    from .monitor import market_status
+    from .intraday_store import SAST
+    now = now_utc.astimezone(timezone.utc)
+    state = market_status(now)
+    local = now.astimezone(SAST)
+    if state == 'CALENDAR_UNVERIFIED':
+        return None
+    if state == 'CLOSED':
+        return 'closed:' + local.date().isoformat()
+    completed_start = (now - timedelta(seconds=20)).replace(
+        second=0, microsecond=0)
+    completed_start -= timedelta(minutes=completed_start.minute % 5 + 5)
+    local_start = completed_start.astimezone(SAST)
+    if local_start.date() != local.date() or local_start.hour < 9:
+        return None
+    return 'bar:' + completed_start.isoformat()
+
+
+def request_kind(command):
+    """Legacy watch requests remain equity requests."""
+    kind = command.get("kind", "equity")
+    if kind not in KINDS:
+        raise ValueError("Unknown ViewPoint request kind")
+    if kind == "futures":
+        if command.get("contract_id") not in FUTURES_IDS or command.get("interval_minutes") != 5:
+            raise ValueError("Unverified futures contract or interval")
+        if "watches" in command:
+            raise ValueError("Mixed equity and futures request")
+    elif not isinstance(command.get("watches"), list):
+        raise ValueError("Equity request has no watch list")
+    return kind
+
+
+def next_request(queue, previous_kind=None):
+    """Oldest waiting kind wins, alternating after each completed request.
+
+    A continuously arriving equity stream cannot starve futures and vice versa.
+    A single browser owner invokes this while holding its profile process lock.
+    """
+    buckets = {kind: [] for kind in KINDS}
+    for path in queue.glob("*.json"):
+        if not re.fullmatch(r"[0-9a-f]{32}", path.stem) or path.with_suffix(".result").exists():
+            continue
+        try:
+            command = json.loads(path.read_text(encoding="utf-8"))
+            kind = request_kind(command)
+            buckets[kind].append((path.stat().st_mtime_ns, path.name, path, command))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+    available = [kind for kind in KINDS if buckets[kind]]
+    if not available:
+        return None
+    if len(available) == 2 and previous_kind in available:
+        selected = next(kind for kind in available if kind != previous_kind)
+    else:
+        selected = min(available, key=lambda kind: min(buckets[kind])[:2])
+    _, _, path, command = min(buckets[selected])
+    return path, command, selected
+
+
+@contextmanager
+def export_lock(path, *, timeout_seconds=10):
+    """Bounded OS file lock, effective across Python processes on Windows."""
+    deadline = monotonic() + timeout_seconds
+    while True:
+        lock = process_lock(Path(path))
+        try:
+            lock.__enter__()
+            break
+        except OSError as exc:
+            if monotonic() >= deadline:
+                raise TimeoutError("ViewPoint export lock unavailable") from exc
+            sleep(0.05)
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def validate_futures_download(raw, *, contract_id, table_symbol, acquisition_time_utc):
+    """Attribute opaque browser downloads by the initiating table and content.
+
+    A CSV cannot prove its symbol by itself: the exact table heading must be
+    captured in the same browser action before the download event. No filesystem
+    filename or currently focused chart is accepted as identity evidence.
+    """
+    if contract_id not in FUTURES_IDS or table_symbol != contract_id:
+        raise ValueError("Futures table does not match the requested contract")
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_EXPORT_BYTES:
+        raise ValueError("Futures download is empty or oversized")
+    rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline="")))
+    if not rows or list(rows[0]) != FUTURES_HEADERS:
+        raise ValueError("Unexpected futures CSV columns")
+    from datetime import datetime, timedelta, timezone
+    acquisition = datetime.fromisoformat(acquisition_time_utc.replace("Z", "+00:00"))
+    if acquisition.utcoffset() is None:
+        raise ValueError("Acquisition time needs a timezone")
+    stamps = []
+    incomplete = []
+    for row in rows:
+        stamp = row.get("Date", "")
+        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", stamp):
+            raise ValueError("Invalid futures bar timestamp")
+        bar = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if bar.minute % 5 or bar.second or (stamps and bar <= stamps[-1]):
+            raise ValueError("Duplicate, reversed or non-five-minute bar")
+        if bar + timedelta(minutes=5) > acquisition.astimezone(timezone.utc):
+            incomplete.append(bar)
+        stamps.append(bar)
+    if len(incomplete) > 1 or len(incomplete) == len(stamps):
+        raise ValueError("Futures export has no trustworthy completed-bar tail")
+    return {"contract_id": contract_id, "interval_minutes": 5,
+            "sha256": sha256(raw).hexdigest(), "byte_count": len(raw),
+            "source_rows": len(rows), "latest_source_start_utc": stamps[-1].isoformat(),
+            "latest_completed_start_utc": stamps[-1 - len(incomplete)].isoformat(),
+            "incomplete_source_starts_utc": [stamp.isoformat() for stamp in incomplete],
+            "acquired_at_utc": acquisition.astimezone(timezone.utc).isoformat()}

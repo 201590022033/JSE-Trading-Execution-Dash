@@ -116,7 +116,8 @@ def check_once(store,service,now,*,evaluator=None,notifier=None,load_exports=Non
         from .shadow_service import evaluate_watch
         evaluator=lambda instrument: evaluate_watch(service,instrument,profile,now=now)
     try:
-        watches=service.store.radar_choices()
+        from instrument_universe import eligible_watches
+        watches=eligible_watches(service.store.radar_choices(), as_of=now)
         if not watches: store.status(now,'EMPTY_WATCHLIST'); return 'EMPTY_WATCHLIST'
         import_errors = load_exports(watches, now) if load_exports is not None else 0
         unknown=0; errors=0

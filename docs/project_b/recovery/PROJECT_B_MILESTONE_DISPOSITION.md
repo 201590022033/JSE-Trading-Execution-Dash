@@ -1,0 +1,14 @@
+# Project B milestone disposition
+
+Updated 4 December 2026, 12:46 SAST. This reconciles existing M3–M6 records only; it creates no milestone or gate.
+
+| Existing milestone | Recorded definition/state | New evidence from isolated recovery | Disposition |
+|---|---|---|---|
+| M3 — foundation | Formal acceptance remains open in `docs/m3/M3_EXECUTION.md` and `M3_PREFLIGHT_FINDINGS.md`. Detailed approved criteria and IT01–IT14 allocation remain unrecovered. Current terms/account readiness are not established. | Added/reused an isolated synthetic terminal and a historical research chart. Neither proves account entitlement, current ALMI/ALSI contract terms, licensed data, or approved M3 scope. | **OPEN / NOT FORMALLY ACCEPTED.** Do not infer acceptance from implementation or local tests. Recover the owner-approved detailed acceptance definition and current source/contract evidence through the existing process; no new gate added here. |
+| M4 — research | Active/research-gated per `docs/m4/M4_EXECUTION.md`; permitted native history and intended-use terms are required for empirical evaluation and holdout. | A complimentary Portara/CQG ALSI 2026M sample supports an explicitly historical, read-only 1m→5m replay and software-path verification. It is not a licensed full dataset or evidence of trading performance. | **OPEN / EMPIRICAL WORK STILL GATED.** Software candidate hypotheses and tests remain research-only. No claim about profitability, holdout, or full futures data. |
+| M5 — assisted paper flow | Partial in `docs/m5/M5_EXECUTION.md`; genuine manually entered broker-fill reconciliation remains incomplete. Existing worksheet stores old browser-local state. | New isolated fixture workflow persists synthetic positions/reports, requires save then review before simulation note/report, and records synthetic in-app alerts. | **PARTIAL.** Local synthetic flow functionally verified. No actual owner-entered fill, broker-confirmed execution, current contract sizing, or live order preparation. |
+| M6 — regression/integration | Overall acceptance pending in `docs/m6/M6_ACCEPTANCE.md`; formal overall acceptance not claimed. | Latest focused tests: 47 passed. Fresh full suite: 2,363 passed, 5 skipped; protected-artifact check: 54 checked, 0 failures. JavaScript syntax, Python compilation and `git diff --check` passed. Browser evidence covers isolated synthetic and historical replay paths; native ViewPoint is externally blocked. | **OPEN / INTEGRATION NOT ACCEPTED.** Operational promotion, native-futures verification and final overall acceptance remain unverified. |
+
+## Preparation baseline retained
+
+P0.0–P0.3B and M0 retain their accepted historical status as directed. P0.3B's MTN equity pipeline does not automatically establish ALMI/ALSI futures entitlement. No P0.4 was created or activated. Project A was not started. Live broker submission remains unauthorized.

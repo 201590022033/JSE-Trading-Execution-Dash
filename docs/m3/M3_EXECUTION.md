@@ -1,5 +1,9 @@
 # Project B master-roadmap M3 checkpoint
 
+**Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes historical implementation gates below requiring another owner-assisted CSV exercise, a fresh login, separate written export approval, or recovery of missing acceptance prose. Retained native ALSI and ALMI captures are accepted development inputs. Continue implementation and automated testing. Broker execution remains manual and live market behavior must be reported separately.
+
+**Owner correction, 5 December 2026:** The separately written futures export/storage permission prerequisite mentioned in historical M3 preflight material is withdrawn. Normal authenticated ViewPoint access and actual platform entitlements still apply. Current implementation and acceptance are recorded in [the Project B correction](../project_b/recovery/PROJECT_B_M3_EXPORT_GATE_CORRECTION_2026-12-05.md); M3 remains open for technical and operational evidence.
+
 **Status:** PREFLIGHT CHECKPOINT DELIVERED; FORMAL FOUNDATION ACCEPTANCE OPEN
 
 **Owner authorization:** 30 November 2026 in this Codex task.
@@ -196,3 +200,7 @@ setting or ViewPoint session was changed. The owner-requested 2 December
 account cost review and provisional R12.50 ex-VAT fee remain in place. Inspect
 the instrument-specific broker cost summary when the existing session is next
 available; do not assume an exchange tariff is the account tariff.
+
+## 2 December 2026, 09:00 SAST — account cost follow-up
+
+The existing OST tab redirected the Cost Structure request to the login page. The 2 December account recheck is pending the owner's sign-in; no new login or trading action was attempted. On 1 December the authenticated account page displayed index-futures brokerage of R12.50 per contract (R12.50 minimum), excluding VAT. That confirms the brokerage component on that date only; full all-in costs and a fresh account review remain open.

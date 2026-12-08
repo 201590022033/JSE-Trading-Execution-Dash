@@ -1,3 +1,8 @@
+## Owner-authorised Top 40 universe — 4 December 2026
+
+Shared selection and collection eligibility is wired in production and development.
+Existing milestone statuses are unchanged. See [scope and evidence](../changes/2026-12-04-top40-universe.md).
+
 ## Zebra panel read reliability — 28 November 2026
 
 The live Sasol field panel now handles slow summary and volume reads separately

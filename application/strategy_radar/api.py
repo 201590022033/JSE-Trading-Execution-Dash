@@ -586,7 +586,11 @@ def create_radar_blueprint(factory):
         from .trade_plan import build_trade_plan
         from .product_units import format_ost_value
         try:
-            result=build_trade_plan(request.get_json())
+            payload=request.get_json()
+            from instrument_universe import instrument_eligible
+            if payload.get('instrument') and not instrument_eligible(payload['instrument'], payload.get('product','cash_share'), underlying=payload['instrument']):
+                raise ValueError('Share is outside the current JSE Top 40 universe')
+            result=build_trade_plan(payload)
             product=result['product']; prices=result.get('prices_zar',{})
             mappings={key:format_ost_value(product,key,value,'ZAR') for key,value in prices.items()}
             quantity_unit='SHARES' if product=='CASH_SHARE' else 'CONTRACTS' if product in ('CFD','SSF','OPTION') else 'UNITS'

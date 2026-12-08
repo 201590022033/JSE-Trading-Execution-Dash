@@ -1,0 +1,38 @@
+# Project B isolated implementation result — 5 December 2026
+
+**Recorded:** 22:12 SAST. **Owner directive:** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1). This work used the accepted retained exports. It did not ask for or perform another owner-assisted login, CSV download, historical comparison, or broker action.
+
+## Delivered in the isolated development checkout
+
+- `ALSIMN-DEC26.EDM` is registered with the observed 17 December 2026 expiry. Its untouched collector-owned CSV, SHA-256 `7fb173d5961060e0d495b86a700dab3b131d1ffe2edcdf0b87e8900c46c787f5`, contains 13 rows; 11 are eligible regular-session completed bars. The original unreviewed receipt remains unchanged. Derived provenance preserves its receipt hash and binds the exact ALMI contract, worksheet, CSV contents and expiry for ingestion.
+- The accepted ALSI 154-row/153-eligible archive remains in isolated SQLite. A newer 13-row ALSI collector capture is also retained. Latest-capture selection now uses the latest eligible **source bar** before ingestion time, so importing an older archive later cannot replace newer market data. Contracts and expiry remain isolated; the application never guesses a rollover contract.
+- A browser-free ingestion watcher handles collector-owned ALSI and ALMI raw/receipt pairs, duplicate captures and bounded retry after transient failures. It shares no browser profile. The isolated launcher starts the watcher and terminal together on `127.0.0.1:5001`, using only `runtime/project-b-audit` SQLite stores.
+- The development collector has serialized equity/futures requests, named `COLLECTOR` and `ALMI` worksheet routing, dynamic chart identification scoped to the selected worksheet, exact contract and CSV attribution, download-event/completion/read and ingestion clocks, a search-field keyboard fallback, bounded retries, and best-effort restoration of `COLLECTOR` after futures requests. Automatic requests stop after the known December expiry rather than silently rolling into an unknown contract. The old `CAPTURE_REVIEW_REQUIRED` path for the now registered ALMI contract was removed.
+- The terminal lists both native contracts, renders their completed five-minute bars and hypothesis inputs, checks the read-only API each minute for a new capture, and retains the last chart with a stale warning on refresh failure. It keeps native historical, synthetic and unverified live/delayed states distinct. The risk worksheet now estimates whole contracts, margin use, notional, gearing, stop risk and round-trip costs from explicitly user-supplied terms; it never treats those terms as verified broker values or enables an order.
+- Existing synthetic replay positions, review sequencing, trailing stop/target lifecycle, notices and reports remain available in the separate Project B store. The native historical research view does not submit or simulate a broker fill.
+
+## Evidence and tests
+
+| Boundary | Result |
+| --- | --- |
+| Isolated API on port 5001 | `/health` reports `project-b-isolated`, `live_execution=false`; ALSI and ALMI replay API both return 13 source rows and 11 eligible bars from their latest retained captures. |
+| ALMI source → chart | Retained 4 December 17:25 SAST row `101800 / 101800 / 101599 / 101798`, volume `13`, matched the API and visible browser tooltip. Fibonacci rendered; both contracts switched without a page error. |
+| Isolated browser journey | Running port-5001 app: ALMI and ALSI charts, stale label, risk estimate of four whole contracts from explicit illustrative inputs, and disabled execution control passed. Screenshot: `runtime/project-b-audit/native-almi-terminal-20261205.png`. |
+| Automated tests | Full offline suite **2,420 run, five skipped, zero failures** (started before the last narrow edits); final focused suite **79 passed** on the final code. Protected artifacts **54 checked, zero failures**. JavaScript syntax and Python compilation passed. |
+| Operational preservation | Operational dashboard `/health` returned HTTP 200; collector heartbeat age was 0.1 seconds at the 22:10 check. The monitor parent/child processes remained present. No operational source, database, service, scheduler or broker session was changed in this work package. |
+
+The isolated terminal is running on port 5001, with its integrated ingestion watcher. Open `http://127.0.0.1:5001/project-b`. If it is stopped later, from the development checkout run `\.venv\Scripts\python.exe scripts\run_project_b_isolated.py`. This launcher does not import the operational dashboard or start a broker browser.
+
+## Distinct remaining limits
+
+The retained native exports support **historical research and software integration**. Their live versus delayed source status remains unverified; the weekend chart is correctly labelled `STALE`. No consecutive open-market futures bars or before/after equity export performance after these development edits were observed. The running operational collector retains its earlier in-memory code; this assignment did not restart or promote it, so the new search recovery and worksheet restoration are tested in development but not yet operationally loaded. The existing operational automatic status last recorded ALSI ingestion and an ALMI request failure. These are runtime observations, not a request for another manual CSV or login.
+
+Current account-specific multiplier, tick, margin and complete fees remain unverified. The terminal therefore offers only a labelled user-supplied risk illustration; broker-ready sizing, manual ticket preparation based on these terms, and live order submission stay disabled. Market-open observation during normal authenticated use may establish freshness and continuity without owner-assisted recapture. Project A is untouched. P0.0–P0.3B and M0 remain accepted; no new preparation milestone was created.
+
+## Recommended next executable action
+
+**Prepare the selective collector promotion from the tested development files while leaving the authenticated operational collector running.** Compare the current operational collector, coordinator, parser, store and target manifest with the development versions file by file; preserve the operational equity timeout, heartbeat, partial-result and Top 40 fixes; record exact backup hashes and rollback commands. The current owner directive protects the operational checkout, so this preparation must not install files or restart the collector. At its next separately authorized operational update or normal lifecycle, load the narrow patch into the *same* browser owner. Then observe its automatic equity → ALSI → ALMI → equity requests and the port-5001 API/chart during an ordinary market session, recording source, acquisition and ingestion clocks, failures, durations and monitor heartbeat. **No owner-assisted login, CSV, screenshot or recapture is part of this action.** Keep broker-ready sizing disabled until account-specific terms are available.
+
+## Files changed in this work package
+
+`AGENTS.md`; `application/strategy_radar/viewpoint_collector.py`; `application/strategy_radar/viewpoint_export_coord.py`; `project_b_viewpoint_replay.py`; `project_b_futures_store.py`; `ingest_project_b_viewpoint_alsi.py`; `templates/project_b_terminal.html`; `static/js/project-b-terminal.js`; `scripts/run_project_b_isolated.py`; `test_project_b_viewpoint_replay.py`; `test_viewpoint_collector.py`; `test_viewpoint_export_coord.py`; `test_project_b_isolated_launcher.py`; and the Project B instruction/checkpoint documents updated alongside this report. Existing unrelated dirty worktree edits were preserved. No commit or operational merge was made.

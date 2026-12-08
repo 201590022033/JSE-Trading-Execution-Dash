@@ -5,6 +5,7 @@ import re
 from time import monotonic, sleep
 import json
 import sqlite3
+from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
 
@@ -14,6 +15,9 @@ from scripts.local_runtime import process_lock
 from .intraday_adapters import viewpoint_table_csv
 from .intraday_store import IntradayCache
 from .viewpoint_inbox import _EXPORT, _MAX_BYTES
+from .viewpoint_export_coord import (automatic_futures_slot, contract_in_auto_window,
+                                     export_lock, next_request, request_kind,
+                                     validate_futures_download, FUTURES_IDS)
 
 VIEWPOINT = 'https://viewpoint.iress.co.za/st/'
 
@@ -26,6 +30,98 @@ def _viewpoint_chart(context):
             if page.get_by_role('button', name='Table View', exact=True).first.is_visible():
                 return page
     return None
+
+
+def _pinned_chart(context, folder, kind):
+    """Use observed worksheet and widget selectors; never guess from focus.
+
+    The local target manifest requires observed identities and an isolated
+    store path before a futures export can touch the worksheet.
+    """
+    path = folder / 'viewpoint-chart-targets.json'
+    if not path.is_file():
+        return None
+    targets = json.loads(path.read_text(encoding='utf-8'))
+    target = targets.get(kind, {})
+    # Widget IDs can change when ViewPoint restores a session. The worksheet
+    # name pins the role; optional discovery below resolves its current chart.
+    expected = 'COLLECTOR' if kind == 'equity' else 'ALMI'
+    if target.get('worksheet_name') != expected:
+        raise ValueError('ViewPoint worksheet identity is not configured')
+    widget_id = target.get('widget_id')
+    if not isinstance(widget_id, str) or not re.fullmatch(r'Chart_\d+', widget_id):
+        raise ValueError('ViewPoint chart-widget identity is not configured')
+    # The active worksheet may be Portfolio or another non-chart view. Resolve
+    # the ViewPoint page before selecting the pinned worksheet; requiring a
+    # currently visible Table View would prevent recovery from that state.
+    pages = [page for page in context.pages
+             if urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
+    if not pages:
+        return None
+    if len(pages) != 1:
+        raise ValueError('ViewPoint page identity is ambiguous')
+    page = pages[0]
+    explicit_selector = target.get('worksheet_selector')
+    worksheet = (page.locator(explicit_selector) if explicit_selector else
+                 page.locator('#worksheetTabs').get_by_role(
+                     'tab', name=re.compile(r'^' + re.escape(expected) + r'(?:\s|$)')))
+    if worksheet.count() != 1:
+        raise ValueError('ViewPoint worksheet identity mismatch')
+    if explicit_selector:
+        labels = {worksheet.get_attribute('aria-label'), worksheet.get_attribute('title')}
+        if expected not in labels and worksheet.get_by_text(expected, exact=True).count() != 1:
+            raise ValueError('ViewPoint worksheet identity mismatch')
+    _activate(worksheet)
+    widget = page.locator(target.get('widget_selector') or f'#{widget_id}')
+    if (widget.count() != 1 or not widget.is_visible()
+            or widget.get_attribute(target.get('widget_id_attribute') or 'id') != widget_id
+            or widget.get_by_role('button', name='Table View', exact=True).count() != 1):
+        if target.get('allow_dynamic_discovery') is not True:
+            raise ValueError('ViewPoint chart-widget identity mismatch')
+        # Widget IDs can change after a session restore. Resolve only within the
+        # explicitly selected worksheet and only when one visible chart exists.
+        # Multiple candidates are unsafe: never choose the focused chart.
+        charts = page.locator('[id^="Chart_"]')
+        candidates = [candidate for candidate in (charts.nth(i) for i in range(charts.count()))
+                      if candidate.is_visible()
+                      and re.fullmatch(r'Chart_\d+', candidate.get_attribute('id') or '')
+                      and candidate.get_by_role('button', name='Table View', exact=True).count() == 1]
+        if len(candidates) != 1:
+            raise ValueError('ViewPoint dynamic chart identity is ambiguous')
+        widget = candidates[0]
+    return page, widget
+
+
+def _futures_target(context, folder, command):
+    """Check chart identity and isolated storage before worksheet selection."""
+    request_kind(command)
+    path = folder / 'viewpoint-chart-targets.json'
+    if not path.is_file():
+        return None, {'state': 'CHART_IDENTITY_REQUIRED',
+                      'contract_id': command['contract_id']}
+    target = json.loads(path.read_text(encoding='utf-8')).get('futures', {})
+    if _isolated_futures_store_path(folder, target.get('isolated_store_path')) is None:
+        return None, {'state': 'ISOLATED_FUTURES_STORE_REQUIRED',
+                      'contract_id': command['contract_id']}
+    pinned = _pinned_chart(context, folder, 'futures')
+    if pinned is None:
+        return None, {'state': 'OST_SIGN_IN_OR_CHART_SETUP_REQUIRED',
+                      'contract_id': command['contract_id']}
+    return pinned, None
+
+
+def _isolated_futures_store_path(collector_folder, configured):
+    """Keep futures receipts out of the operational equity collector store."""
+    if not isinstance(configured, str) or not configured.strip():
+        return None
+    candidate = Path(configured)
+    if not candidate.is_absolute() or candidate.suffix.lower() != '.sqlite3':
+        return None
+    candidate = candidate.resolve()
+    collector_root = Path(collector_folder).resolve()
+    if candidate == collector_root or collector_root in candidate.parents:
+        return None
+    return candidate
 
 
 def _wait_for_ost_launch(context, ost_page, *, timeout_seconds):
@@ -114,32 +210,57 @@ def _dismiss(dialog):
 
     close = dialog.get_by_role('button', name='close', exact=True)
     try:
-        _activate(close)
-        dialog.wait_for(state='hidden')
+        close.click(timeout=1200, no_wait_after=True)
     except TimeoutError:
-        if dialog.is_visible():
-            dialog.press('Escape')
-            dialog.wait_for(state='hidden')
+        pass
+    if dialog.is_visible():
+        # ViewPoint sometimes keeps the modal mounted after its close button
+        # times out; Escape is a bounded keyboard recovery in the same page.
+        dialog.page.keyboard.press('Escape')
+    dialog.wait_for(state='hidden', timeout=2500)
 
 
-def _export(page, symbol):
-    dialog = page.get_by_role('dialog', name='Data Table')
+def _enter_security_symbol(field, symbol):
+    """Set one search value, recovering from a transient pointer overlay."""
+    from playwright.sync_api import TimeoutError
+
+    try:
+        field.fill(symbol, timeout=1800)
+    except TimeoutError:
+        field.focus(timeout=1800)
+        field.press('ControlOrMeta+A', timeout=1800)
+        field.press_sequentially(symbol, delay=30, timeout=3000)
+
+
+def _scoped_dialog(page, root, name):
+    """Allow ViewPoint's modal portal without accepting ambiguous dialogs."""
+    local = root.get_by_role('dialog', name=name)
+    if root is page or local.count() == 1:
+        return local
+    global_dialog = page.get_by_role('dialog', name=name)
+    if global_dialog.count() > 1:
+        raise ValueError('Ambiguous ViewPoint dialog')
+    return global_dialog if global_dialog.count() == 1 else local
+
+
+def _export(page, symbol, *, root=None, futures=False, capture_clocks=False):
+    root = root or page
+    dialog = _scoped_dialog(page, root, 'Data Table')
     if dialog.is_visible():
         _step('close prior table', lambda: _dismiss(dialog))
-    chart = page.get_by_role('img', name=re.compile(
+    chart = root.get_by_role('img', name=re.compile(
         r'5 minute candle chart displays price over time for symbol ' + re.escape(symbol) + r'\b'))
-    search = page.get_by_role('dialog', name='Search for security')
+    search = _scoped_dialog(page, root, 'Search for security')
     if not chart.is_visible():
         if not search.is_visible():
-            _step('open security search', lambda: _activate(page.get_by_role('button', name='Security Search', exact=True)))
+            _step('open security search', lambda: _activate(root.get_by_role('button', name='Security Search', exact=True)))
         field = search.get_by_role('combobox', name='Input Search Text')
-        _step('clear security search', lambda: field.fill(''))
-        _step('type security symbol', lambda: field.press_sequentially(symbol))
+        _step('enter security symbol', lambda: _enter_security_symbol(field, symbol))
         _step('select exact security', lambda: _activate(search.get_by_role('list', name='Results').get_by_text(symbol, exact=True)))
     elif search.is_visible():
         _step('close Search for security dialog', lambda: _dismiss(search))
     _step('verify five minute symbol', lambda: chart.wait_for(state='visible', timeout=15000))
-    _step('open data table', lambda: _activate(page.get_by_role('button', name='Table View', exact=True)))
+    _step('open data table', lambda: _activate(root.get_by_role('button', name='Table View', exact=True)))
     _step('verify table symbol', lambda: dialog.get_by_role('heading', name=f'Symbol: {symbol}', exact=True).wait_for(state='visible'))
     volume = dialog.get_by_role('columnheader', name='Volume', exact=True)
     if not volume.is_visible():
@@ -158,13 +279,23 @@ def _export(page, symbol):
             _step('enable volume', lambda: _activate(columns, key='Space'))
     _step('verify volume', lambda: volume.wait_for(state='visible', timeout=5000))
     download = _step('download table', lambda: _download_table(page, dialog))
+    event_observed_at = datetime.now(timezone.utc).isoformat()
     name = download.suggested_filename
     match = _EXPORT.fullmatch(name)
-    if not match or match[1].upper() + '.JSE' != symbol:
+    if not futures and (not match or match[1].upper() + '.JSE' != symbol):
         raise ExportFailure('verify native filename', ValueError('Unexpected export instrument'))
     path = _step('finish download', download.path)
+    completed_at = datetime.now(timezone.utc).isoformat()
     with path.open('rb') as stream:
-        return name, stream.read(_MAX_BYTES + 1)
+        raw = stream.read(_MAX_BYTES + 1)
+    read_at = datetime.now(timezone.utc).isoformat()
+    if capture_clocks:
+        return name, raw, {
+            'download_event_observed_at_utc': event_observed_at,
+            'download_completed_at_utc': completed_at,
+            'raw_read_at_utc': read_at,
+        }
+    return name, raw
 
 
 class ViewPointCollector:
@@ -173,6 +304,10 @@ class ViewPointCollector:
         self.profile = service.folder / 'viewpoint-edge-profile'
 
     def collect(self, watches):
+        from instrument_universe import eligible_watches
+        watches = eligible_watches(watches)
+        if not watches:
+            return {'state':'EMPTY_ELIGIBLE_WATCHLIST','instruments':{}}
         if not (self.profile / 'Local State').is_file():
             return {'state': 'BROWSER_SETUP_REQUIRED', 'instruments': {}}
         try:
@@ -185,21 +320,31 @@ class ViewPointCollector:
                 raise ValueError('collector heartbeat expired')
         except (OSError, ValueError):
             return {'state': 'START_OST_SETUP', 'instruments': {}}
-        deadline = monotonic() + 90
+        deadline = monotonic() + 150
 
         def send(selected):
             request = queue / f'{uuid4().hex}.json'
             response = request.with_suffix('.result')
+            partial = request.with_suffix('.partial')
             atomic_json(request, {'watches': selected})
             try:
                 while monotonic() < deadline:
                     if response.exists():
                         return json.loads(response.read_text(encoding='utf-8'))
                     sleep(0.25)
+                # Each completed symbol is durable before the next export begins.
+                request.unlink(missing_ok=True)
+                for path in (response, partial):
+                    if path.exists():
+                        saved = json.loads(path.read_text(encoding='utf-8'))
+                        if path == partial:
+                            saved['state'] = 'COLLECTOR_TIMEOUT'
+                        return saved
                 return {'state': 'COLLECTOR_TIMEOUT', 'instruments': {}}
             finally:
                 request.unlink(missing_ok=True)
                 response.unlink(missing_ok=True)
+                partial.unlink(missing_ok=True)
 
         first = send(watches)
         retry = [key for key, error in first.get('errors', {}).items()
@@ -235,11 +380,98 @@ class ViewPointCollector:
                     break
         return result
 
-    def export_watches(self, page, watches, *, progress=None):
+    def collect_futures(self, contract_id, *, timeout_seconds=150):
+        """Ask the existing browser owner; never launch another Edge session."""
+        from .viewpoint_export_coord import FUTURES_IDS
+        if contract_id not in FUTURES_IDS:
+            return {'state': 'CONTRACT_ID_UNVERIFIED', 'contract_id': contract_id}
+        queue = self.service.folder / 'viewpoint-requests'
+        try:
+            if not 0 <= monotonic() - float((queue / 'heartbeat').read_text()) <= 120:
+                raise ValueError('collector heartbeat expired')
+        except (OSError, ValueError):
+            return {'state': 'COLLECTOR_UNAVAILABLE', 'contract_id': contract_id}
+        request = queue / f'{uuid4().hex}.json'
+        response = request.with_suffix('.result')
+        atomic_json(request, {'kind': 'futures', 'contract_id': contract_id,
+                              'interval_minutes': 5})
+        try:
+            deadline = monotonic() + timeout_seconds
+            while monotonic() < deadline:
+                if response.exists():
+                    return json.loads(response.read_text(encoding='utf-8'))
+                sleep(0.25)
+            return {'state': 'COLLECTOR_TIMEOUT', 'contract_id': contract_id}
+        finally:
+            request.unlink(missing_ok=True)
+            response.unlink(missing_ok=True)
+
+    def export_futures(self, page, root, command, *, request_id):
+        """Retain a registered native futures capture in the isolated store."""
+        from project_b_futures_store import ingest_verified_viewpoint_contract_capture
+        from project_b_viewpoint_replay import VERIFIED_CAPTURE_CONTRACTS
+
+        contract_id = command['contract_id']
+        request_kind(command)
+        contract = VERIFIED_CAPTURE_CONTRACTS.get(contract_id)
+        if contract is None:
+            raise ValueError('Futures contract has no registered exact identity')
+        target_path = self.service.folder / 'viewpoint-chart-targets.json'
+        target = json.loads(target_path.read_text(encoding='utf-8'))['futures']
+        store_path = _isolated_futures_store_path(
+            self.service.folder, target.get('isolated_store_path'))
+        if store_path is None:
+            return {'state': 'ISOLATED_FUTURES_STORE_REQUIRED', 'contract_id': contract_id}
+        page.set_default_timeout(2500)
+        name, raw, clocks = _export(
+            page, contract_id, root=root, futures=True, capture_clocks=True)
+        # Browser-managed storage paths may be GUIDs. A meaningful suggested
+        # filename must still identify the requested contract, not another tab.
+        if (not re.fullmatch(r'[0-9a-f-]{32,36}(?:\.csv)?', name, re.I)
+                and contract_id.upper() not in name.upper()):
+            raise ValueError('Futures download filename attributes another instrument')
+        now = clocks['raw_read_at_utc']
+        checked = validate_futures_download(
+            raw, contract_id=contract_id, table_symbol=contract_id,
+            acquisition_time_utc=now)
+        evidence_dir = store_path.parent / 'source-captures'
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        capture = evidence_dir / f'{request_id}.csv'
+        with capture.open('xb') as stream:
+            stream.write(raw)
+        receipt = {
+            **checked, 'instrument_id': contract.instrument_id,
+            'source_id': contract.source_id,
+            'contract_id': contract_id,
+            'displayed_expiry': contract.expiry_date,
+            'request_id': request_id, 'suggested_filename': name,
+            'worksheet_name': target['worksheet_name'], 'widget_id': root.get_attribute('id'),
+            'recovered_into_audit_workspace_at': now,
+            **clocks,
+            'live_delay_status': 'UNVERIFIED',
+        }
+        receipt_path = Path(str(capture) + '.provenance.json')
+        atomic_json(receipt_path, receipt)
+        result = ingest_verified_viewpoint_contract_capture(
+            contract, path=capture, receipt_path=receipt_path, store_path=store_path)
+        return {'state': 'ALREADY_RETAINED' if result['duplicate'] else 'INGESTED_HISTORICAL',
+                'contract_id': contract_id, 'source_sha256': checked['sha256'],
+                'source_rows': checked['source_rows'], 'latest_source_start_utc': checked['latest_source_start_utc'],
+                'latest_completed_start_utc': checked['latest_completed_start_utc'],
+                'acquired_at_utc': now, 'ingested_at_utc': result['ingested_at_utc'],
+                'capture_path': str(capture), **clocks}
+
+    def export_watches(self, page, watches, *, progress=None, checkpoint=None, root=None):
         from playwright.sync_api import Error
 
+        from instrument_universe import eligible_watches
+        watches = eligible_watches(watches)
+        if not watches:
+            return {'state':'EMPTY_ELIGIBLE_WATCHLIST','instruments':{}}
         page.set_default_timeout(2500)
-        registered = mappings(self.service.folder.parent / 'radar-public-prices')
+        root = root or page
+        from application.opportunities.zebra_instruments import current_mappings
+        registered = current_mappings()
         instruments = dict.fromkeys(w['instrument'] for w in watches)
         instruments.update(dict.fromkeys(w.get('benchmark') for w in watches if w.get('benchmark')))
         result = {}
@@ -249,20 +481,24 @@ class ViewPointCollector:
         stage = 'prepare chart'
         try:
             page.bring_to_front()
-            charts = page.get_by_role('img', name=re.compile('5 minute candle chart'))
+            charts = root.get_by_role('img', name=re.compile('5 minute candle chart'))
             if not charts.is_visible():
                 for name in ('Search for security', 'Data Table'):
-                    dialog = page.get_by_role('dialog', name=name)
+                    dialog = _scoped_dialog(page, root, name)
                     if dialog.is_visible():
                         stage = f'close {name} dialog'
                         _dismiss(dialog)
                 stage = 'open periodicity menu'
-                _activate(page.get_by_role('button', name='Periodicity', exact=True))
+                _activate(root.get_by_role('button', name='Periodicity', exact=True))
                 stage = 'select 5 minute interval'
-                _activate(page.get_by_role('menuitem', name='5 Min', exact=True))
+                _activate(root.get_by_role('menuitem', name='5 Min', exact=True))
                 stage = 'wait for 5 minute chart'
-                charts.wait_for(state='visible')
+                # A blank previous symbol (e.g. GPL) has no chart image.
+                # Select each requested symbol below and enforce its exact 5m
+                # chart before downloading. Never require the old one to render.
             for instrument in instruments:
+                if checkpoint and not checkpoint(result, evidence, errors):
+                    break
                 code = registered.get(instrument)
                 if not code:
                     result[instrument] = 'MAPPING_UNAVAILABLE'
@@ -272,7 +508,8 @@ class ViewPointCollector:
                     symbol = f'{code}.JSE'
                     if progress:
                         progress('DOWNLOADING')
-                    name, raw = _export(page, symbol)
+                    name, raw = (_export(page, symbol) if root is page else
+                                 _export(page, symbol, root=root))
                     if progress:
                         progress('IMPORTING')
                     stage = 'parse CSV'
@@ -299,40 +536,218 @@ class ViewPointCollector:
                     errors[instrument] = exc.detail if isinstance(exc, ExportFailure) else _failure(exc, stage)
                     print(f'ViewPoint export failed for {instrument}: {json.dumps(errors[instrument])}', flush=True)
                     result[instrument] = 'EXPORT_UNAVAILABLE'
+                if checkpoint and not checkpoint(result, evidence, errors):
+                    break
         except (Error, OSError) as exc:
             detail = _failure(exc, stage)
             print(f'ViewPoint chart setup failed: {json.dumps(detail)}', flush=True)
             return {'state': 'BROWSER_UNAVAILABLE', 'instruments': result, 'error': detail}
         return {'state': 'CHECKED', 'instruments': result, 'errors': errors, 'evidence': evidence}
 
+    def _schedule_futures(self, queue, now_utc):
+        """Enqueue only observed contracts, at most once per completed bar.
+
+        The existing browser owner processes these in its fair request queue;
+        this method never opens another browser or touches the equity widget.
+        """
+        manifest = self.service.folder / 'viewpoint-chart-targets.json'
+        if not manifest.is_file():
+            return
+        target = json.loads(manifest.read_text(encoding='utf-8')).get('futures', {})
+        contracts = target.get('auto_futures_contracts', [])
+        if not isinstance(contracts, list) or not contracts or any(
+                item not in FUTURES_IDS for item in contracts) or len(set(contracts)) != len(contracts):
+            return
+        if _isolated_futures_store_path(
+                self.service.folder, target.get('isolated_store_path')) is None:
+            return
+        slot = automatic_futures_slot(now_utc)
+        if slot is None:
+            return
+        status_path = queue / 'futures-auto-status.json'
+        try:
+            status = json.loads(status_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            status = {}
+        pending = set()
+        for path in queue.glob('*.json'):
+            if not re.fullmatch(r'[0-9a-f]{32}', path.stem):
+                continue
+            try:
+                command = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if command.get('auto'):
+                pending.add(command.get('contract_id'))
+        for contract_id in contracts:
+            if not contract_in_auto_window(contract_id, now_utc):
+                continue
+            if contract_id in pending:
+                continue
+            previous = status.get('contracts', {}).get(contract_id, {})
+            if previous.get('last_slot') == slot:
+                if previous.get('state') in {'INGESTED_HISTORICAL', 'ALREADY_RETAINED'}:
+                    continue
+                if previous.get('attempts_for_slot', 1) >= 3:
+                    continue
+                checked = previous.get('checked_at_utc')
+                if checked and (now_utc - datetime.fromisoformat(checked)).total_seconds() < 30:
+                    continue
+            request = queue / f'{uuid4().hex}.json'
+            atomic_json(request, {'kind': 'futures', 'contract_id': contract_id,
+                                  'interval_minutes': 5, 'auto': True,
+                                  'auto_slot': slot})
+
+    @staticmethod
+    def _record_auto_futures(queue, command, result, request):
+        path = queue / 'futures-auto-status.json'
+        try:
+            status = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            status = {}
+        contracts = status.setdefault('contracts', {})
+        current = contracts.get(command['contract_id'], {})
+        entry = {
+            'last_slot': command['auto_slot'],
+            'request_id': request.stem,
+            'checked_at_utc': datetime.now(timezone.utc).isoformat(),
+            **{key: result[key] for key in (
+                'state', 'source_sha256', 'latest_source_start_utc',
+                'latest_completed_start_utc',
+                'acquired_at_utc', 'ingested_at_utc', 'capture_path',
+                'download_event_observed_at_utc', 'download_completed_at_utc',
+                'raw_read_at_utc', 'request_started_at_utc',
+                'request_finished_at_utc', 'duration_seconds') if key in result},
+            'error': result.get('error'),
+        }
+        history = (current.get('history') or [])[-29:] + [
+            {key: entry[key] for key in ('last_slot', 'state',
+                'latest_completed_start_utc', 'checked_at_utc', 'duration_seconds')
+             if key in entry}]
+        entry['history'] = history
+        entry['attempts_for_slot'] = sum(
+            item.get('last_slot') == command['auto_slot'] for item in history)
+        completed = []
+        for item in reversed(history):
+            if item.get('state') not in {'INGESTED_HISTORICAL', 'ALREADY_RETAINED'}:
+                continue
+            stamp = item.get('latest_completed_start_utc')
+            if stamp and stamp not in completed:
+                completed.append(stamp)
+        sequence = 0
+        for stamp in completed:
+            if sequence and (datetime.fromisoformat(completed[sequence - 1])
+                             - datetime.fromisoformat(stamp)).total_seconds() != 300:
+                break
+            sequence += 1
+        entry['consecutive_completed_bars_observed'] = sequence
+        entry['source_delay_classification'] = 'UNVERIFIED'
+        contracts[command['contract_id']] = entry
+        atomic_json(path, status)
+
     def serve(self, context):
+        from playwright.sync_api import Error
         queue = self.service.folder / 'viewpoint-requests'
         queue.mkdir(parents=True, exist_ok=True)
         heartbeat = queue / 'heartbeat'
+        previous_kind = None
         try:
             while context.pages:
                 heartbeat.write_text(str(monotonic()), encoding='utf-8')
-                for request in sorted(queue.glob('*.json')):
-                    if not re.fullmatch(r'[0-9a-f]{32}', request.stem):
-                        continue
+                try:
+                    self._schedule_futures(queue, datetime.now(timezone.utc))
+                except (OSError, ValueError) as exc:
+                    print('Automatic futures scheduling failed', type(exc).__name__, flush=True)
+                pending = next_request(queue, previous_kind)
+                if pending:
+                    request, command, kind = pending
+                    previous_kind = kind
                     response = request.with_suffix('.result')
-                    if response.exists():
-                        continue
+                    request_start = monotonic()
+                    request_started_at_utc = datetime.now(timezone.utc).isoformat()
+                    def checkpoint(states, evidence, errors):
+                        heartbeat.write_text(str(monotonic()), encoding='utf-8')
+                        if not request.exists():
+                            return False
+                        partial = request.with_suffix('.partial')
+                        atomic_json(partial, dict(instruments=states, evidence=evidence, errors=errors))
+                        if not request.exists():
+                            partial.unlink(missing_ok=True)
+                            return False
+                        return True
+
+                    stage = 'acquire export lock'
+                    equity_restore_state = None
                     try:
-                        command = json.loads(request.read_text(encoding='utf-8'))
-                        watches = command['watches']
-                    except (OSError, ValueError, KeyError):
-                        continue
-                    chart = _viewpoint_chart(context)
-                    if chart and command.get('lab_session'):
-                        progress = request.with_name(f'{request.stem}-lab.progress')
-                        result = self.export_watches(chart, watches, progress=lambda state: atomic_json(progress, {'state': state}))
-                    else:
-                        result = (self.export_watches(chart, watches) if chart else
-                                  {'state': 'OST_SIGN_IN_OR_CHART_SETUP_REQUIRED', 'instruments': {}})
+                        with export_lock(queue / 'viewpoint-export.lock', timeout_seconds=5):
+                            if kind == 'futures':
+                                try:
+                                    stage = 'select pinned futures chart'
+                                    pinned, result = _futures_target(
+                                        context, self.service.folder, command)
+                                    if result is None:
+                                        stage = 'export futures table'
+                                        result = self.export_futures(*pinned, command, request_id=request.stem)
+                                finally:
+                                    # Return focus to the equity collector while
+                                    # holding the same cross-process export lock.
+                                    # A failed restore is visible but cannot
+                                    # erase a captured futures receipt.
+                                    try:
+                                        equity_restore_state = (
+                                            'RESTORED' if _pinned_chart(
+                                                context, self.service.folder, 'equity')
+                                            else 'EQUITY_TARGET_UNAVAILABLE')
+                                    except (Error, OSError, ValueError, TimeoutError) as restore_exc:
+                                        equity_restore_state = 'RESTORE_UNAVAILABLE'
+                                        print('Equity worksheet restore failed',
+                                              json.dumps(_failure(restore_exc, 'restore equity worksheet')),
+                                              flush=True)
+                            else:
+                                stage = 'select pinned equity chart'
+                                pinned = _pinned_chart(context, self.service.folder, kind)
+                                chart, root = pinned if pinned else (_viewpoint_chart(context), None)
+                                watches = command['watches']
+                                if chart and command.get('lab_session'):
+                                    progress = request.with_name(f'{request.stem}-lab.progress')
+                                    result = self.export_watches(
+                                        chart, watches, root=root,
+                                        progress=lambda state: atomic_json(progress, {'state': state}))
+                                else:
+                                    result = (self.export_watches(chart, watches, root=root,
+                                              checkpoint=checkpoint) if chart else
+                                              {'state': 'OST_SIGN_IN_OR_CHART_SETUP_REQUIRED', 'instruments': {}})
+                    except (Error, OSError, sqlite3.Error, ValueError, TimeoutError, KeyError, TypeError) as exc:
+                        # A single failed request must not tear down the browser.
+                        partial = request.with_suffix('.partial')
+                        result = (json.loads(partial.read_text(encoding='utf-8'))
+                                  if partial.exists() else {'instruments': {}})
+                        result.update(state='REQUEST_UNAVAILABLE', error=(
+                            exc.detail if isinstance(exc, ExportFailure)
+                            else _failure(exc, stage)))
+                        print('Collector request failed', json.dumps(result['error']), flush=True)
+                    result['request_started_at_utc'] = request_started_at_utc
+                    if kind == 'futures':
+                        result['equity_worksheet_restore'] = equity_restore_state
+                    result['request_finished_at_utc'] = datetime.now(timezone.utc).isoformat()
+                    result['duration_seconds'] = round(monotonic() - request_start, 3)
                     if request.exists():
-                        atomic_json(response, result)
-                context.pages[0].wait_for_timeout(500)
+                        if command.get('auto'):
+                            try:
+                                self._record_auto_futures(queue, command, result, request)
+                                request.unlink(missing_ok=True)
+                                request.with_suffix('.partial').unlink(missing_ok=True)
+                            except (OSError, ValueError) as exc:
+                                print('Automatic futures receipt failed', type(exc).__name__, flush=True)
+                        else:
+                            atomic_json(response, result)
+                pages = context.pages
+                if pages:
+                    try:
+                        pages[0].wait_for_timeout(500)
+                    except Error:
+                        if pages[0] in context.pages:
+                            raise
         finally:
             heartbeat.unlink(missing_ok=True)
 
@@ -341,27 +756,55 @@ def setup():
     from playwright.sync_api import Error, sync_playwright
     from .service import RadarService
 
+    stage = 'open dedicated browser'
     collector = ViewPointCollector(RadarService())
     try:
         with process_lock(collector.service.folder / 'viewpoint-collector.lock'), sync_playwright() as browser:
             context = browser.chromium.launch_persistent_context(
                 str(collector.profile), channel='msedge', headless=False, chromium_sandbox=True)
             try:
+                existing = [page for page in context.pages
+                            if isinstance(getattr(page, 'url', None), str)
+                            and urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
+                if len(existing) > 1:
+                    print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
+                    return 1
+                if existing and existing[0].locator('#worksheetTabs').count() == 1:
+                    print('Existing ViewPoint tab found. Reusing the signed-in browser context.', flush=True)
+                    stage = 'serve existing ViewPoint chart requests'
+                    collector.serve(context)
+                    return 0
                 page = context.pages[0] if context.pages else context.new_page()
+                stage = 'restore ViewPoint session'
+                try:
+                    page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
+                    tabs = page.locator('#worksheetTabs')
+                    tabs.wait_for(state='visible', timeout=8000)
+                    if tabs.count() == 1:
+                        print('ViewPoint session restored from the existing Edge profile.', flush=True)
+                        stage = 'serve restored ViewPoint chart requests'
+                        collector.serve(context)
+                        return 0
+                except Error:
+                    # No usable retained ViewPoint session; use the normal OST
+                    # launcher and require the owner's normal sign-in if needed.
+                    pass
+                stage = 'OST launch'
                 page.goto(OST, wait_until='domcontentloaded')
                 print('Sign in to Standard Bank OST in this Edge window. '
                       'The script will open ViewPoint when the launcher appears. '
                       'Open a chart in ViewPoint if needed.', flush=True)
-                if _wait_for_ost_launch(context, page, timeout_seconds=300):
+                if _wait_for_ost_launch(context, page, timeout_seconds=1800):
                     print('ViewPoint chart verified. Leave this Edge window and terminal open for Radar.', flush=True)
+                    stage = 'serve chart requests'
                     collector.serve(context)
                     return 0
                 print('No ViewPoint chart appeared. Run setup again to retry.')
                 return 1
             finally:
                 context.close()
-    except (Error, OSError):
-        print('Could not complete OST setup. Close any dedicated collector Edge windows and retry.')
+    except (Error, OSError) as exc:
+        print('Collector stopped', json.dumps(_failure(exc, stage)), flush=True)
         return 1
 
 

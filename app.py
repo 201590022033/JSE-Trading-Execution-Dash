@@ -190,7 +190,7 @@ def index():
         for profile in profiles:
             if profile['available']:
                 profile.update(available=False, reason='The dashboard saved-results folder is not configured.')
-    return render_template("dashboard.html", backtest_shares=sorted(public_share_catalog()),
+    return render_template("dashboard.html", backtest_shares=sorted(item["instrument_id"] for item in public_share_list()),
                            backtest_profiles=profiles)
 @app.get("/health")
 def health():
@@ -387,6 +387,12 @@ def portfolio(): return jsonify(rows=portfolio_rows, state="IMPORTED_CSV" if por
 def account_status():
     from connected_accounts import cached_ig_status
     return jsonify({**cached_ig_status(), "live_execution": False})
+@app.get("/api/instrument-universe")
+def instrument_universe_status():
+    from instrument_universe import summary
+    return jsonify(summary())
+
+
 @app.get("/api/instruments")
 def instruments(): return jsonify(instruments=instrument_list())
 @app.get("/api/public-shares")
@@ -401,7 +407,8 @@ def market_chart_instruments():
 def market_feed(instrument):
     if instrument in MARKET_CHART_INSTRUMENTS:
         return respond(lambda: feeds.reference_chart(instrument, request.args.get("period", "3mo")))
-    if instrument in public_share_catalog() and instrument not in {item["instrument_id"] for item in instrument_list()}:
+    from application.opportunities.public_research import eligible_share_catalog
+    if instrument in {**public_share_catalog(), **eligible_share_catalog()} and instrument not in {item["instrument_id"] for item in instrument_list()}:
         return respond(lambda: feeds.public_chart(instrument, request.args.get("period", "3mo")))
     return respond(lambda: feeds.chart(instrument, request.args.get("period", "3mo")))
 @app.get("/api/feed/news")

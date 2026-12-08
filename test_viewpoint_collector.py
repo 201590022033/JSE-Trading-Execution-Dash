@@ -35,6 +35,15 @@ class DownloadEvent:
 
 
 class ViewPointCollectorTests(unittest.TestCase):
+    def test_search_entry_recovers_from_transient_fill_timeout(self):
+        field = MagicMock()
+        field.fill.side_effect = PlaywrightTimeoutError('overlay intercepted input')
+        collector._enter_security_symbol(field, 'ALSIMN-DEC26.EDM')
+        field.focus.assert_called_once_with(timeout=1800)
+        field.press.assert_called_once_with('ControlOrMeta+A', timeout=1800)
+        field.press_sequentially.assert_called_once_with(
+            'ALSIMN-DEC26.EDM', delay=30, timeout=3000)
+
     def test_setup_enables_browser_sandbox(self):
         with TemporaryDirectory() as folder:
             service = SimpleNamespace(folder=Path(folder))
@@ -50,6 +59,49 @@ class ViewPointCollectorTests(unittest.TestCase):
                 self.assertEqual(collector.setup(), 1)
             self.assertTrue(browser.chromium.launch_persistent_context.call_args.kwargs['chromium_sandbox'])
             context.close.assert_called_once_with()
+
+    def test_setup_reuses_existing_viewpoint_tab_without_ost_navigation(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            playwright = MagicMock()
+            browser = playwright.__enter__.return_value
+            context = browser.chromium.launch_persistent_context.return_value
+            page = MagicMock(url=collector.VIEWPOINT)
+            page.locator.return_value.count.return_value = 1
+            context.pages = [page]
+            with patch('application.strategy_radar.service.RadarService', return_value=service), \
+                    patch('playwright.sync_api.sync_playwright', return_value=playwright), \
+                    patch.object(collector, 'process_lock'), \
+                    patch.object(collector.ViewPointCollector, 'serve') as serve, \
+                    patch.object(collector, '_wait_for_ost_launch') as launch, \
+                    patch('builtins.print'):
+                self.assertEqual(collector.setup(), 0)
+            serve.assert_called_once_with(context)
+            launch.assert_not_called()
+            page.goto.assert_not_called()
+            context.close.assert_called_once_with()
+
+    def test_setup_restores_viewpoint_profile_before_ost_launch(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            playwright = MagicMock()
+            browser = playwright.__enter__.return_value
+            context = browser.chromium.launch_persistent_context.return_value
+            page = MagicMock(url='about:blank')
+            context.pages = [page]
+            page.locator.return_value.count.return_value = 1
+            with patch('application.strategy_radar.service.RadarService', return_value=service), \
+                    patch('playwright.sync_api.sync_playwright', return_value=playwright), \
+                    patch.object(collector, 'process_lock'), \
+                    patch.object(collector.ViewPointCollector, 'serve') as serve, \
+                    patch.object(collector, '_wait_for_ost_launch') as launch, \
+                    patch('builtins.print'):
+                self.assertEqual(collector.setup(), 0)
+            page.goto.assert_called_once_with(collector.VIEWPOINT,
+                                              wait_until='domcontentloaded', timeout=15000)
+            page.locator.return_value.wait_for.assert_called_once_with(state='visible', timeout=8000)
+            serve.assert_called_once_with(context)
+            launch.assert_not_called()
 
     def test_normal_activation_does_not_send_duplicate_keyboard_input(self):
         control = MagicMock()
@@ -125,6 +177,26 @@ class ViewPointCollectorTests(unittest.TestCase):
                 name, retained = collector._export(self.export_page(), 'MTN.JSE')
             self.assertEqual(name, download.suggested_filename)
             self.assertEqual(retained, raw)
+
+    def test_futures_download_has_distinct_event_completion_and_read_clocks(self):
+        with TemporaryDirectory() as folder:
+            artifact = Path(folder) / 'opaque-download'
+            raw = b'Date,Open,High,Low,Close,% Change,% Change vs Average,Volume\n'
+            artifact.write_bytes(raw)
+            download = MagicMock()
+            download.suggested_filename = 'a' * 32 + '.csv'
+            download.path.return_value = artifact
+            with patch.object(collector, '_download_table', return_value=download):
+                name, retained, clocks = collector._export(
+                    self.export_page(), 'ALSI-DEC26.EDM', futures=True,
+                    capture_clocks=True)
+            self.assertEqual(name, download.suggested_filename)
+            self.assertEqual(retained, raw)
+            from datetime import datetime
+            stamps = [datetime.fromisoformat(clocks[key]) for key in (
+                'download_event_observed_at_utc', 'download_completed_at_utc',
+                'raw_read_at_utc')]
+            self.assertEqual(stamps, sorted(stamps))
 
     def test_export_rejects_another_symbols_native_filename(self):
         download = MagicMock()

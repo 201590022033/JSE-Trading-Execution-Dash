@@ -260,7 +260,7 @@ async function refreshCanonicalOpportunities(trigger=false) {
     const items=canonicalRecords.slice(0,5);
     if (!Array.isArray(items)) throw Error('Malformed canonical response');
     const refresh=result.refresh || {};
-    if(result.research_screen && selectedClass!=='index_etf') $('#asset-class-status').textContent=`${refresh.scanned || 0} Zebra share histories checked in the latest screen. ETF results use the separate ETF view.`;
+    if(result.research_screen && selectedClass!=='index_etf') $('#asset-class-status').textContent=`JSE Top 40 share universe · ${refresh.eligible_candidates ?? items.length} eligible of ${refresh.scanned || 0} retained share histories. Index futures and benchmark ETFs retain their own data paths.`;
     const etf=selectedClass==='index_etf' ? refresh.etf_research : null;
     status.textContent=refresh.source==='ZEBRA_RESEARCH_SCREEN' ? zebraScreenSummary(refresh,items.length) : refresh.running ? 'Checking available research evidence…' : `${items.length} canonical research opportunit${items.length===1?'y':'ies'} available · ${refresh.scanned || 0} shares checked · ${refresh.unranked || 0} lacked enough evidence · ${(refresh.unavailable || []).length} data unavailable.`;
     const emptyNote=refresh.running?'Checking retained price histories.':refresh.state==='NOT_RUN'?'No research screen has run yet. Use “Run screen & rank” to start one.':refresh.state==='UNAVAILABLE'?'The latest screen is unavailable; no saved research snapshot is available.':'No rankable observations were returned by the last screen. Legacy recommendations are not substituted.';
