@@ -4,6 +4,7 @@
 - **Candidate branch:** `project-b-m6-release-candidate-20261209`
 - **Candidate worktree:** isolated `JSE-Trading-Execution-Dash-pb01-release`
 - **Baseline:** `a242c24ed34e2691d238e09270cacf2ac0e763a9`
+- **Release payload commit:** `15155c95cd2ab5983c00aa72da67e104805b48ec`
 
 ## Status
 
@@ -17,9 +18,9 @@
 | Operational activation | Not performed. No push, merge, service transition, database change, schedule/profile change, email send or broker action occurred. |
 | Formal M3/M4 acceptance | Open; original detailed M3/M4 criteria and IT01–IT14 allocation were not recovered. No replacement gate was invented. |
 
-The local release-payload commit and the doc-only handoff commit will be
-recorded here after the verified candidate is committed. Until then, the
-candidate is staged but uncommitted.
+The selective release payload is committed locally on the candidate branch.
+This result/checkpoint identifier update is a separate documentation-only
+follow-up commit; neither commit has been pushed or promoted.
 
 ## Candidate scope and verified behavior
 

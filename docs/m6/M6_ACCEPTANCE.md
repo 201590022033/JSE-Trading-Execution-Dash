@@ -6,10 +6,12 @@
 
 The selective integrated candidate is implemented and synthetically verified
 in an isolated staging worktree based on operational baseline
-`a242c24ed34e2691d238e09270cacf2ac0e763a9`. This is not formal M6 acceptance,
-native verification or operational activation. The selective candidate will
-be committed locally after final documentation is recorded; no push or
-promotion is authorized.
+`a242c24ed34e2691d238e09270cacf2ac0e763a9`. Its selective release payload is
+committed locally as `15155c95cd2ab5983c00aa72da67e104805b48ec` on branch
+`project-b-m6-release-candidate-20261209`. This is not formal M6 acceptance,
+native verification or operational activation. A separate documentation-only
+handoff commit records the final release identifier; no push or promotion is
+authorized.
 
 | Area | Evidence | Status and remaining work |
 |---|---|---|

@@ -8,6 +8,10 @@ Prepared a selective Project B candidate in
 verified clean at that commit and was not modified. The candidate preserves
 the baseline PB01/swing application, collector, schedules and PostgreSQL
 configuration; it adds Project B dependencies and a direct dashboard link.
+The 51-file selective release payload is committed locally as
+`15155c95cd2ab5983c00aa72da67e104805b48ec` on
+`project-b-m6-release-candidate-20261209`; a separate documentation-only
+handoff commit records this final hash. Neither commit is pushed.
 Project B's PB01 snapshot reader now fails closed unless the explicit
 read-only flag is enabled; a configured override must be an absolute path.
 

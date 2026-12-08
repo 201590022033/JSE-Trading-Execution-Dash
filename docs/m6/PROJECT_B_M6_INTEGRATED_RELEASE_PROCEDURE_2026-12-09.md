@@ -6,9 +6,9 @@ separate owner authorization and a suitable controlled transition.
 ## Release identifiers
 
 - Operational rollback baseline: `a242c24ed34e2691d238e09270cacf2ac0e763a9`
-- Release payload: the first local candidate commit directly based on that
-  baseline. Its exact hash will be entered here in the doc-only handoff commit
-  after the candidate commit is created.
+- Release payload: `15155c95cd2ab5983c00aa72da67e104805b48ec`
+- Payload commit is local and directly based on the rollback baseline. The
+  accompanying documentation-only handoff update is a separate commit.
 - Candidate branch: `project-b-m6-release-candidate-20261209`
 - Full changed-file inventory: [M6 candidate result](PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md)
 - Current operational checkout:
