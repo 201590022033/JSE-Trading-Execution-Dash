@@ -13,6 +13,7 @@ class DataGrade(str, Enum):
     RESEARCH = 'RESEARCH_DATA'
     DELAYED = 'DELAYED_LIVE_DATA'
     EXECUTION = 'EXECUTION_GRADE_DATA'
+    SYNTHETIC = 'SYNTHETIC_REPLAY_FIXTURE'
 
 
 @dataclass(frozen=True)

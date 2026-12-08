@@ -1,0 +1,142 @@
+# Project B M6 integrated release procedure
+
+**Status:** prepared only; not executed. Operational activation requires a
+separate owner authorization and a suitable controlled transition.
+
+## Release identifiers
+
+- Operational rollback baseline: `a242c24ed34e2691d238e09270cacf2ac0e763a9`
+- Release payload: the first local candidate commit directly based on that
+  baseline. Its exact hash will be entered here in the doc-only handoff commit
+  after the candidate commit is created.
+- Candidate branch: `project-b-m6-release-candidate-20261209`
+- Full changed-file inventory: [M6 candidate result](PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md)
+- Current operational checkout:
+  `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash`
+- Candidate staging checkout:
+  `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash-pb01-release`
+
+The candidate is selective; it is not the development branch. At preparation
+time operational `master` was clean at the rollback baseline. Recheck both
+conditions at activation; stop if either differs.
+
+## Required pre-activation backups
+
+Do not begin until the owner authorizes activation and a service window.
+
+1. Record the current operational `HEAD`, branch, clean/dirty status, service
+   owners, scheduled-task definitions and health/heartbeat state. Do not print
+   environment secrets or credentials.
+2. Create and verify a local Git bundle of the rollback baseline using the
+   secured backup location. Keep `a242c24ed34e2691d238e09270cacf2ac0e763a9`
+   as the immutable rollback reference.
+3. Use the existing secure database backup procedure for PostgreSQL (a
+   consistent `pg_dump` backup using protected connection configuration).
+   Back up any SQLite runtime database with SQLite's backup API; do not copy a
+   live database file or directory. Preserve the existing report, research,
+   portfolio and journal data; do not overwrite a target with the candidate's
+   isolated test stores.
+4. Preserve a redacted/hash-verified copy of the current atomic PB01 snapshot,
+   if one exists, and the existing runtime configuration through the normal
+   secret-management process. Do not read credentials into a report or commit
+   them.
+5. Preserve the existing collector-owned Edge profile and session in place.
+   Do not copy, launch, navigate, sign out, or restart that profile/collector
+   as part of this application release.
+
+## Controlled application transition
+
+1. Confirm operational `HEAD` is exactly the recorded rollback baseline and
+   the operational worktree is clean. Confirm the selected release payload
+   hash matches this procedure and the candidate branch. Stop on any mismatch;
+   do not reset or discard operational changes.
+2. Verify the M6 release-payload commit contains only the inventory linked
+   above. Confirm the candidate does not include runtime SQLite, credentials,
+   profiles, cookies, or local secrets.
+3. Confirm a consistent backup exists for each runtime database that would be
+   affected. Preserve existing Postgres configuration and data. The Project B
+   futures store is local ignored runtime data, not a Git artifact; the
+   validated candidate copy has file hash
+   `49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`
+   and exact row parity with the retained source. If supplying this retained
+   store, use SQLite's backup API to the target
+   `runtime\project-b-audit\project_b_futures.sqlite3`, verify `integrity_check`
+   and the documented table row hashes, and preserve any existing target
+   separately. Do not substitute or silently merge stores.
+4. Use the existing application service owner to gracefully stop only the
+   dashboard process at an approved idle transition. Do not stop or restart
+   the equity/futures collector, monitor, scheduler, PostgreSQL service, or
+   Edge session. Verify the old dashboard process has exited before replacing
+   application files.
+5. From the operational checkout, fast-forward only to the exact release
+   payload commit after confirming the tree is clean. Do not cherry-pick the
+   development branch or merge unrelated development changes. Start the
+   dashboard once using its existing service manager and environment; do not
+   start a second listener or competing collector.
+6. Keep portfolio reading **disabled** by default. The application accepts
+   `PROJECT_B_PORTFOLIO_SNAPSHOT_READ_ONLY_ENABLED=true` only when native
+   snapshot reading is separately authorized. An optional
+   `PROJECT_B_PORTFOLIO_SNAPSHOT_PATH` must be an absolute path. Leave the
+   flag unset/false unless the existing authorized provider has already
+   produced a validated snapshot at the intended path. Do not enable a
+   missing, stale, partial or synthetic file as native data.
+
+## Post-transition checks
+
+Run these checks without broker mutation, outbound notification or email send:
+
+1. Verify the existing swing dashboard, market overview, Strategy Radar and
+   legacy paper-fills entry. Open Project B from the dashboard, exercise the
+   historical replay with explicit source/freshness labels, and return to the
+   swing workspace.
+2. Verify the M4 ALSI/ALMI retained histories and all three replay modes
+   against the approved retained store. Missing or ambiguous data must remain
+   unavailable; historical prices must never be shown as live.
+3. Verify manual journal persistence, local alerts, reconciliation display
+   and the manual-only execution boundary. Do not prepare, submit, amend,
+   cancel or change any broker order or protective level.
+4. Verify the existing PB01 dashboard and existing 08:00 email rendering still
+   use the shared snapshot store. Use a no-send preview only. Confirm a missing
+   portfolio section does not block the normal report. Do not change its
+   schedule or send a test email.
+5. If, and only if, the existing authorized serialized collector has already
+   produced a snapshot and native reading is authorized, enable the explicit
+   read-only flag for that process and perform one bounded observation.
+   Compare the selected account and labelled balances, positions, working
+   orders/protective levels, source, retrieval clock, freshness and
+   completeness. Preserve partial/unavailable states. Do not create another
+   authenticated browser or collector session. If the current owner cannot
+   produce a snapshot, leave the feature disabled and report native
+   verification pending.
+6. Verify service/collector heartbeats, scheduled tasks, database connectivity,
+   source-store hashes, absence of browser/console/unexpected HTTP errors, and
+   that no email/order action occurred. Record engineering, synthetic,
+   native and operational status separately.
+
+The existing operational PB01 report records that native portfolio retrieval
+was not verified and that its operational collector was not activated for
+portfolio collection. This candidate does not change that status; no live
+native ALSI/ALMI collection, ViewPoint account, current contract terms or
+account-specific sizing is claimed. Retained-history verification is
+historical-only.
+
+## Rollback
+
+If post-transition health fails, do not alter data or the collector profile.
+Gracefully stop the one dashboard process using its existing service owner.
+If operational `HEAD` is exactly the release payload and the tree is clean,
+create a normal audited revert commit for the release payload, returning the
+application files to baseline. Do not use `git reset --hard`, delete runtime
+data, restore old database files over newer data, or revert unrelated commits.
+Restart the dashboard once through the same service manager, confirm baseline
+health and unchanged collector/scheduler/profile state, then compare and
+preserve all runtime data. If `HEAD`, working-tree state, or later commits
+differ, stop and use the repository's approved recovery process instead of
+automated rollback.
+
+## Boundary
+
+This procedure grants no activation authority. Until separate authorization,
+the release remains local and unpushed; operational master, running services,
+databases, schedules, the collector profile, broker account and email
+functionality remain untouched.

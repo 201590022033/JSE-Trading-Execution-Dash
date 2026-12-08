@@ -94,12 +94,15 @@ def _unavailable(hypothesis_id, instrument_id, session, bar, reason, input_bars=
 
 def _known_session_bars(hypothesis_id, instrument_id, bars, decision_time, session):
     cutoff = utc(decision_time)
+    # Canonicalize only the selected instrument/session. A duplicate or bad
+    # record from an unrelated feed must not suppress this independent result.
     try:
-        known = canonical_bars(as_of(bars, cutoff))
-    except (TypeError, ValueError):
+        candidates = tuple(b for b in bars if b.instrument_id == instrument_id and
+                           b.timeframe == '5m' and b.session_id == session.session_id)
+        known = as_of(candidates, cutoff, instrument_id=instrument_id, timeframe='5m')
+    except (AttributeError, TypeError, ValueError):
         return None, None, 'INVALID_OR_DUPLICATE_INPUT'
-    selected = tuple(b for b in known if b.instrument_id == instrument_id and
-                     b.timeframe == '5m' and b.session_id == session.session_id)
+    selected = tuple(b for b in known if b.session_id == session.session_id)
     if not selected:
         return None, None, 'NO_AVAILABLE_5M_BARS'
     latest = selected[-1]
@@ -109,20 +112,26 @@ def _known_session_bars(hypothesis_id, instrument_id, bars, decision_time, sessi
         return None, latest, 'SESSION_NOT_OPEN'
     if latest.session_date != session.session_date:
         return None, latest, 'SESSION_DATE_MISMATCH'
-    if any(b.stale or b.market_state != 'OPEN' for b in selected):
+    if latest.stale or latest.market_state != 'OPEN':
         return None, latest, 'STALE_HALTED_OR_UNKNOWN_BAR'
-    if len({b.source for b in selected}) != 1 or len({b.currency for b in selected}) != 1:
-        return None, latest, 'MIXED_SOURCE_OR_CURRENCY'
     try:
         for bar in selected:
             validate_bar_session(bar, session)
     except ValueError:
         return None, latest, 'BAR_OUTSIDE_SESSION'
-    if selected[0].interval_start != session.open_time:
-        return None, latest, 'SESSION_PREFIX_INCOMPLETE'
-    if any(a.event_time != b.interval_start for a, b in zip(selected, selected[1:])):
-        return None, latest, 'SESSION_PREFIX_HAS_GAP'
     return selected, latest, None
+
+
+def _window_issue(window, *, gap_reason='IMPULSE_WINDOW_HAS_GAP'):
+    if not window:
+        return 'NO_AVAILABLE_5M_BARS'
+    if any(b.stale or b.market_state != 'OPEN' for b in window):
+        return 'STALE_HALTED_OR_UNKNOWN_BAR'
+    if len({b.source for b in window}) != 1 or len({b.currency for b in window}) != 1:
+        return 'MIXED_SOURCE_OR_CURRENCY'
+    if any(a.event_time != b.interval_start for a, b in zip(window, window[1:])):
+        return gap_reason
+    return None
 
 
 def _session_vwap(bars):
@@ -182,6 +191,13 @@ def evaluate_hypothesis(hypothesis_id, instrument_id, bars, decision_time,
     side = 0
     values = {}
     if hypothesis_id == 'opening_range_breakout':
+        if selected[0].interval_start != session.open_time:
+            return _unavailable(hypothesis_id, instrument_id, session, current,
+                                'SESSION_PREFIX_INCOMPLETE', selected)
+        issue = _window_issue(selected, gap_reason='SESSION_PREFIX_HAS_GAP')
+        if issue:
+            return _unavailable(hypothesis_id, instrument_id, session, current,
+                                issue, selected)
         width = config.opening_range_bars
         if len(selected) < width:
             return _unavailable(hypothesis_id, instrument_id, session, current,
@@ -204,6 +220,13 @@ def evaluate_hypothesis(hypothesis_id, instrument_id, bars, decision_time,
         inputs = (*opening, *selected[max(width, len(selected) - 2):])
 
     elif hypothesis_id == 'vwap_trend_continuation':
+        if selected[0].interval_start != session.open_time:
+            return _unavailable(hypothesis_id, instrument_id, session, current,
+                                'SESSION_PREFIX_INCOMPLETE', selected)
+        issue = _window_issue(selected, gap_reason='SESSION_PREFIX_HAS_GAP')
+        if issue:
+            return _unavailable(hypothesis_id, instrument_id, session, current,
+                                issue, selected)
         slope_bars = config.vwap_slope_bars
         if len(selected) < slope_bars + 1:
             return _unavailable(hypothesis_id, instrument_id, session, current,
@@ -228,14 +251,20 @@ def evaluate_hypothesis(hypothesis_id, instrument_id, bars, decision_time,
 
     else:
         lookback = config.impulse_lookback_bars
-        atr = _atr_before_current(selected, config.atr_period)
-        if len(selected) < max(config.atr_period + 1, lookback + 1):
+        required_window = max(config.atr_period + 2, lookback + 1)
+        if len(selected) < required_window:
             return _unavailable(hypothesis_id, instrument_id, session, current,
                                 'IMPULSE_WARMUP', selected)
+        window = tuple(selected[-required_window:])
+        issue = _window_issue(window)
+        if issue:
+            return _unavailable(hypothesis_id, instrument_id, session, current,
+                                issue, window)
+        atr = _atr_before_current(window, config.atr_period)
         if atr is None or atr <= 0:
             return _unavailable(hypothesis_id, instrument_id, session, current,
-                                'PRIOR_ATR_UNAVAILABLE', selected)
-        reference = selected[-lookback - 1]
+                                'PRIOR_ATR_UNAVAILABLE', window)
+        reference = window[-lookback - 1]
         move = current.close - reference.close
         threshold = atr * config.impulse_atr_multiple
         values.update(reference_close=reference.close, close=current.close,
@@ -244,23 +273,36 @@ def evaluate_hypothesis(hypothesis_id, instrument_id, bars, decision_time,
             side = 1
         elif hypothesis_id == 'impulse_short' and move <= -threshold:
             side = -1
-        inputs = tuple(selected[-max(config.atr_period + 2, lookback + 1):])
+        inputs = window
 
     return _result(hypothesis_id, instrument_id, session, current, side,
                    values, inputs)
 
 
-def apply_alsi_confirmation(primary: HypothesisSignal, alsi: HypothesisSignal | None):
+def apply_alsi_confirmation(
+    primary: HypothesisSignal,
+    alsi: HypothesisSignal | None,
+    *,
+    expected_primary_instrument_id: str | None = None,
+    expected_alsi_instrument_id: str | None = None,
+):
     """Return the ALSI-confirmed variant; require an exact same-time signal."""
     if not primary.available or primary.side == 0:
         return primary
     if alsi is None or not alsi.available:
         reason = 'ALSI_CONFIRMATION_UNAVAILABLE'
         ids = primary.input_record_ids
-    elif (not primary.instrument_id.startswith("ALMI_") or
-          alsi.instrument_id != "ALSI_" + primary.instrument_id[5:] or
-          alsi.session_id != primary.session_id or
+    elif (
+          (expected_primary_instrument_id is not None
+           and primary.instrument_id != expected_primary_instrument_id) or
+          (expected_alsi_instrument_id is not None
+           and alsi.instrument_id != expected_alsi_instrument_id) or
+          (expected_primary_instrument_id is None
+           and expected_alsi_instrument_id is None
+           and (not primary.instrument_id.startswith("ALMI_") or
+                alsi.instrument_id != "ALSI_" + primary.instrument_id[5:])) or
           alsi.instrument_id == primary.instrument_id or
+          alsi.session_id != primary.session_id or
           alsi.hypothesis_id != primary.hypothesis_id or
           alsi.event_time != primary.event_time or
           alsi.decision_time != primary.decision_time or

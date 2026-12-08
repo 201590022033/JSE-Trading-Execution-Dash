@@ -61,9 +61,20 @@ class VerifiedFuturesCaptureContract:
 
 ALSI_CAPTURE_CONTRACT = VerifiedFuturesCaptureContract(
     INSTRUMENT_ID, CONTRACT_ID, EXPIRY_DATE, SOURCE_ID, CAPTURE_SHA256)
-# ALSIMN-DEC26.EDM was observed in a chart only. It can be exported for source
-# review, but cannot be ingested here until its own expiry and CSV are verified.
-VERIFIED_CAPTURE_CONTRACTS = {CONTRACT_ID: ALSI_CAPTURE_CONTRACT}
+ALMI_CAPTURE_CONTRACT = VerifiedFuturesCaptureContract(
+    "ALSIMN-DEC26.EDM", "ALSIMN-DEC26.EDM", "2026-12-17",
+    "IRESS_VIEWPOINT_ALMI_NATIVE_CSV_CAPTURE",
+    "7fb173d5961060e0d495b86a700dab3b131d1ffe2edcdf0b87e8900c46c787f5",
+)
+ALMI_CAPTURE_PATH = (Path(__file__).resolve().parent / "runtime" /
+                     "project-b-audit" / "source-captures" /
+                     "72b3c62b1aaa44768110e61b6efe346c.csv")
+# Both exact contracts have source-matched CSVs and displayed expiry evidence.
+# Subsequent captures retain their own hashes and immutable receipts.
+VERIFIED_CAPTURE_CONTRACTS = {
+    CONTRACT_ID: ALSI_CAPTURE_CONTRACT,
+    ALMI_CAPTURE_CONTRACT.contract_id: ALMI_CAPTURE_CONTRACT,
+}
 
 
 def _read_capture(path=None, receipt_path=None, *, raw_bytes=None, provenance=None,
@@ -77,7 +88,8 @@ def _read_capture(path=None, receipt_path=None, *, raw_bytes=None, provenance=No
             raise FileNotFoundError("The recovered ViewPoint capture or its audit receipt is unavailable.")
         raw = capture.read_bytes()
         try:
-            receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
+            receipt_bytes = receipt_file.read_bytes()
+            receipt = json.loads(receipt_bytes.decode("utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError("The ViewPoint CSV audit receipt is invalid.") from exc
     else:
@@ -86,6 +98,42 @@ def _read_capture(path=None, receipt_path=None, *, raw_bytes=None, provenance=No
         if not isinstance(receipt, dict):
             raise ValueError("The persisted ViewPoint capture has no audit receipt.")
     digest = sha256(raw).hexdigest()
+    # The first ALMI export predates the registry update. The original receipt
+    # is retained unchanged; bind its exact accepted hash, contract and ALMI
+    # worksheet to the registered expiry in derived provenance. Later exports
+    # carry the registered source and expiry directly from the collector.
+    if (contract == ALMI_CAPTURE_CONTRACT
+            and receipt.get("contract_id") == contract.contract_id
+            and receipt.get("instrument_id") == contract.instrument_id
+            and receipt.get("worksheet_name") == "ALMI"
+            and receipt.get("source_id") == "IRESS_VIEWPOINT_NATIVE_CSV_UNREVIEWED"
+            and receipt.get("displayed_expiry") is None):
+        from application.strategy_radar.viewpoint_export_coord import validate_futures_download
+        request_id = receipt.get("request_id", "")
+        widget_id = receipt.get("widget_id", "")
+        filename = receipt.get("suggested_filename", "")
+        if (not re.fullmatch(r"[0-9a-f]{32}", request_id)
+                or not re.fullmatch(r"Chart_\d+", widget_id)
+                or not isinstance(filename, str)
+                or (not re.fullmatch(r"[0-9a-f-]{32,36}(?:\.csv)?", filename, re.I)
+                    and contract.contract_id.upper() not in filename.upper())):
+            raise ValueError("The ViewPoint CSV audit receipt is invalid.")
+        checked = validate_futures_download(
+            raw, contract_id=contract.contract_id,
+            table_symbol=contract.contract_id,
+            acquisition_time_utc=receipt.get("acquired_at_utc"))
+        if (checked["sha256"] != receipt.get("sha256")
+                or checked["source_rows"] != receipt.get("source_rows")
+                or checked["latest_source_start_utc"] != receipt.get("latest_source_start_utc")):
+            raise ValueError("The ViewPoint CSV audit receipt is invalid.")
+        receipt = {
+            **receipt,
+            "source_id": contract.source_id,
+            "displayed_expiry": contract.expiry_date,
+            "accepted_original_receipt_sha256": sha256(receipt_bytes).hexdigest()
+            if raw_bytes is None else receipt.get("accepted_original_receipt_sha256"),
+            "acceptance_basis": "Owner-accepted ALMI contract; exact collector receipt and raw CSV revalidated",
+        }
     # The original reviewed capture remains pinned. Later explicitly receipted
     # exports use their own byte hash; an opaque browser filename proves nothing.
     if digest != (contract.reviewed_sha256 if path is None and raw_bytes is None else receipt.get("sha256")):
@@ -109,6 +157,23 @@ def _read_capture(path=None, receipt_path=None, *, raw_bytes=None, provenance=No
 
 def _utc_text(value):
     return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _capture_eligibility_clock(receipt, recovered_at):
+    for field in ("download_completed_at_utc", "acquired_at_utc"):
+        value = receipt.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Invalid {field} in the ViewPoint capture receipt.")
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"Invalid {field} in the ViewPoint capture receipt.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(f"{field} in the ViewPoint capture receipt must be timezone-aware.")
+        return parsed.astimezone(UTC), field
+    return recovered_at.astimezone(UTC), "recovered_into_audit_workspace_at"
 
 
 def _verify_persisted_rows(source_rows, persisted_rows, contract=ALSI_CAPTURE_CONTRACT):
@@ -146,6 +211,8 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
     """
     raw, digest, receipt, recovered_at = _read_capture(
         path, receipt_path, raw_bytes=raw_bytes, provenance=provenance, contract=contract)
+    eligibility_cutoff, eligibility_clock_basis = _capture_eligibility_clock(
+        receipt, recovered_at)
     policy = SourcePolicy(
         source_id=contract.source_id,
         authority_tier=3,
@@ -196,11 +263,11 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
             eligible = (start_sast.weekday() < 5
                         and time(8, 30) <= start_sast.timetz().replace(tzinfo=None)
                         and end.astimezone(SAST).timetz().replace(tzinfo=None) <= time(17, 30)
-                        and end <= recovered_at.astimezone(UTC))
+                        and end <= eligibility_cutoff)
             parsed.append({
                 "start": start, "end": end, "session_date": session_date,
                 "prices": prices, "volume": volume, "raw": row,
-                "eligible": eligible, "incomplete_at_acquisition": end > recovered_at.astimezone(UTC),
+                "eligible": eligible, "incomplete_at_acquisition": end > eligibility_cutoff,
             })
     except (UnicodeError, csv.Error, InvalidOperation, KeyError, TypeError) as exc:
         raise ValueError("Invalid recovered ViewPoint futures CSV.") from exc
@@ -269,6 +336,8 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
         "volume_semantics": "Raw ViewPoint Volume column preserved; contract-count semantics not independently verified.",
         "price_units": "Raw futures index points; no share-cent conversion.",
         "recovered_at": recovered_at.isoformat(),
+        "eligibility_cutoff_utc": _utc_text(eligibility_cutoff),
+        "eligibility_clock_basis": eligibility_clock_basis,
         "persistence_state": "PERSISTED_LOCAL_CAPTURE" if stored_at_utc else "AUDIT_FILE_ONLY",
         "persisted_at_utc": stored_at_utc,
         "source_file_created_at": receipt.get("source_file_created_at"),
@@ -322,6 +391,7 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
     cutoff = max(bar.event_time for bar in bars_5m)
     display_result = aggregate(bars_5m, sessions, timeframe, cutoff)
     latest = max(bars_5m, key=lambda bar: bar.event_time)
+    source_age_seconds = max(0, int((datetime.now(UTC) - latest.event_time).total_seconds()))
     session = next(item for item in sessions if item.session_id == latest.session_id)
     session_bars = tuple(bar for bar in bars_5m if bar.session_id == session.session_id)
     evaluation_bars = tuple(bar for bar in session_bars if bar.event_time <= cutoff)
@@ -368,8 +438,14 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
             "source_file_created_at": metadata["source_file_created_at"],
             "source_file_last_write_at": metadata["source_file_last_write_at"],
             "market_data_status": metadata["market_data_status"],
+            "latest_completed_bar_end_utc": _utc_text(latest.event_time),
+            "source_age_seconds": source_age_seconds,
+            "freshness_state": ("STALE" if source_age_seconds > 900
+                                else "RECENT_DELAY_UNVERIFIED"),
             "source_timestamp_semantics": metadata["source_timestamp_semantics"],
             "availability_semantics": metadata["availability_semantics"],
+            "eligibility_cutoff_utc": metadata["eligibility_cutoff_utc"],
+            "eligibility_clock_basis": metadata["eligibility_clock_basis"],
             "volume_semantics": metadata["volume_semantics"],
             "price_units": metadata["price_units"],
             "data_grade": metadata["data_grade"],

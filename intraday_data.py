@@ -9,7 +9,7 @@ from pathlib import Path
 from intraday_instruments import DataGrade
 
 VERSION='intraday-market-data-v1'
-TIMEFRAMES={'5m':300,'15m':900,'30m':1800,'60m':3600,'1d':86400}
+TIMEFRAMES={'1m':60,'5m':300,'15m':900,'30m':1800,'60m':3600,'1d':86400}
 
 
 def utc(value):
@@ -34,7 +34,7 @@ class SourcePolicy:
             raise ValueError('Explicit source identity, tier and freshness required')
         if self.access_mode not in {'licensed','public_delayed','manual_research'}:
             raise ValueError('Unsupported access mode')
-        if self.availability_basis not in {'observed','historical_publication'}:
+        if self.availability_basis not in {'observed','historical_publication','capture_clock'}:
             raise ValueError('Unknown timestamp semantics')
         if not isinstance(self.data_grade,DataGrade): raise ValueError('Explicit source grade required')
         if self.data_grade == DataGrade.EXECUTION and self.access_mode != 'licensed':

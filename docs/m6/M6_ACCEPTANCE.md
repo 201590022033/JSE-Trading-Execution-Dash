@@ -1,14 +1,112 @@
 # Project B M6 acceptance review
 
-30 November 2026. M6 is active. Overall Project B acceptance remains pending.
+**Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
+
+## Current M6 readiness — 9 December 2026
+
+The selective integrated candidate is implemented and synthetically verified
+in an isolated staging worktree based on operational baseline
+`a242c24ed34e2691d238e09270cacf2ac0e763a9`. This is not formal M6 acceptance,
+native verification or operational activation. The selective candidate will
+be committed locally after final documentation is recorded; no push or
+promotion is authorized.
 
 | Area | Evidence | Status and remaining work |
 |---|---|---|
-| M3 foundation | OST previously displayed the DEC-26 contract and R1 per-point ALMI multiplier. | Open. The owner expects futures activation to be available for review on 1 December. Confirm account status, current expiry/tick terms and fees after activation. Formal M3 criteria were never recovered. |
-| M4 research | Causal candidate signals and fail-closed per-contract costs are implemented. | Open. No licensed ALMI/ALSI intraday dataset or written intended-use terms are recorded, so no empirical backtest or holdout result exists. The JSE inquiry remains unsent at the owner's direction. |
-| M5 assisted paper flow | Dashboard route, long/short P&L, provisional two-leg brokerage, local journal and configurable session loss alert are implemented. Isolated Edge verified saving/reopening, exclusion of a prior SAST day from the current-session calculation, and the alert persisting after reload. | Partial. Manual broker-fill reconciliation waits for account access and a genuine owner-entered fill. No order interface is present in this workflow. |
-| M6 regression and integration | Full offline suite passed **2,345 tests with 5 skips**. Protected artifacts passed **54/54**. The dashboard Flask entrypoint returned the worksheet. Edge exercised the paper workflow and session alert. `node --check` and `git diff --check` passed. | Local software checks pass on 30 November. Operational deployment, activation-dependent review and final acceptance remain open. |
+| Integrated application | The actual `app.py` dashboard renders the market overview and Strategy Radar, opens the dedicated Project B terminal through its direct navigation link, preserves the legacy paper-fills link, and returns to both workspaces without losing the journal. Project B's PB01 snapshot read now requires the explicit read-only configuration flag, which defaults off. | Integrated synthetic journey passed. This does not establish native account or collector connectivity. |
+| Full regression | `scripts/run_tests.py`: **2,483 passed, five skipped**, 185.652 seconds, Python 3.12. The 54-artifact verifier reported **54 checked, zero failures**. The first run exposed one stale template-text assertion; it was corrected to the current label and the final full run passed. | Final offline verification passed; failure-injection log messages are expected test evidence, not test failures. |
+| Browser/network behavior | Fresh headless Edge, isolated SQLite and snapshot, browser requests blocked from non-loopback hosts. Zero page errors, unexpected console errors, unexpected HTTP errors, unexpected request failures or external requests. Five expected synthetic 404s and two explicit `UNAVAILABLE` 503 responses from the intentionally empty isolated swing-report summary were recorded. Fifteen `ERR_ABORTED` local requests happened only during explicit full-page navigation/refresh. | Passed with all expected fixture, unavailable-state and navigation-cancellation events classified and retained. |
+| Retained data | Candidate SQLite backup passed `PRAGMA integrity_check`; ordered columns/rows match the source across 2,545 retained bars and 130 capture receipts. Candidate file SHA-256 is `49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`; source SHA-256 remains `63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`. Browser journey left candidate hash unchanged. The ignored runtime database is not part of the Git commit. | Data parity verified; prepare/restore runtime data separately under the release procedure. |
+| Native broker | No native ViewPoint/OST account or operational snapshot was read. The PB01 release record still reports native portfolio collection unverified and the operational collector not portfolio-enabled/authenticated for this capability. | Pending; do not start a competing session or collector. Keep the Project B snapshot flag off until an already authorized provider yields a validated snapshot. |
+| Operational activation | Candidate branch is isolated and based on operational master at the recorded baseline. Operational master remains clean at that commit; no service, scheduler, profile, database, email or broker state was changed. | Not performed; no push, merge, or promotion. |
+| M3 foundation | Formal acceptance criteria and IT01–IT14 allocation were not recovered. | Open; no substitute criteria have been invented. Current source/entitlement, account terms and runtime verification remain distinct. |
+| M4 research | Retained-data replay, frozen evaluation and summary matrix are implemented and integrated. No adequate prospective or out-of-sample performance evidence exists. | Engineering evidence does not establish research acceptance, point-in-time accuracy, profitability or a trading edge. |
+| M5 assisted manual workflow | Informational worksheet, owner-entered fills, reconciliation, monitoring, manual closing, journal, local alerts and dated public references are implemented and synthetically exercised. | Authorized engineering scope complete; native broker verification and operational activation remain separate. |
 
-The paper risk alert uses a user-entered threshold and today's saved paper gross result less provisional brokerage. VAT, spread, slippage and exchange costs remain unknown, so the displayed amount is not a complete net result or an account risk measure. Paper records and the threshold are stored in browser local storage.
+### Functional acceptance journey to retain for M6
 
-R12.50 per contract per side excluding VAT remains provisional pending the signed-in account Cost Structure review. The existing one-time OST review reminder is scheduled for Wednesday 2 December at 09:00 SAST. M5 workflow details are in `docs/m5/M5_EXECUTION.md`; the research and data gates are in `docs/m4/M4_EXECUTION.md`.
+Use the existing Project B terminal and isolated fixtures. Verify the already
+authorized workflow end to end:
+
+1. Select retained ALSI/ALMI observations, frozen hypothesis and replay mode;
+   preserve signal/unavailable distinctions and source/capture clocks.
+2. Display rationale, entry conditions, research sizing and the informational
+   worksheet with its assumptions and missing-term warnings; confirm it does
+   not populate or submit a broker ticket.
+3. Record an owner-entered fill and verify duplicate protection, persistence,
+   partial/full manual closes, remaining quantity and final journal.
+4. Compare against fresh, stale, unavailable, partial and confirmed-empty
+   synthetic portfolio/order snapshots. Verify exact identity matching,
+   discrepancies, protective-order state, source timestamp/freshness, and no
+   silent overwrite or inferred closure.
+5. Verify local alert deduplication and no claim that a level crossing
+   executed a stop/target; verify persistence after browser refresh and a fresh
+   isolated application instance.
+6. Run focused regression and protected-artifact checks. Keep the retained
+   store hash unchanged and verify that no broker mutation or external
+   notification path is used.
+
+The consolidated integrated journey and release results are in the
+[M6 candidate result](PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md);
+the M5 work package remains recorded in the
+[M5 completion report](../project_b/recovery/PROJECT_B_M5_MANUAL_ASSISTANCE_COMPLETION_RESULT_2026-12-08.md).
+
+### Native runtime checks still required for eventual operational review
+
+These are not claimed complete and do not authorize a new login, competing
+session, collector restart, order action, email send or operational promotion:
+
+1. Through the existing authorized serialized collector and controlled
+   read-only interface, verify the selected account identity and labelled
+   balance/cash, positions, working orders/protective levels, source and
+   retrieval timestamps. Preserve explicit unavailable, partial and stale
+   states.
+2. Confirm one collector-produced snapshot is consumed by the Project B
+   reconciliation and existing portfolio/report readers without creating a
+   second source/database; verify collection failure does not block the
+   existing morning report, using a no-send preview only.
+3. Compare exact account, contract, direction, stable position/fill identity,
+   quantities, entry price, broker-reported price/P&L and working orders.
+   Record mismatches without importing or overwriting owner-entered values.
+4. Verify current contract tick/multiplier/expiry and account-specific margin,
+   fees, applicable taxes and costs against authoritative dated terms. Keep
+   actual-account sizing unavailable wherever a required term remains unknown.
+5. Confirm the manual-only boundary, source freshness and discrepancy display
+   in the authorized runtime. Do not send, prepare, amend, cancel or change an
+   order or protective stop. Operational activation is a separate decision
+   after this evidence and the existing governance requirements are met.
+
+**Single next executable task:** after separate owner authorization, perform
+the controlled operational activation of the locally verified release
+candidate using the [release procedure](PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md).
+Keep native portfolio access disabled unless the existing authorized collector
+has already produced a validated snapshot; do not create a second session or
+restart a collector under this work package.
+
+Earlier 30 November test totals and the 8 December manual-workflow evidence
+below remain historical work-package records, not the current integrated
+release-candidate verification.
+
+## Functional recovery continuation — 3 December 2026
+
+M6 remains active for local integration review; overall Project B acceptance
+remains pending. In the isolated development worktree a distinct
+/project-b synthetic-replay terminal was added and visually exercised in
+Edge. The tested journey covers fixture selection, 5m/15m/30m candles,
+indicators, crosshair and drawings, existing causal hypothesis evaluation,
+exact-time ALSI confirmation, fail-closed contract sizing, a synthetic
+trailing-stop/target lifecycle, local simulated reporting, and return to the
+swing workspace. This is UI and synthetic-fixture evidence only; it is not
+live or historical ALMI/ALSI data, a futures data integration, empirical
+backtesting, broker execution or M3 acceptance.
+
+The focused Project B suite passed 22 tests; the full offline suite passed
+2,351 tests with five skips; protected artifacts passed 54/54. The reproducible
+journey and screenshots are recorded under runtime/project-b-audit/; the
+canonical functional recovery checkpoint is
+docs/project_b/PROJECT_B_FUNCTIONAL_RECOVERY.md.
+
+The development-only changes are uncommitted and were not promoted. M3 formal
+foundation acceptance and current account/data/contract/cost evidence remain
+open; M4 empirical research remains gated; M5 remains partial pending genuine
+manual fill reconciliation. No order was sent.
