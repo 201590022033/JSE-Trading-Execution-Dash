@@ -1,5 +1,5 @@
 """Read-only ViewPoint chart export through a dedicated signed-in Edge profile."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from hashlib import sha256
 import re
 from time import monotonic, sleep
@@ -393,6 +393,156 @@ class ViewPointCollector:
             request.unlink(missing_ok=True)
             response.unlink(missing_ok=True)
 
+    def collect_portfolio(self, context):
+        from .viewpoint_portfolio import extract_portfolio_tables
+        from application.portfolio_snapshot import (
+            PortfolioSnapshotStore, merge_observation,
+        )
+
+        store = PortfolioSnapshotStore(self.service.root / 'runtime/portfolio/snapshot.json')
+        now = datetime.now(timezone.utc)
+        pages = [page for page in context.pages
+                 if urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
+        if len(pages) != 1:
+            snapshot = store.record_attempt(
+                now=now, reason='VIEWPOINT_PAGE_AMBIGUOUS' if pages else 'VIEWPOINT_PAGE_UNAVAILABLE')
+            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+        page = pages[0]
+        if page.locator("input[type='password']").count():
+            snapshot = store.record_attempt(now=now, reason='AUTHENTICATION_REQUIRED')
+            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+
+        tabs = page.locator('#worksheetTabs')
+        original_tab = None
+        if tabs.count() == 1:
+            selected = tabs.locator('[role="tab"][aria-selected="true"]')
+            if selected.count() == 1:
+                tab_list = tabs.locator('[role=tab]')
+                selected_index = selected.evaluate(
+                    "(element) => Array.from(element.closest('#worksheetTabs')"
+                    ".querySelectorAll('[role=tab]')).indexOf(element)"
+                )
+                if isinstance(selected_index, int) and 0 <= selected_index < tab_list.count():
+                    original_tab = tab_list.nth(selected_index)
+        portfolio_tab = tabs.get_by_role('tab', name='Portfolio', exact=True) if tabs.count() == 1 else None
+        portfolio_button = page.get_by_role('button', name='Portfolio', exact=True)
+        if original_tab is None:
+            snapshot = store.record_attempt(now=now, reason='VIEWPOINT_WORKSHEET_STATE_UNKNOWN')
+            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+        try:
+            if portfolio_tab is not None and portfolio_tab.count() == 1 and portfolio_tab.is_visible():
+                control = portfolio_tab
+                if portfolio_tab.get_attribute('aria-selected') != 'true':
+                    _activate(portfolio_tab)
+            elif portfolio_button.count() == 1 and portfolio_button.is_visible():
+                control = portfolio_button
+                _activate(portfolio_button)
+            else:
+                snapshot = store.record_attempt(now=now, reason='PORTFOLIO_CONTROL_UNAVAILABLE')
+                return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+            page.wait_for_timeout(500)
+            panel_id = control.get_attribute('aria-controls')
+            panel = page.locator(f'#{panel_id}') if panel_id and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', panel_id) else None
+            if panel is None or panel.count() != 1 or not panel.is_visible():
+                panels = page.get_by_role('tabpanel')
+                visible_panels = [panels.nth(index) for index in range(panels.count())
+                                  if panels.nth(index).is_visible()]
+                panel = visible_panels[0] if len(visible_panels) == 1 else None
+            if panel is None:
+                snapshot = store.record_attempt(now=now, reason='PORTFOLIO_PANEL_UNAVAILABLE')
+                return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+            observation = extract_portfolio_tables(panel, retrieved_at=now)
+            if observation.get('connection_state') != 'AVAILABLE':
+                snapshot = store.record_attempt(
+                    now=now, reason=observation.get('reason') or 'PORTFOLIO_LAYOUT_UNSUPPORTED')
+                return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+            merged = merge_observation(store.read(), observation, attempted_at=now)
+            store.write(merged)
+            return {
+                'state': merged['connection_state'],
+                'accounts': merged['accounts']['state'],
+                'positions': merged['positions']['state'],
+                'working_orders': merged['working_orders']['state'],
+                'retrieved_at': merged['retrieved_at'],
+            }
+        finally:
+            if original_tab.count() == 1:
+                if original_tab.get_attribute('aria-selected') != 'true':
+                    _activate(original_tab)
+
+    def _schedule_portfolio(self, queue, now_utc):
+        from .intraday_store import SAST
+        from application.portfolio_snapshot import PortfolioSnapshotStore, parse_instant
+
+        status_path = queue / 'portfolio-auto-status.json'
+        try:
+            status = json.loads(status_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            status = {}
+        if not isinstance(status, dict):
+            status = {}
+        pending = False
+        for path in queue.glob('*.json'):
+            if not re.fullmatch(r'[0-9a-f]{32}', path.stem):
+                continue
+            try:
+                command = json.loads(path.read_text(encoding='utf-8'))
+                pending = pending or (
+                    isinstance(command, dict) and command.get('kind') == 'portfolio')
+            except (OSError, ValueError):
+                continue
+        if pending:
+            return
+        now = now_utc.astimezone(timezone.utc)
+        local = now.astimezone(SAST)
+        root = getattr(self.service, 'root', None)
+        if root is None:
+            return
+        store = PortfolioSnapshotStore(root / 'runtime/portfolio/snapshot.json')
+        snapshot_exists = store.path.is_file()
+        snapshot = store.read()
+        attempted = parse_instant(snapshot.get('last_attempted_at')) if snapshot_exists else None
+        last_auto = parse_instant(status.get('last_attempted_at'))
+        last_attempt = max((value for value in (attempted, last_auto) if value), default=None)
+        regular_due = last_attempt is None or now - last_attempt >= timedelta(seconds=300)
+        priority_due = (local.weekday() < 5 and local.hour == 7 and local.minute >= 58
+                        and status.get('priority_day') != local.date().isoformat())
+        close_due = (local.weekday() < 5 and local.hour >= 17
+                     and status.get('close_day') != local.date().isoformat())
+        if not (regular_due or priority_due or close_due):
+            return
+        reasons = []
+        if priority_due:
+            reasons.append('MORNING_REPORT')
+        if close_due:
+            reasons.append('MARKET_CLOSE')
+        request = queue / f'{uuid4().hex}.json'
+        atomic_json(request, {
+            'kind': 'portfolio', 'auto': True,
+            'priority_reason': '+'.join(reasons) or 'REGULAR_REFRESH',
+            'scheduled_at': now.isoformat(),
+        })
+
+    @staticmethod
+    def _record_auto_portfolio(queue, command, result):
+        from .intraday_store import SAST
+        path = queue / 'portfolio-auto-status.json'
+        try:
+            status = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            status = {}
+        if not isinstance(status, dict):
+            status = {}
+        stamp = result.get('retrieved_at') or datetime.now(timezone.utc).isoformat()
+        local_day = datetime.now(timezone.utc).astimezone(SAST).date().isoformat()
+        status.update(last_attempted_at=stamp, last_result=result.get('state'),
+                      last_reason=command.get('priority_reason'))
+        if 'MORNING_REPORT' in command.get('priority_reason', ''):
+            status['priority_day'] = local_day
+        if 'MARKET_CLOSE' in command.get('priority_reason', ''):
+            status['close_day'] = local_day
+        atomic_json(path, status)
+
     def export_futures(self, page, root, command, *, request_id):
         """Retain a registered native futures capture in the isolated store."""
         from project_b_futures_store import ingest_verified_viewpoint_contract_capture
@@ -652,6 +802,10 @@ class ViewPointCollector:
                     self._schedule_futures(queue, datetime.now(timezone.utc))
                 except (OSError, ValueError) as exc:
                     print('Automatic futures scheduling failed', type(exc).__name__, flush=True)
+                try:
+                    self._schedule_portfolio(queue, datetime.now(timezone.utc))
+                except (OSError, ValueError) as exc:
+                    print('Portfolio scheduling failed', type(exc).__name__, flush=True)
                 pending = next_request(queue, previous_kind)
                 if pending:
                     request, command, kind = pending
@@ -680,6 +834,9 @@ class ViewPointCollector:
                                 if result is None:
                                     stage = 'export futures table'
                                     result = self.export_futures(*pinned, command, request_id=request.stem)
+                            elif kind == 'portfolio':
+                                stage = 'read visible portfolio'
+                                result = self.collect_portfolio(context)
                             else:
                                 stage = 'select pinned equity chart'
                                 pinned = _pinned_chart(context, self.service.folder, kind)
@@ -697,23 +854,41 @@ class ViewPointCollector:
                     except (Error, OSError, sqlite3.Error, ValueError, TimeoutError, KeyError, TypeError) as exc:
                         # A single failed request must not tear down the browser.
                         partial = request.with_suffix('.partial')
-                        result = (json.loads(partial.read_text(encoding='utf-8'))
-                                  if partial.exists() else {'instruments': {}})
+                        try:
+                            partial_result = (json.loads(partial.read_text(encoding='utf-8'))
+                                              if partial.exists() else {})
+                        except (OSError, ValueError):
+                            partial_result = {}
+                        result = partial_result if isinstance(partial_result, dict) else {}
                         result.update(state='REQUEST_UNAVAILABLE', error=(
                             exc.detail if isinstance(exc, ExportFailure)
                             else _failure(exc, stage)))
-                        print('Collector request failed', json.dumps(result['error']), flush=True)
+                        if kind == 'portfolio':
+                            from application.portfolio_snapshot import PortfolioSnapshotStore
+                            snapshot = PortfolioSnapshotStore(
+                                self.service.root / 'runtime/portfolio/snapshot.json'
+                            ).record_attempt(reason='PORTFOLIO_READ_FAILED')
+                            result = {'state': snapshot['connection_state'],
+                                      'reason': snapshot['reason']}
+                        print('Collector request failed',
+                              json.dumps(result.get('error', result.get('reason'))), flush=True)
                     result['request_started_at_utc'] = request_started_at_utc
                     result['request_finished_at_utc'] = datetime.now(timezone.utc).isoformat()
                     result['duration_seconds'] = round(monotonic() - request_start, 3)
                     if request.exists():
                         if command.get('auto'):
                             try:
-                                self._record_auto_futures(queue, command, result, request)
+                                if kind == 'portfolio':
+                                    self._record_auto_portfolio(queue, command, result)
+                                else:
+                                    self._record_auto_futures(queue, command, result, request)
                                 request.unlink(missing_ok=True)
                                 request.with_suffix('.partial').unlink(missing_ok=True)
                             except (OSError, ValueError) as exc:
-                                print('Automatic futures receipt failed', type(exc).__name__, flush=True)
+                                print('Automatic portfolio receipt failed'
+                                      if kind == 'portfolio'
+                                      else 'Automatic futures receipt failed',
+                                      type(exc).__name__, flush=True)
                         else:
                             atomic_json(response, result)
                 pages = context.pages

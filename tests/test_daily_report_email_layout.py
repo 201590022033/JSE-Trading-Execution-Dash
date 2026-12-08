@@ -109,6 +109,31 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertNotIn("account_id", plain + html)
         self.assertNotIn(PORTFOLIO_PLACEHOLDER, plain + html)
 
+    def test_broker_order_renders_quantity_and_separates_order_prices(self):
+        portfolio = {
+            "source_label": "SYNTHETIC FIXTURE ONLY",
+            "verified": False,
+            "broker_data": True,
+            "account_currency": "ZAR",
+            "retrieved_at": "2026-12-08T07:00:00+02:00",
+            "freshness": "FRESH",
+            "positions_state": "AVAILABLE",
+            "working_orders_state": "AVAILABLE",
+            "working_orders": [{
+                "instrument_id": "ALSI",
+                "order_type": "STOP",
+                "direction": "SELL",
+                "quantity": 1,
+                "trigger_price": 101200,
+                "limit_price": 101190,
+                "status": "WORKING",
+            }],
+        }
+        _, plain, html = render_email(_report(portfolio_status=portfolio))
+        expected = "ALSI · STOP · SELL · qty 1 · WORKING · trigger ZAR 101,200.00 / limit ZAR 101,190.00"
+        self.assertIn(expected, plain)
+        self.assertIn(expected, html)
+
     def test_news_conditions_and_candidates_use_existing_values_only(self):
         conditions = [
             {"id": "ema_uptrend", "state": "PASS"},

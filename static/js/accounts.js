@@ -1,6 +1,10 @@
 /* Broker cash is a display aggregate. This journal never places orders. */
 let connected=null, selectedAccount=null, entryId=crypto.randomUUID(), accountsBusy=false;
 const cashLabel=(value,currency)=>Number.isFinite(value)?`${currency} ${num(value)}`:'Unavailable';
+const portfolioField=(value,currency)=>Number.isFinite(value)?cashLabel(value,currency):'Unavailable';
+const tableCell=value=>`<td>${esc(value==null||value===''?'Unavailable':value)}</td>`;
+const pnlCell=(value,currency)=>`<td style="color:${Number.isFinite(value)?value<0?'#B3402F':'#1E7B4F':'#5B6478'}">${esc(portfolioField(value,currency))}</td>`;
+const metricValue=(label,value,currency)=>label.includes('P&amp;L')&&Number.isFinite(value)?`${value>0?'+':''}${cashLabel(value,currency)}`:portfolioField(value,currency);
 function chooseAccount(key) {
   selectedAccount=key;
   $('#journal-close').hidden=true;
@@ -15,10 +19,31 @@ function renderConnected() {
     const originals=group?Object.entries(group.by_currency).map(([c,v])=>cashLabel(v,c)).join(' + '):'No connected accounts';
     return `<article class="portfolio-metric"><span>${mode==='DEMO'?'Combined demo available funds':'Real-money available funds'}</span><strong>${group?cashLabel(group.zar_total,'ZAR'):'Not connected'}</strong><small>${esc(originals)}</small>${group&&!group.complete?'<small>Incomplete: missing balance or dated FX. No total guessed.</small>':''}</article>`;
   }).join('');
-  $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.broker)} · ${esc(a.environment)} · …${esc(a.account_id.slice(-3))}</button>`).join('')+'<button role="tab" aria-selected="'+(selectedAccount==='standard-bank')+'" data-account="standard-bank">Standard Bank · not connected</button>';
+  const sb=connected.connections.find(x=>x.broker==='Standard Bank');
+  const sbAccount=connected.accounts.find(x=>x.broker==='Standard Bank'&&x.environment==='LIVE');
+  const sbTab=sbAccount?'':`<button role="tab" aria-selected="${selectedAccount==='standard-bank'}" data-account="standard-bank">Standard Bank · ${esc(sb?.state||'UNAVAILABLE')}</button>`;
+  $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.broker)} · ${esc(a.environment)} · …${esc(a.account_id.slice(-3))}</button>`).join('')+sbTab;
   $('#connected-tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>chooseAccount(b.dataset.account));
   const a=connected.accounts.find(x=>x.key===selectedAccount);
-  $('#connected-detail').innerHTML=a?`<h3>${esc(a.broker)} ${esc(a.environment)} · ${esc(a.account_name || a.account_type || 'Account')} · …${esc(a.account_id.slice(-3))}</h3><div class="portfolio-metrics"><div><span>Broker available funds</span><h2>${esc(cashLabel(a.available_funds,a.account_currency))}</h2></div><div><span>Broker balance (not equity)</span><h2>${esc(cashLabel(a.balance,a.account_currency))}</h2></div><div><span>Indicative rand equivalent</span><h2>${esc(cashLabel(a.cash_zar,'ZAR'))}</h2></div></div><p>Account read: ${esc(when(a.retrieved_at))} · ${esc(a.state)}</p>${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} · ${esc(a.conversion.source)} · ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion; dated rates up to four days old may be used across weekends.</p>`:''}${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}`:`<h3>${selectedAccount==='standard-bank'?'Standard Bank is not connected':'IG account unavailable'}</h3><p>No balance is assumed. It will contribute only after a read-only account adapter is connected and returns factual cash and currency.</p>`;
+  const isStandardBank=a?.broker==='Standard Bank';
+  const standard=isStandardBank?a.portfolio:null;
+  const rows=(standard?.positions?.rows)||[];
+  const positionFreshness=standard?.positions?.freshness||standard?.freshness;
+  const actualPositions=rows.length?`${standard.positions.state!=='AVAILABLE'||positionFreshness==='STALE'?'<p class="unavailable">Last-known positions; current position collection is incomplete or stale.</p>':''}<table class="portfolio-table"><thead><tr>${['Instrument / contract','Type','Direction','Quantity','Entry','Current','P&amp;L','Stop','Target','Status'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(p=>`<tr>${tableCell([p.instrument_id||p.instrument_name,p.contract_id,p.contract_expiry].filter(Boolean).join(' · '))}${tableCell(p.instrument_type)}${tableCell(p.direction)}${tableCell(p.quantity)}${tableCell(Number.isFinite(p.entry_price)?`${p.currency||a.account_currency||''} ${num(p.entry_price)}${p.price_unit?` ${p.price_unit}`:''}`:'Unavailable')}${tableCell(Number.isFinite(p.current_price)?`${p.currency||a.account_currency||''} ${num(p.current_price)}${p.price_unit?` ${p.price_unit}`:''}`:'Unavailable')}${pnlCell(p.unrealised_pnl,p.currency||a.account_currency)}${tableCell('Not reported')}${tableCell('Not reported')}${tableCell(p.status||'Unknown')}</tr>`).join('')}</tbody></table>`:
+    standard?.positions?.state==='AVAILABLE'?'<p>No open positions (complete broker observation).</p>':`<p class="unavailable">Open positions ${esc(standard?.positions?.reason||'not collected')}.</p>`;
+  const orderRows=(standard?.working_orders?.rows)||[];
+  const working=orderRows.length?`${standard.working_orders.state!=='AVAILABLE'||standard.working_orders.freshness==='STALE'?'<p class="unavailable">Last-known working orders; current order collection is incomplete or stale.</p>':''}<ul>${orderRows.map(o=>`<li>${esc(o.instrument_id||o.instrument_name||'Instrument unavailable')} · ${esc(o.order_type||'Order')} · ${esc(o.direction||'Direction unavailable')} · qty ${esc(o.quantity==null?'Unavailable':o.quantity)} · ${esc(o.status||'Status unavailable')} · trigger ${esc(portfolioField(o.trigger_price,a.account_currency))} · limit ${esc(portfolioField(o.limit_price,a.account_currency))}</li>`).join('')}</ul>`:standard?.working_orders?.state==='AVAILABLE'?'<p>No working orders (complete broker observation).</p>':`<p class="unavailable">Working orders ${esc(standard?.working_orders?.reason||'not collected')}.</p>`;
+  const metricFields=[
+    ['Total portfolio value',a?.total_portfolio_value],['Account balance',a?.balance],
+    ['Account equity',a?.account_equity],['Cash balance',a?.cash_balance],
+    ['Available funds',a?.available_funds],['Buying power',a?.buying_power],
+    ['Margin used',a?.margin_used],['Available margin',a?.available_margin],
+    ['Initial margin requirement',a?.initial_margin_requirement],
+    ['Unrealised P&amp;L',a?.unrealised_pnl],['Realised P&amp;L',a?.realised_pnl],
+    ['Daily P&amp;L',a?.daily_pnl],['Total P&amp;L',a?.total_pnl]
+  ];
+  const details=a?`<h3>${esc(a.broker)} ${esc(a.environment)} · ${esc(a.account_name || a.account_type || 'Account')} · …${esc(a.account_id.slice(-3))}</h3>${isStandardBank?`<div class="portfolio-metrics">${metricFields.map(([label,value])=>`<div><span>${label}</span><h2 style="color:${label.includes('P&amp;L')&&Number.isFinite(value)?value<0?'#B3402F':'#1E7B4F':'inherit'}">${esc(metricValue(label,value,a.account_currency))}</h2></div>`).join('')}</div><p>Source: ${esc(standard?.source||a.broker)} · Retrieved ${esc(when(a.retrieved_at))} · ${esc(a.freshness||a.state)}${a.valuation_at?` · Broker valuation ${esc(when(a.valuation_at))}`:''}</p>${standard?.accounts?.state&&standard.accounts.state!=='AVAILABLE'?`<p class="unavailable">Account information ${esc(standard.accounts.state.toLowerCase())}${standard.accounts.reason?`: ${esc(standard.accounts.reason)}`:''}.</p>`:''}${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}<h4>Broker-reported open positions</h4>${actualPositions}<h4>Broker-reported working orders</h4>${working}`:`<div class="portfolio-metrics"><div><span>Broker available funds</span><h2>${esc(cashLabel(a.available_funds,a.account_currency))}</h2></div><div><span>Broker balance (not equity)</span><h2>${esc(cashLabel(a.balance,a.account_currency))}</h2></div><div><span>Indicative rand equivalent</span><h2>${esc(cashLabel(a.cash_zar,'ZAR'))}</h2></div></div><p>Account read: ${esc(when(a.retrieved_at))} · ${esc(a.state)}</p>${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} · ${esc(a.conversion.source)} · ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion.</p>`:''}${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}`}`:`<h3>${selectedAccount==='standard-bank'?'Standard Bank portfolio unavailable':'IG account unavailable'}</h3><p>No balance is assumed. ${esc(sb?.reason||'No successful broker snapshot is available.')}</p>`;
+  $('#connected-detail').innerHTML=details;
   const usable=!!a&&a.environment==='DEMO'&&a.state==='AVAILABLE'&&connected.control_access;
   $('#journal-entry').querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=!usable);
   $('#journal-status').textContent=!connected.control_access?'Unlock the journal above to record and review trades.':!a?'Select an available demo account.':a.environment!=='DEMO'?'This journal accepts demo trades only.':`Selected: ${a.broker} …${a.account_id.slice(-3)}. Planned risk and net P&L use ${a.account_currency}.`;
@@ -27,7 +52,7 @@ async function refreshConnected() {
   if(accountsBusy)return;accountsBusy=true;
   try {
     connected=await api('/api/portfolio/accounts');
-    if(!selectedAccount)selectedAccount=connected.accounts[0]?.key || 'unavailable';
+    if(!selectedAccount||!connected.accounts.some(a=>a.key===selectedAccount))selectedAccount=connected.accounts[0]?.key||'standard-bank';
     renderConnected();await refreshJournal();
   } catch(e){$('#connected-totals').textContent='Connected balances unavailable: '+e.message;}
   finally{accountsBusy=false;}

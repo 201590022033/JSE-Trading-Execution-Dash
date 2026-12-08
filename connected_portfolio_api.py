@@ -16,6 +16,7 @@ def create_connected_blueprint(factory, provider=connected_snapshot):
         if not has_access():
             result = {**result, 'accounts': [a for a in result['accounts'] if a['environment'] == 'DEMO'],
                       'groups': {k: v for k, v in result['groups'].items() if k == 'DEMO'}}
+            result.pop('portfolio_snapshot', None)
         return jsonify(**result, control_access=has_access())
 
     @bp.route('/api/portfolio/accounts/<key>/trades', methods=['GET', 'POST'])

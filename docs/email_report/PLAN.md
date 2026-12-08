@@ -5,7 +5,49 @@ System tab, use the existing E: mail configuration, and complete the live
 release without disturbing Project B research, OST/ViewPoint sessions or
 broker controls.
 
-## Approved morning layout — implementation candidate, 2 December 2026
+## PB01 shared ViewPoint portfolio — 8 December 2026
+
+The PB01 implementation is in the isolated `email-report-phase2` worktree at
+base `68c9f0aa6b5e2ee56642e86b625a457b08a4dd67`. It adds one private local
+snapshot consumed by the authenticated accounts dashboard and the 08:00 email,
+plus read-only collection through the existing serialized ViewPoint browser
+owner. **Implementation is complete in the development candidate; synthetic
+browser verification is complete; native broker verification and operational
+activation are incomplete.** The collector navigates to the unique Portfolio
+worksheet, parses exact-labelled values and headed positions/orders tables,
+rejects ambiguous account identity, restores the prior worksheet, persists
+atomically, refreshes on startup and every five minutes, and prioritises the
+08:00 report at 07:58 SAST. The email reader and dashboard use the same local
+snapshot; a missing or invalid portfolio remains an unavailable report section
+instead of blocking the report. No second broker profile, order operation,
+email send, operational restart, or promotion was performed.
+
+The isolated headless Playwright/Edge browser exercised fresh, stale,
+unavailable, partial-account, confirmed-empty and uncollected-position states,
+including working-order/protective-stop display. A synthetic ViewPoint DOM test
+also verified Portfolio-tab selection, field extraction, persistent snapshot
+write and restoration of the original chart worksheet. Browser console, page,
+request and HTTP error checks were empty. Test-created server, browser context
+and browser process were closed. This does not establish native ViewPoint DOM
+compatibility.
+
+Final verification: **2,444 offline tests passed, five skipped**; **24 focused
+portfolio/browser/email tests passed**; protected artifacts **54 checked, zero
+failures**; Python compilation, `node --check`, and `git diff --check` passed.
+The no-send preview contains only synthetic data and is labelled not live:
+[HTML](../../runtime/daily-report/pb01-synthetic-no-send-preview-2026-12-08.html)
+and [plain text](../../runtime/daily-report/pb01-synthetic-no-send-preview-2026-12-08.txt).
+The HTML SHA-256 is `c2a6d99d3192804e555bf5169bb8ba9b88e0a1833b42013ffb6d90bc0455376b`.
+
+Read-only runtime metadata showed the operational collector heartbeat active
+and its retained Edge profile present, but its request protocol accepts only
+equity/futures work; it cannot safely receive a portfolio request. No portfolio
+snapshot exists in either checkout, and authentication or native account values
+were not verified. Do not send an incompatible request, launch a competing
+browser, or restart the existing owner. The precise controlled activation step
+is in [the PB01 result](PB01_PORTFOLIO_INTEGRATION_RESULT_2026-12-08.md).
+
+## Approved morning layout — implementation candidate, 2 December 2026 (historical)
 
 - [x] Replaced the technical text-dump email with the supplied compact,
   table-based 680px HTML layout and matching plain-text alternative. It shows
@@ -14,12 +56,11 @@ broker controls.
   placeholder, portfolio block, up to three cautions, and dashboard footer.
   The existing attention values and six checklist states are displayed as
   supplied; collection, scoring, and the 08:00 schedule were not changed.
-- [x] Added the optional typed PortfolioStatus object and allow-list. The
-  current collector explicitly reports PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED
-  because no read-only ViewPoint portfolio endpoint exists in this checkout.
+- [x] Added the optional typed PortfolioStatus object and allow-list.
   Manual-journal and paper-fill rows are not holdings and are not used to
-  estimate cash, exposure, or P&L. Once Project A supplies this one object,
-  the renderer fills the positions and balance panel automatically.
+  estimate cash, exposure, or P&L. The earlier
+  `PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED` note below is superseded by PB01 above;
+  native activation remains unverified.
 - [x] Kept proposed strategy changes as “No new proposals.” The existing
   research-proposal endpoint supplies per-share conditional references, not a
   strategy-change or hypothesis-change feed, so it is not presented as one.

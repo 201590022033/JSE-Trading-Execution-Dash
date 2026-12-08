@@ -16,7 +16,8 @@ from time import monotonic, sleep
 from scripts.local_runtime import process_lock
 
 FUTURES_IDS = {"ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM"}  # Exact observed chart codes.
-KINDS = {"equity", "futures"}
+KINDS = {"equity", "futures", "portfolio"}
+REQUEST_ORDER = ("equity", "futures", "portfolio")
 MAX_EXPORT_BYTES = 8 * 1024 * 1024
 FUTURES_HEADERS = ["Date", "Open", "High", "Low", "Close", "% Change",
                    "% Change vs Average", "Volume"]
@@ -48,6 +49,8 @@ def automatic_futures_slot(now_utc):
 
 def request_kind(command):
     """Legacy watch requests remain equity requests."""
+    if not isinstance(command, dict):
+        raise ValueError("ViewPoint request must be an object")
     kind = command.get("kind", "equity")
     if kind not in KINDS:
         raise ValueError("Unknown ViewPoint request kind")
@@ -56,6 +59,9 @@ def request_kind(command):
             raise ValueError("Unverified futures contract or interval")
         if "watches" in command:
             raise ValueError("Mixed equity and futures request")
+    elif kind == "portfolio":
+        if set(command) - {"kind", "auto", "priority_reason", "scheduled_at"}:
+            raise ValueError("Portfolio requests cannot carry provider data or actions")
     elif not isinstance(command.get("watches"), list):
         raise ValueError("Equity request has no watch list")
     return kind
@@ -67,7 +73,7 @@ def next_request(queue, previous_kind=None):
     A continuously arriving equity stream cannot starve futures and vice versa.
     A single browser owner invokes this while holding its profile process lock.
     """
-    buckets = {kind: [] for kind in KINDS}
+    buckets = {kind: [] for kind in REQUEST_ORDER}
     for path in queue.glob("*.json"):
         if not re.fullmatch(r"[0-9a-f]{32}", path.stem) or path.with_suffix(".result").exists():
             continue
@@ -77,11 +83,21 @@ def next_request(queue, previous_kind=None):
             buckets[kind].append((path.stat().st_mtime_ns, path.name, path, command))
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
-    available = [kind for kind in KINDS if buckets[kind]]
+    morning_priority = [
+        item for item in buckets["portfolio"]
+        if "MORNING_REPORT" in item[3].get("priority_reason", "")
+    ]
+    if morning_priority:
+        _, _, path, command = min(morning_priority)
+        return path, command, "portfolio"
+    available = [kind for kind in REQUEST_ORDER if buckets[kind]]
     if not available:
         return None
-    if len(available) == 2 and previous_kind in available:
-        selected = next(kind for kind in available if kind != previous_kind)
+    if len(available) > 1 and previous_kind in available:
+        start = (REQUEST_ORDER.index(previous_kind) + 1) % len(REQUEST_ORDER)
+        selected = next(REQUEST_ORDER[(start + offset) % len(REQUEST_ORDER)]
+                        for offset in range(len(REQUEST_ORDER))
+                        if REQUEST_ORDER[(start + offset) % len(REQUEST_ORDER)] in available)
     else:
         selected = min(available, key=lambda kind: min(buckets[kind])[:2])
     _, _, path, command = min(buckets[selected])

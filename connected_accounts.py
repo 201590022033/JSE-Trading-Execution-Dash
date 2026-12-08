@@ -98,6 +98,40 @@ def connected_snapshot():
     accounts = []
     if status.get('state') == 'AVAILABLE' and status.get('account'):
         accounts.extend(status.get('accounts') or [status['account']])
+    from application.portfolio_snapshot import PortfolioSnapshotStore, freshness
+    portfolio = PortfolioSnapshotStore().report_status()
+    portfolio_freshness = freshness(portfolio)
+    account_section = portfolio.get('accounts', {})
+    account_freshness = account_section.get('freshness', portfolio_freshness)
+    portfolio_rows = account_section.get('rows', [])
+    for row in portfolio_rows:
+        if not row.get('account_id'):
+            continue
+        accounts.append({
+            'broker': 'Standard Bank',
+            'environment': 'LIVE',
+            'account_id': row.get('account_id'),
+            'account_name': row.get('account_label'),
+            'account_type': row.get('account_type'),
+            'account_currency': row.get('currency'),
+            'available_funds': row.get('available_funds'),
+            'balance': row.get('account_balance'),
+            'cash_balance': row.get('cash_balance'),
+            'total_portfolio_value': row.get('total_portfolio_value'),
+            'account_equity': row.get('account_equity'),
+            'buying_power': row.get('buying_power'),
+            'margin_used': row.get('margin_used'),
+            'available_margin': row.get('available_margin'),
+            'initial_margin_requirement': row.get('initial_margin_requirement'),
+            'unrealised_pnl': row.get('unrealised_pnl'),
+            'realised_pnl': row.get('realised_pnl'),
+            'daily_pnl': row.get('daily_pnl'),
+            'total_pnl': row.get('total_pnl'),
+            'valuation_at': row.get('valuation_at'),
+            'retrieved_at': row.get('retrieved_at') or portfolio.get('retrieved_at'),
+            'freshness': account_freshness,
+            'portfolio': portfolio,
+        })
     rates = {}
     if any(a.get('account_currency') == 'USD' for a in accounts):
         try:
@@ -105,10 +139,16 @@ def connected_snapshot():
         except Exception:
             pass  # Cash stays in USD; no invented FX fallback.
     result = aggregate(accounts, rates, now=datetime.now(timezone.utc))
+    standard_bank_state = (
+        portfolio_freshness if portfolio.get('last_successful_at')
+        else portfolio.get('connection_state', 'UNAVAILABLE')
+    )
     result['connections'] = [
         {'broker': 'IG', 'state': status.get('state', 'UNAVAILABLE'), 'environment': 'DEMO'},
-        {'broker': 'Standard Bank', 'state': 'NOT_CONNECTED', 'environment': 'LIVE'},
+        {'broker': 'Standard Bank', 'state': standard_bank_state, 'environment': 'LIVE',
+         'reason': portfolio.get('reason')},
     ]
+    result['portfolio_snapshot'] = portfolio
     return result
 
 

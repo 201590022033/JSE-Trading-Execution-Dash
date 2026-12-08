@@ -1,8 +1,8 @@
 """Compact, email-safe morning report presentation.
 
 The report values are prepared by report.py; this module only selects and
-formats existing values. Portfolio values pass through from Project A and are
-never inferred from a scenario, journal, or paper fill.
+formats existing values. Portfolio values come from the retained broker
+snapshot and are never inferred from a scenario, journal, or paper fill.
 """
 from datetime import datetime
 from html import escape, unescape
@@ -14,8 +14,7 @@ from .portfolio_contract import PortfolioStatus, clean_portfolio_status as _port
 
 
 PORTFOLIO_PLACEHOLDER = (
-    "Not connected yet. Open positions, exposure and day P&L will appear "
-    "here when Project A is live."
+    "Portfolio snapshot unavailable. No balance or position is assumed."
 )
 
 CONDITION_ORDER = (
@@ -113,7 +112,43 @@ def _signed_r(value):
     return f"{sign}{abs(number):g}R"
 
 
-def _portfolio_html(portfolio_status):
+def _sast_stamp(value):
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return "Unavailable"
+        return parsed.astimezone(SAST).strftime("%Y-%m-%d %H:%M:%S SAST")
+    except (AttributeError, TypeError, ValueError):
+        return "Unavailable"
+
+
+def _broker_money(value, currency):
+    number = _number(value)
+    if number is None:
+        return "Unavailable"
+    return f"{currency or 'Currency unavailable'} {number:,.2f}"
+
+
+def _broker_order_text(order, currency):
+    details = []
+    for key in ("instrument_id", "order_type", "direction"):
+        text = _text(order.get(key), 80)
+        if text:
+            details.append(text)
+    if _number(order.get("quantity")) is not None:
+        details.append("qty " + _display_qty(order.get("quantity")))
+    status = _text(order.get("status"), 80)
+    if status:
+        details.append(status)
+    prices = []
+    if _number(order.get("trigger_price")) is not None:
+        prices.append("trigger " + _broker_money(order["trigger_price"], currency))
+    if _number(order.get("limit_price")) is not None:
+        prices.append("limit " + _broker_money(order["limit_price"], currency))
+    return " · ".join(part for part in (" · ".join(details), " / ".join(prices)) if part)
+
+
+def _portfolio_html(portfolio_status, report_session=None):
     portfolio = _portfolio_status(portfolio_status)
     if not portfolio:
         return (
@@ -122,6 +157,88 @@ def _portfolio_html(portfolio_status):
             '<tr><td style="padding:16px"><strong style="color:#1B1F2A">Portfolio status</strong>'
             '<div style="font-size:13px;color:#5B6478;padding-top:5px">'
             + escape(PORTFOLIO_PLACEHOLDER) + "</div></td></tr></table>"
+        )
+    if portfolio.get("broker_data"):
+        currency = portfolio.get("account_currency")
+        metrics = (
+            ("Total portfolio value", "account_value"),
+            ("Account balance", "account_balance"),
+            ("Account equity", "account_equity"),
+            ("Cash balance", "cash_balance"),
+            ("Available funds", "available_funds"),
+            ("Buying power", "buying_power"),
+            ("Margin used", "margin_used"),
+            ("Available margin", "available_margin"),
+            ("Initial margin requirement", "initial_margin_requirement"),
+            ("Unrealised P&amp;L", "unrealised_pnl"),
+            ("Realised P&amp;L", "realised_pnl"),
+            ("Daily P&amp;L", "day_pnl"),
+            ("Total P&amp;L", "total_pnl"),
+        )
+        metric_rows = "".join(
+            '<tr><td style="padding:4px 8px;color:#5B6478">'
+            + label + '</td><td style="padding:4px 8px;text-align:right">'
+            + escape(_broker_money(portfolio.get(key), currency)) + "</td></tr>"
+            for label, key in metrics if _number(portfolio.get(key)) is not None
+        )
+        positions = portfolio.get("open_positions") or []
+        if positions:
+            rows = "".join(
+                "<tr>" + "".join(
+                    '<td style="padding:5px;border-bottom:1px solid #E3E7EF">'
+                    + escape(_text(value, 80) or "Unavailable") + "</td>"
+                    for value in (
+                        row.get("ticker"), row.get("contract_id"), row.get("instrument_type"), row.get("direction"),
+                        _display_qty(row.get("qty")),
+                        " · ".join(item for item in (
+                            _broker_money(row.get("entry"), row.get("currency") or currency),
+                            _text(row.get("price_unit"), 40)) if item),
+                        " · ".join(item for item in (
+                            _broker_money(row.get("last"), row.get("currency") or currency),
+                            _text(row.get("price_unit"), 40)) if item),
+                        _broker_money(row.get("unrealised_pnl"), row.get("currency") or currency),
+                        row.get("status"),
+                    )
+                ) + "</tr>" for row in positions
+            )
+            positions_html = (
+                '<table width="100%" cellpadding="0" cellspacing="0"><tr>'
+                + "".join('<th align="left">' + label + "</th>" for label in
+                          ("Instrument", "Contract", "Type", "Direction", "Qty", "Entry", "Current", "P&amp;L", "Status"))
+                + "</tr>" + rows + "</table>"
+            )
+        elif portfolio.get("positions_state") == "AVAILABLE":
+            positions_html = "<p>No open positions (complete broker observation).</p>"
+        else:
+            positions_html = "<p>Open positions unavailable or not collected.</p>"
+        orders = portfolio.get("working_orders") or []
+        orders_html = ("<ul>" + "".join(
+            "<li>" + escape(_broker_order_text(item, currency)) + "</li>"
+            for item in orders
+        ) + "</ul>") if orders else (
+            "<p>No working orders (complete broker observation).</p>"
+            if portfolio.get("working_orders_state") == "AVAILABLE"
+            else "<p>Working orders unavailable or not collected.</p>"
+        )
+        session_text = ("Market report session: " + _text(report_session, 20)
+                        if report_session else "Market report session: unavailable")
+        valuation = (_sast_stamp(portfolio.get("valuation_at"))
+                     if portfolio.get("valuation_at") else "Unavailable")
+        provenance = (
+            f"<p>{escape(_text(portfolio.get('source_label'), 120) or 'Source unavailable')} · "
+            f"Retrieved {_sast_stamp(portfolio.get('retrieved_at'))} · "
+            f"Broker valuation {valuation} · "
+            f"Freshness {escape(_text(portfolio.get('freshness'), 20) or 'UNAVAILABLE')} · "
+            f"Completeness: accounts {escape(_text(portfolio.get('account_state'), 20) or 'UNAVAILABLE')}, "
+            f"positions {escape(_text(portfolio.get('positions_state'), 20) or 'UNAVAILABLE')}, "
+            f"working orders {escape(_text(portfolio.get('working_orders_state'), 20) or 'UNAVAILABLE')}</p>"
+        )
+        return (
+            '<div style="border:1px solid #D5DAE6;border-radius:8px;padding:12px">'
+            f"<p>{escape(session_text)}</p>{provenance}"
+            f"<table width=\"100%\">{metric_rows}</table>"
+            "<strong>Open positions</strong>" + positions_html
+            + "<strong>Working orders</strong>" + orders_html + "</div>"
         )
     tiles = []
     for key, label in (
@@ -300,11 +417,77 @@ def _friendly_warning(value):
     return label + separator + detail if label and separator else text
 
 
-def _portfolio_text(value):
+def _portfolio_text(value, report_session=None):
     portfolio = _portfolio_status(value)
     if not portfolio:
         return ["Portfolio status", PORTFOLIO_PLACEHOLDER]
     lines = ["Portfolio status"]
+    if portfolio.get("broker_data"):
+        currency = portfolio.get("account_currency")
+        lines.append("Market report session: " + (_text(report_session, 20) or "unavailable"))
+        for label, key in (
+            ("Total portfolio value", "account_value"),
+            ("Account balance", "account_balance"),
+            ("Account equity", "account_equity"),
+            ("Cash balance", "cash_balance"),
+            ("Available funds", "available_funds"),
+            ("Buying power", "buying_power"),
+            ("Margin used", "margin_used"),
+            ("Available margin", "available_margin"),
+            ("Initial margin requirement", "initial_margin_requirement"),
+            ("Unrealised P&L", "unrealised_pnl"),
+            ("Realised P&L", "realised_pnl"),
+            ("Daily P&L", "day_pnl"),
+            ("Total P&L", "total_pnl"),
+        ):
+            if _number(portfolio.get(key)) is not None:
+                lines.append(f"{label}: {_broker_money(portfolio[key], currency)}")
+        positions = portfolio.get("open_positions") or []
+        lines.append("Open positions")
+        if positions:
+            for row in positions:
+                instrument = _ticker(row.get("ticker")) or _text(row.get("instrument_name"), 80) or "Unavailable"
+                contract = _text(row.get("contract_id"), 60)
+                expiry = _text(row.get("contract_expiry"), 40)
+                if contract:
+                    instrument += " · contract " + contract
+                if expiry:
+                    instrument += " · expiry " + expiry
+                unit = _text(row.get("price_unit"), 40)
+                lines.append(
+                    f"{instrument} · {_text(row.get('instrument_type'), 40) or 'Type unavailable'} · "
+                    f"{_text(row.get('direction'), 20) or 'Direction unavailable'} · "
+                    f"qty {_display_qty(row.get('qty'))} · "
+                    f"entry {_broker_money(row.get('entry'), row.get('currency') or currency)}"
+                    f"{' ' + unit if unit else ''} · "
+                    f"current {_broker_money(row.get('last'), row.get('currency') or currency)}"
+                    f"{' ' + unit if unit else ''} · "
+                    f"P&L {_broker_money(row.get('unrealised_pnl'), row.get('currency') or currency)} · "
+                    f"{_text(row.get('status'), 40) or 'Status unavailable'}"
+                )
+        elif portfolio.get("positions_state") == "AVAILABLE":
+            lines.append("No open positions (complete broker observation).")
+        else:
+            lines.append("Open positions unavailable or not collected.")
+        lines.append("Working orders")
+        orders = portfolio.get("working_orders") or []
+        if orders:
+            for row in orders:
+                lines.append(_broker_order_text(row, currency))
+        elif portfolio.get("working_orders_state") == "AVAILABLE":
+            lines.append("No working orders (complete broker observation).")
+        else:
+            lines.append("Working orders unavailable or not collected.")
+        lines.append(
+            f"Source: {_text(portfolio.get('source_label'), 120) or 'Unavailable'} · "
+            f"retrieved {_sast_stamp(portfolio.get('retrieved_at'))} · "
+            f"broker valuation {_sast_stamp(portfolio.get('valuation_at')) if portfolio.get('valuation_at') else 'Unavailable'} · "
+            f"Freshness {_text(portfolio.get('freshness'), 20) or 'UNAVAILABLE'} · "
+            f"Completeness: accounts {_text(portfolio.get('account_state'), 20) or 'UNAVAILABLE'}, "
+            f"positions {_text(portfolio.get('positions_state'), 20) or 'UNAVAILABLE'}, "
+            f"working orders {_text(portfolio.get('working_orders_state'), 20) or 'UNAVAILABLE'}"
+        )
+        return lines
     tiles = (
         ("Account value", "account_value"),
         ("Cash", "cash"),
@@ -553,8 +736,8 @@ def render_email(report):
     )
 
     add_section(5, "Portfolio Status")
-    plain.extend(_portfolio_text(portfolio))
-    html_parts.append('<tr><td style="padding:0 8px">' + _portfolio_html(portfolio) + "</td></tr>")
+    plain.extend(_portfolio_text(portfolio, report.get("session")))
+    html_parts.append('<tr><td style="padding:0 8px">' + _portfolio_html(portfolio, report.get("session")) + "</td></tr>")
 
     if warnings:
         caution = "; ".join(

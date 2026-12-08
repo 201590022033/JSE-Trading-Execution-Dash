@@ -53,15 +53,78 @@ def read(path, timeout=None, journal_token=None):
         return {'state': 'UNAVAILABLE', 'reason': 'LOCAL_ENDPOINT_UNAVAILABLE'}
 
 
+def read_portfolio_status():
+    """Read the retained snapshot only; this path never starts a broker browser."""
+    from application.portfolio_snapshot import PortfolioSnapshotStore
+
+    snapshot = PortfolioSnapshotStore().report_status()
+    if not snapshot.get("last_successful_at"):
+        return {"state": "UNAVAILABLE", "reason": "PORTFOLIO_SNAPSHOT_UNAVAILABLE"}
+    account_section = snapshot.get("accounts", {})
+    account_rows = account_section.get("rows", [])
+    account = account_rows[0] if account_rows else {}
+    positions_section = snapshot.get("positions", {})
+    orders_section = snapshot.get("working_orders", {})
+    positions = []
+    if positions_section.get("state") in {"AVAILABLE", "PARTIAL"}:
+        for row in positions_section.get("rows", []):
+            positions.append({
+                "ticker": row.get("instrument_id") or row.get("instrument_name"),
+                "instrument_name": row.get("instrument_name"),
+                "instrument_type": row.get("instrument_type"),
+                "direction": row.get("direction"),
+                "qty": row.get("quantity"),
+                "entry": row.get("entry_price"),
+                "last": row.get("current_price"),
+                "market_value": row.get("market_value"),
+                "notional_exposure": row.get("notional_exposure"),
+                "unrealised_pnl": row.get("unrealised_pnl"),
+                "margin_allocated": row.get("margin_allocated"),
+                "currency": row.get("currency"),
+                "price_unit": row.get("price_unit"),
+                "contract_id": row.get("contract_id"),
+                "contract_expiry": row.get("contract_expiry"),
+                "opened_at": row.get("opened_at"),
+                "status": row.get("status"),
+            })
+    data = {
+        "broker_data": True,
+        "source_label": snapshot.get("source"),
+        "connection_state": snapshot.get("connection_state"),
+        "freshness": snapshot.get("accounts", {}).get("freshness") or snapshot.get("freshness"),
+        "retrieved_at": (snapshot.get("accounts", {}).get("last_successful_at")
+                         or account.get("retrieved_at")
+                         or snapshot.get("last_successful_at")),
+        "valuation_at": account.get("valuation_at"),
+        "account_currency": account.get("currency"),
+        "verified": True,
+        "account_value": account.get("total_portfolio_value"),
+        "account_balance": account.get("account_balance"),
+        "account_equity": account.get("account_equity"),
+        "cash": account.get("cash_balance"),
+        "cash_balance": account.get("cash_balance"),
+        "available_funds": account.get("available_funds"),
+        "buying_power": account.get("buying_power"),
+        "margin_used": account.get("margin_used"),
+        "available_margin": account.get("available_margin"),
+        "initial_margin_requirement": account.get("initial_margin_requirement"),
+        "unrealised_pnl": account.get("unrealised_pnl"),
+        "realised_pnl": account.get("realised_pnl"),
+        "day_pnl": account.get("daily_pnl"),
+        "total_pnl": account.get("total_pnl"),
+        "account_state": account_section.get("state", "UNAVAILABLE"),
+        "positions_state": positions_section.get("state", "UNAVAILABLE"),
+        "open_positions": positions,
+        "working_orders_state": orders_section.get("state", "UNAVAILABLE"),
+        "working_orders": orders_section.get("rows", [])
+        if orders_section.get("state") in {"AVAILABLE", "PARTIAL"} else [],
+    }
+    return {"state": "AVAILABLE", "data": data}
+
+
 def collect(session=None, journal_token=None):
     result = {'health': read(ENDPOINTS['health'], timeout=5)}
-    # Project A has not yet exposed an authenticated, read-only ViewPoint
-    # portfolio handoff. Keep the email hook explicit and empty until it does;
-    # never infer balances or holdings from journal or paper records.
-    result['portfolio_status'] = {
-        'state': 'UNAVAILABLE',
-        'reason': 'PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED',
-    }
+    result['portfolio_status'] = read_portfolio_status()
     if result['health']['state'] != 'AVAILABLE':
         return result
     readiness = read('/api/v1/daily-report/radar-ready')
