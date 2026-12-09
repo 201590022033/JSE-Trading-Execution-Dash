@@ -151,7 +151,7 @@ def _wait_for_ost_launch(context, ost_page, *, timeout_seconds):
                     continue
                 link = frame.get_by_role('link', name='ViewPoint', exact=True)
                 if link.count() == 1 and link.is_visible():
-                    link.click(timeout=2000, no_wait_after=True)
+                    _activate(link, timeout_ms=2000)
                     launched = True
                     break
         pages = context.pages
@@ -163,12 +163,15 @@ def _wait_for_ost_launch(context, ost_page, *, timeout_seconds):
 
 
 
-def _activate(locator, *, key='Enter'):
+def _activate(locator, *, key='Enter', timeout_ms=None):
     """Use the normal control, with keyboard activation if pointer input times out."""
     from playwright.sync_api import TimeoutError
 
     try:
-        locator.click(no_wait_after=True)
+        if timeout_ms is None:
+            locator.click(no_wait_after=True)
+        else:
+            locator.click(timeout=timeout_ms, no_wait_after=True)
     except TimeoutError:
         locator.focus()
         locator.press(key, no_wait_after=True)
