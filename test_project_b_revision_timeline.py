@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from flask import Flask
 
@@ -63,6 +64,20 @@ def observation(
 
 
 class RevisionTimelineSelectionTests(unittest.TestCase):
+    def test_cached_versions_and_provenance_return_independent_dictionaries(self):
+        item = observation()
+        version = item.source_version
+        with patch("project_b_revision_timeline._iso", side_effect=AssertionError("recomputed")):
+            self.assertEqual(item.source_version, version)
+
+        first = item.provenance()
+        first["capture_id"] = "caller-change"
+        with patch("project_b_revision_timeline._iso", side_effect=AssertionError("recomputed")):
+            second = item.provenance()
+        self.assertEqual(second["capture_id"], item.capture_id)
+        self.assertEqual(second["source_version"], version)
+        self.assertIsNot(first, second)
+
     def test_selects_original_before_revision_and_new_revision_after_acquisition(self):
         first = observation(close="100", at=START + timedelta(minutes=6), capture_id="first")
         revised = observation(close="101", at=START + timedelta(minutes=12), capture_id="revised")

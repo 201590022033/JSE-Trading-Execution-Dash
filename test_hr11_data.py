@@ -1,6 +1,7 @@
 import unittest
 from dataclasses import replace
 from datetime import datetime,timedelta,timezone
+from unittest.mock import patch
 from intraday_data import IntradayBar,SourcePolicy,as_of,canonical_bars,fetch_canonical
 from intraday_instruments import DataGrade
 
@@ -15,6 +16,12 @@ def bar(index=0,**changes):
     values.update(changes);return IntradayBar(**values)
 
 class DataTests(unittest.TestCase):
+    def test_record_id_is_cached_for_immutable_bars(self):
+        value=bar()
+        record_id=value.record_id
+        with patch.object(IntradayBar,'to_dict',side_effect=AssertionError('recomputed')):
+            self.assertEqual(value.record_id,record_id)
+
     def test_clock_order_and_naive_rejected(self):
         b=bar()
         for values in ({'available_time':T},{'decision_time':T},{'event_time':T.replace(tzinfo=None)},

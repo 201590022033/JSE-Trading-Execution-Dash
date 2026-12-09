@@ -1,6 +1,7 @@
 """Read-only ViewPoint chart export through a dedicated signed-in Edge profile."""
 from datetime import datetime, timezone, timedelta
 from hashlib import sha256
+from os import getpid
 import re
 from time import monotonic, sleep
 import json
@@ -121,7 +122,19 @@ def _isolated_futures_store_path(collector_folder, configured):
     collector_root = Path(collector_folder).resolve()
     if candidate == collector_root or collector_root in candidate.parents:
         return None
+    collector_checkout = _git_checkout(collector_root)
+    candidate_checkout = _git_checkout(candidate.parent)
+    if candidate_checkout is not None and candidate_checkout != collector_checkout:
+        return None
     return candidate
+
+
+def _git_checkout(path):
+    current = Path(path).resolve()
+    for parent in (current, *current.parents):
+        if (parent / '.git').exists():
+            return parent
+    return None
 
 
 def _wait_for_ost_launch(context, ost_page, *, timeout_seconds):
@@ -801,7 +814,11 @@ class ViewPointCollector:
                 try:
                     self._schedule_futures(queue, datetime.now(timezone.utc))
                 except (OSError, ValueError) as exc:
-                    print('Automatic futures scheduling failed', type(exc).__name__, flush=True)
+                    detail = (str(exc) if isinstance(exc, ValueError)
+                              and str(exc) == 'ISOLATED_FUTURES_STORE_REQUIRED'
+                              else type(exc).__name__)
+                    print('Automatic futures scheduling failed',
+                          type(exc).__name__, detail, flush=True)
                 try:
                     self._schedule_portfolio(queue, datetime.now(timezone.utc))
                 except (OSError, ValueError) as exc:
@@ -902,59 +919,134 @@ class ViewPointCollector:
             heartbeat.unlink(missing_ok=True)
 
 
+def _record_collector_lifecycle(folder, *, state, stage, started_at_utc,
+                                broker_authentication_state, exit_code=None,
+                                error_type=None, exit_reason=None):
+    atomic_json(folder / 'viewpoint-collector-lifecycle.json', {
+        'schema': 'viewpoint-collector-lifecycle-v1',
+        'state': state,
+        'stage': stage,
+        'started_at_utc': started_at_utc,
+        'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+        'process_id': getpid(),
+        'broker_authentication_state': broker_authentication_state,
+        'exit_code': exit_code,
+        'error_type': error_type,
+        'exit_reason': exit_reason,
+    })
+
+
 def setup():
     from playwright.sync_api import Error, sync_playwright
     from .service import RadarService
 
     stage = 'open dedicated browser'
     collector = ViewPointCollector(RadarService())
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    broker_authentication_state = 'UNVERIFIED'
+    exit_code = 1
+    error_type = None
+    exit_reason = 'SETUP_INCOMPLETE'
+    owner_lock_acquired = False
     try:
-        with process_lock(collector.service.folder / 'viewpoint-collector.lock'), sync_playwright() as browser:
-            context = browser.chromium.launch_persistent_context(
-                str(collector.profile), channel='msedge', headless=False, chromium_sandbox=True)
+        with process_lock(collector.service.folder / 'viewpoint-collector.lock'):
+            owner_lock_acquired = True
             try:
-                existing = [page for page in context.pages
-                            if isinstance(getattr(page, 'url', None), str)
-                            and urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
-                if len(existing) > 1:
-                    print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
-                    return 1
-                if existing and existing[0].locator('#worksheetTabs').count() == 1:
-                    print('Existing ViewPoint tab found. Reusing the signed-in browser context.', flush=True)
-                    stage = 'serve existing ViewPoint chart requests'
-                    collector.serve(context)
-                    return 0
-                page = context.pages[0] if context.pages else context.new_page()
-                stage = 'restore ViewPoint session'
-                try:
-                    page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
-                    tabs = page.locator('#worksheetTabs')
-                    tabs.wait_for(state='visible', timeout=8000)
-                    if tabs.count() == 1:
-                        print('ViewPoint session restored from the existing Edge profile.', flush=True)
-                        stage = 'serve restored ViewPoint chart requests'
-                        collector.serve(context)
-                        return 0
-                except Error:
-                    # No usable retained ViewPoint session; use the normal OST
-                    # launcher and require the owner's normal sign-in if needed.
-                    pass
-                stage = 'OST launch'
-                page.goto(OST, wait_until='domcontentloaded')
-                print('Sign in to Standard Bank OST in this Edge window. '
-                      'The script will open ViewPoint when the launcher appears. '
-                      'Open a chart in ViewPoint if needed.', flush=True)
-                if _wait_for_ost_launch(context, page, timeout_seconds=1800):
-                    print('ViewPoint chart verified. Leave this Edge window and terminal open for Radar.', flush=True)
-                    stage = 'serve chart requests'
-                    collector.serve(context)
-                    return 0
-                print('No ViewPoint chart appeared. Run setup again to retry.')
+                _record_collector_lifecycle(
+                    collector.service.folder, state='STARTING', stage=stage,
+                    started_at_utc=started_at_utc,
+                    broker_authentication_state=broker_authentication_state,
+                )
+                with sync_playwright() as browser:
+                    context = browser.chromium.launch_persistent_context(
+                        str(collector.profile), channel='msedge', headless=False,
+                        chromium_sandbox=True)
+                    try:
+                        existing = [page for page in context.pages
+                                    if isinstance(getattr(page, 'url', None), str)
+                                    and urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
+                        if len(existing) > 1:
+                            print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
+                            exit_reason = 'AMBIGUOUS_VIEWPOINT_TABS'
+                            return 1
+                        if existing and existing[0].locator('#worksheetTabs').count() == 1:
+                            print('Existing ViewPoint tab found. Reusing the signed-in browser context.', flush=True)
+                            broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                            _record_collector_lifecycle(
+                                collector.service.folder, state='PANEL_VERIFIED',
+                                stage='serve existing ViewPoint chart requests',
+                                started_at_utc=started_at_utc,
+                                broker_authentication_state=broker_authentication_state,
+                            )
+                            stage = 'serve existing ViewPoint chart requests'
+                            collector.serve(context)
+                            exit_code = 0
+                            exit_reason = 'COLLECTOR_STOPPED_CLEANLY'
+                            return 0
+                        page = context.pages[0] if context.pages else context.new_page()
+                        stage = 'restore ViewPoint session'
+                        try:
+                            page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
+                            tabs = page.locator('#worksheetTabs')
+                            tabs.wait_for(state='visible', timeout=8000)
+                            if tabs.count() == 1:
+                                print('ViewPoint session restored from the existing Edge profile.', flush=True)
+                                broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                                _record_collector_lifecycle(
+                                    collector.service.folder, state='PANEL_VERIFIED',
+                                    stage='serve restored ViewPoint chart requests',
+                                    started_at_utc=started_at_utc,
+                                    broker_authentication_state=broker_authentication_state,
+                                )
+                                stage = 'serve restored ViewPoint chart requests'
+                                collector.serve(context)
+                                exit_code = 0
+                                exit_reason = 'COLLECTOR_STOPPED_CLEANLY'
+                                return 0
+                        except Error:
+                            # No usable retained ViewPoint session; use the normal OST
+                            # launcher and require the owner's normal sign-in if needed.
+                            pass
+                        stage = 'OST launch'
+                        page.goto(OST, wait_until='domcontentloaded')
+                        print('Sign in to Standard Bank OST in this Edge window. '
+                              'The script will open ViewPoint when the launcher appears. '
+                              'Open a chart in ViewPoint if needed.', flush=True)
+                        if _wait_for_ost_launch(context, page, timeout_seconds=1800):
+                            print('ViewPoint chart verified. Leave this Edge window and terminal open for Radar.', flush=True)
+                            broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                            _record_collector_lifecycle(
+                                collector.service.folder, state='PANEL_VERIFIED',
+                                stage='serve chart requests',
+                                started_at_utc=started_at_utc,
+                                broker_authentication_state=broker_authentication_state,
+                            )
+                            stage = 'serve chart requests'
+                            collector.serve(context)
+                            exit_code = 0
+                            exit_reason = 'COLLECTOR_STOPPED_CLEANLY'
+                            return 0
+                        print('No ViewPoint chart appeared. Run setup again to retry.')
+                        exit_reason = 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                        return 1
+                    finally:
+                        context.close()
+            except (Error, OSError) as exc:
+                error_type = type(exc).__name__
+                exit_reason = 'COLLECTOR_ERROR'
+                print('Collector stopped', json.dumps(_failure(exc, stage)), flush=True)
                 return 1
             finally:
-                context.close()
+                _record_collector_lifecycle(
+                    collector.service.folder, state='EXITED', stage=stage,
+                    started_at_utc=started_at_utc,
+                    broker_authentication_state=broker_authentication_state,
+                    exit_code=exit_code, error_type=error_type,
+                    exit_reason=exit_reason,
+                )
     except (Error, OSError) as exc:
-        print('Collector stopped', json.dumps(_failure(exc, stage)), flush=True)
+        message = 'Collector stopped' if owner_lock_acquired else 'Collector owner unavailable'
+        print(message, type(exc).__name__, flush=True)
         return 1
 
 

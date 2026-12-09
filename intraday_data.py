@@ -1,6 +1,7 @@
 """Versioned completed-bar and provenance contract for offline intraday research."""
 from dataclasses import asdict,dataclass
 from datetime import datetime,timezone,date
+from functools import cached_property
 import hashlib
 import json
 import math
@@ -122,7 +123,7 @@ class IntradayBar:
             value=getattr(self,key);result[key]=None if value is None else value.isoformat()
         return result
 
-    @property
+    @cached_property
     def record_id(self):
         values=self.to_dict();values.pop('decision_time')
         return hashlib.sha256(json.dumps(values,sort_keys=True,allow_nan=False).encode()).hexdigest()

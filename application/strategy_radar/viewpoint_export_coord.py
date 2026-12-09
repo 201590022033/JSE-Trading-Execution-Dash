@@ -10,7 +10,7 @@ import csv
 import io
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from time import monotonic, sleep
 
 from scripts.local_runtime import process_lock
@@ -24,25 +24,27 @@ FUTURES_HEADERS = ["Date", "Open", "High", "Low", "Close", "% Change",
 
 
 def automatic_futures_slot(now_utc):
-    """One catch-up export per closed day, then each completed 5m market bar.
+    """One pre-open catch-up export, then each completed derivatives bar.
 
     The 20-second grace avoids requesting a bar at its exact close. Unknown
     market calendars do not create an automatic export schedule.
     """
-    from .monitor import market_status
-    from .intraday_store import SAST
+    from .intraday_store import SAST, _session
     now = now_utc.astimezone(timezone.utc)
-    state = market_status(now)
     local = now.astimezone(SAST)
-    if state == 'CALENDAR_UNVERIFIED':
+    session_day = _session(local.date())
+    if not session_day:
         return None
-    if state == 'CLOSED':
+    local_time = local.time().replace(tzinfo=None)
+    if local_time < time(8, 30):
         return 'closed:' + local.date().isoformat()
     completed_start = (now - timedelta(seconds=20)).replace(
         second=0, microsecond=0)
     completed_start -= timedelta(minutes=completed_start.minute % 5 + 5)
     local_start = completed_start.astimezone(SAST)
-    if local_start.date() != local.date() or local_start.hour < 9:
+    completed_local_time = local_start.time().replace(tzinfo=None)
+    if (local_start.date() != local.date()
+            or not time(8, 30) <= completed_local_time < time(17, 30)):
         return None
     return 'bar:' + completed_start.isoformat()
 

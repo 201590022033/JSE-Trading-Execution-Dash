@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
+from functools import cached_property
 from typing import Iterable
 from zoneinfo import ZoneInfo
 
@@ -124,7 +125,7 @@ class TimelineObservation:
         if isinstance(self.volume, bool) or not isinstance(self.volume, int) or self.volume < 0:
             raise ValueError("Timeline source volume must be a nonnegative integer.")
 
-    @property
+    @cached_property
     def source_version(self) -> str:
         body = {
             "source_id": self.source_id,
@@ -156,7 +157,8 @@ class TimelineObservation:
             self.interval_end,
         )
 
-    def provenance(self) -> dict:
+    @cached_property
+    def _provenance_payload(self) -> dict:
         return {
             "capture_id": self.capture_id,
             "source_version": self.source_version,
@@ -167,6 +169,9 @@ class TimelineObservation:
             "clock_basis": self.clock_basis,
             "ingested_at_utc": _iso(self.ingested_at_utc),
         }
+
+    def provenance(self) -> dict:
+        return dict(self._provenance_payload)
 
 
 def _clock_fields(receipt: dict, recovered_at: datetime) -> tuple:
