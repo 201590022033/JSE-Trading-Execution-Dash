@@ -2,7 +2,50 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
-## Current M6 status — 9 December 2026
+## 9 December 2026, 18:30 SAST — current targeted-release status
+
+The accepted OST launcher fallback, the read-only reader for
+`55432/trading_local_20261015`, and the dashboard restart control are deployed
+on operational `master` at `9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`.
+The running dashboard reports that loaded revision, `SHADOW`, live execution
+disabled, and operational database `localhost:5433/trading`. The existing
+startup task restarted the dashboard once; its task result is `0`. Its future
+restart preflight is verified with `-WhatIf`; the authenticated graceful
+shutdown path is covered by five focused tests, including a real local
+Werkzeug-server shutdown test.
+
+The deployed learning projection reads the retained database successfully
+with explicit read-only provenance. Its newest retained dataset is observed
+`2026-10-30T05:30:03Z` and is labelled `HISTORICAL_NOT_CURRENT`; current
+research inputs remain `UNAVAILABLE`. The existing daily local refresh task
+last ran on 9 December at 07:30:30 and returned result `2`
+(`OST_EXPORTS_EXPIRED`). Its scheduled action does not include `--upload`, and
+the stale-OST path deliberately does not upload. The 55432 reader has no
+refresh/write path; neither database was changed.
+
+| Area | Current status |
+|---|---|
+| Implementation and operational deployment | Complete for the accepted collector fallback, retained-research reader, and dashboard-only restart control at `9dcc6af`. |
+| Synthetic verification | Prior M6 browser journey remains accepted. Five focused restart-control tests passed; the live `-WhatIf` preflight left the listener unchanged. This does not verify native broker connectivity. |
+| Historical research access | Available from the intended read-only 55432 source, but historical only; observed 30 October and not current. |
+| Daily research refresh | Existing 07:30 task is preserved; last result was `OST_EXPORTS_EXPIRED`. No current observations are claimed. |
+| Native futures/equity | Not verified. No current broker authentication, collector heartbeat, or fresh ALSI/ALMI/equity persistence was established; no collector restart was attempted. |
+| Native PB01 | Not verified. No validated snapshot/read was established in this task; keep the explicit snapshot-read gate disabled. |
+| Schedules and execution boundary | Supervisor remains scheduled for 07:50:50 and the report for 08:00 on 10 December. No email or broker action occurred; submission remains manual-only. |
+| Overall M6 acceptance | Open pending native evidence and the existing formal M3/M4 acceptance; this release does not establish profitability or live operation. |
+
+The 54 protected-artifact result and earlier 41 focused tests remain accepted
+evidence and were not repeated. The detailed restart procedure and rollback
+reference are in the [integrated release procedure](PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md)
+and [operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
+**Single next executable action:** after the 10 December scheduled 07:30
+research refresh and 07:50:50 supervisor invocation, inspect one bounded set
+of receipts; if normal authentication succeeds, verify fresh ALSI/ALMI and
+equity persistence, and inspect PB01 only if a validated shared snapshot
+already exists. Do not manually rerun tasks or request another login.
+
+## M6 status snapshot before 18:30 SAST (superseded)
 
 The selective integrated candidate is implemented and synthetically verified
 in an isolated staging worktree based on operational baseline

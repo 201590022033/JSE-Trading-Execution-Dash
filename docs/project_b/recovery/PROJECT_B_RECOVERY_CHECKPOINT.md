@@ -1,5 +1,64 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026, 18:30 SAST — targeted release deployed
+
+The accepted OST launcher fallback and narrowly scoped read-only retained
+research reader are now deployed with dashboard restart control on operational
+`master`. Loaded revision and pushed operational commit:
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`. `/health` returned `ok` on port
+5000, checkout `JSE-Trading-Execution-Dash`, `SHADOW`, live execution disabled,
+and `localhost:5433/trading`. The existing one-shot
+`Trading System Local PC Startup` task was used; its last result was `0`.
+The 07:50:50 supervisor and 08:00 report schedules remain unchanged and Ready.
+
+The old dashboard predated the control endpoint and its detached console could
+not receive the earlier control signals. After confirming no established
+clients, active same-user database work, queued/running Radar jobs, monitor
+worker, supervisor run, or email run, only the positively identified legacy
+dashboard wrapper and listener were stopped once. No other process or
+scheduled-task definition was changed. The new
+[`restart_dashboard.ps1`](../../../scripts/restart_dashboard.ps1) performs
+bounded operational-identity and idle-work checks, requests an authenticated
+loopback drain, waits for port 5000 to release, starts the existing task, and
+verifies the new revision. It counts active HTTP requests rather than idle
+keep-alive connections, so a passive dashboard tab is not a permanent
+deployment blocker. Its live `-WhatIf` preflight authenticated successfully
+and left the listener unchanged. The token provider is idempotent and keeps
+the token under the current user's protected LocalAppData directory; the
+token itself is not recorded here.
+
+The learning projection is `AVAILABLE` and explicitly reports read-only
+source `localhost:55432/trading_local_20261015`. The retained dataset remains
+`LOCAL_DATA_RECEIVED` / `HISTORICAL_NOT_CURRENT`, observed
+`2026-10-30T05:30:03Z`; current research inputs are `UNAVAILABLE`. It is not
+live research. The existing `Trading System Local Swing Daily Data` task runs
+`trading-system-complete/scripts/collect_swing_data.py` at 07:30. Its 9
+December run returned result `2` (`OST_EXPORTS_EXPIRED`); the scheduled action
+has no `--upload` argument, and its stale OST branch deliberately does not
+upload. That task is the existing local daily source-refresh mechanism, not a
+writer to the read-only 55432 database. No refresh or database write was
+started here.
+
+The collector startup fallback and reader implementation are deployed, but
+there is still no verified current broker authentication, collector heartbeat,
+fresh ALSI/ALMI or equity collection, or native PB01 snapshot. The supervisor
+remains available for its next scheduled invocation; it was not manually
+restarted. No email, login, manual export, database mutation, or broker action
+occurred. Five dashboard-control unit tests passed; the token helper was
+repeated successfully, relevant PowerShell files parsed, the restart
+`-WhatIf` check passed, and the operational release diff passed `git diff
+--check`. Previously accepted 41 focused tests and 54 protected-artifact
+checks were preserved, not repeated. The operational branch was pushed
+normally; a verified rollback bundle of `9dcc6af` was retained locally
+(SHA-256 `808DF0123A4334241EB866EC62EE9015091A0F633563D7709013FBD9FFEF33AF`).
+
+**Single next executable action:** after the 10 December 07:30 daily refresh
+and 07:50:50 supervisor have run normally, inspect one bounded set of their
+receipts; if the existing collector authenticates normally, verify fresh
+ALSI/ALMI and equity persistence, and inspect PB01 only if a validated shared
+snapshot already exists. Do not manually rerun either task or request another
+login.
+
 ## 9 December 2026, 16:41 SAST — OST launcher timeout and retained research access
 
 The one supervisor invocation remains the only operational collector attempt.
