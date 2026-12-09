@@ -27,6 +27,22 @@ must explicitly clear the process opt-out while mocking the file loader; they
 must never read real secrets. The canonical regression runner sets the opt-out.
 Broker authentication protocol and endpoint logic are unchanged.
 
+For loopback `/health` requests, runtime diagnostics include the checkout name
+and path fingerprint, configured commit when present, listener configuration,
+sanitized database host/port/name, and the collector lifecycle/authentication
+labels plus heartbeat-file time. Credentials, URL options, process IDs and
+collector error text are omitted; non-loopback health responses retain the
+existing public shape. These fields describe configuration and retained
+collector state, not successful native collection.
+
+The isolated `run_local_pc.py dashboard` and `cycle` launch paths verify that
+the configured database matches the private local-cluster identity and that
+its runtime directory resolves inside the same checkout. Dashboard startup
+also performs a read-only connection identity check and requires a loopback
+listener. This validation is scoped to the isolated local launcher; it does
+not add a global application-mode gate or change the separate `.env.local`
+operational launcher.
+
 Web/worker persistence reads process configuration; it does not load `.env`
 implicitly. Runtime reliability uses the same repository. The old standalone
 research `reliability.db` is left untouched, not automatically migrated. Network

@@ -41,6 +41,42 @@ class RailwayFoundationTests(unittest.TestCase):
         self.assertEqual(response.get_json()["database"], "CONFIGURED_POSTGRES")
         self.assertNotIn("secret", response.get_data(as_text=True))
 
+    def test_health_runtime_identity_is_loopback_only_and_sanitized(self):
+        secret_url = "postgresql://runtime-user:synthetic-secret@127.0.0.1:55432/local_db?options=synthetic"
+        runtime = {
+            "checkout": "isolated-checkout",
+            "checkout_fingerprint": "0123456789abcdef",
+            "revision": "abcdef0123456789",
+            "revision_state": "AVAILABLE",
+            "mode": "RESEARCH",
+            "configured_listener": {"host": "127.0.0.1", "port": 5000},
+            "database": {
+                "state": "CONFIGURED", "backend": "postgresql",
+                "host": "127.0.0.1", "port": 55432, "database": "local_db",
+            },
+        }
+        collector = {
+            "lifecycle_state": "NOT_REPORTED",
+            "broker_authentication_state": "UNVERIFIED",
+            "heartbeat_state": "MISSING",
+            "heartbeat_updated_at": None,
+        }
+        with patch.dict(os.environ, {"APP_MODE": "RESEARCH", "DATABASE_URL": secret_url}, clear=False), \
+                patch('app.runtime_repository') as factory, \
+                patch('app.runtime_identity', return_value=runtime), \
+                patch('app.collector_runtime_status', return_value=collector):
+            factory.return_value.readiness.return_value = {"state": "AVAILABLE"}
+            local = self.client.get("/health")
+            remote = self.client.get("/health", environ_overrides={"REMOTE_ADDR": "192.0.2.1"})
+
+        self.assertIn("runtime_identity", local.get_json())
+        self.assertIn("collector", local.get_json())
+        self.assertNotIn("runtime_identity", remote.get_json())
+        self.assertNotIn("collector", remote.get_json())
+        self.assertNotIn("runtime-user", local.get_data(as_text=True))
+        self.assertNotIn("synthetic-secret", local.get_data(as_text=True))
+        self.assertNotIn("synthetic", local.get_data(as_text=True))
+
     def test_configured_but_unavailable_database_is_not_healthy(self):
         with patch.dict(os.environ,{'APP_MODE':'RAILWAY','DATABASE_URL':'postgresql://synthetic-secret@invalid/db'}), patch('app.runtime_repository') as factory:
             factory.return_value.readiness.return_value={'backend':'postgresql','state':'UNAVAILABLE'}
