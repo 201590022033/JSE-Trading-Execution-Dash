@@ -1,5 +1,6 @@
-import unittest
+import sqlite3
 import tempfile
+import unittest
 from pathlib import Path
 
 from flask import Flask
@@ -168,6 +169,32 @@ class ProjectBReplayTests(unittest.TestCase):
         restarted.register_blueprint(paper_workspace)
         after_restart = restarted.test_client().get("/api/project-b/reports").get_json()["reports"]
         self.assertEqual(after_restart, reports)
+
+    def test_reports_read_empty_store_during_schema_initialization(self):
+        path = Path(self.app.config["PROJECT_B_STORE_PATH"])
+        path.touch()
+
+        response = self.client.get("/api/project-b/reports")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["reports"], [])
+        self.assertEqual(path.stat().st_size, 0)
+
+    def test_reports_read_fails_closed_for_partial_store_schema(self):
+        path = Path(self.app.config["PROJECT_B_STORE_PATH"])
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute("CREATE TABLE project_b_positions (replay_id TEXT PRIMARY KEY)")
+        finally:
+            connection.close()
+
+        response = self.client.get("/api/project-b/reports")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.get_json()["error"],
+            "Isolated replay storage is unavailable; no record was confirmed.",
+        )
 
     def test_replay_store_rejects_changed_selection_under_stale_identity(self):
         packet = self.client.get(

@@ -379,10 +379,21 @@ class ProjectBStore:
         if connection is None:
             return []
         try:
-            rows = connection.execute(
-                "SELECT replay_id,trade_id,recorded_at,payload_json,payload_sha256 "
-                "FROM project_b_reports ORDER BY recorded_at DESC"
-            ).fetchall()
+            try:
+                rows = connection.execute(
+                    "SELECT replay_id,trade_id,recorded_at,payload_json,payload_sha256 "
+                    "FROM project_b_reports ORDER BY recorded_at DESC"
+                ).fetchall()
+            except sqlite3.OperationalError as exc:
+                if "no such table: project_b_reports" not in str(exc):
+                    raise
+                initialized_tables = connection.execute(
+                    "SELECT 1 FROM sqlite_master "
+                    "WHERE type='table' AND name GLOB 'project_b_*' LIMIT 1"
+                ).fetchone()
+                if initialized_tables is not None:
+                    raise
+                return []
             result = []
             for row in rows:
                 packet = json.loads(row["payload_json"])

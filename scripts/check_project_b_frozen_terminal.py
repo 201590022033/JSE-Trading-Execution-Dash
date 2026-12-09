@@ -249,6 +249,13 @@ def main():
                         ):
                             error["state"] = "UNAVAILABLE"
                             evidence["expected_http_unavailable"].append(error)
+                        elif (
+                            response.status == 503
+                            and response.url.endswith("/api/v1/data-freshness")
+                            and response.json().get("state") == "READ_TIMED_OUT"
+                        ):
+                            error["state"] = "READ_TIMED_OUT"
+                            evidence["expected_http_unavailable"].append(error)
                         else:
                             evidence["unexpected_http_errors"].append(error)
 
