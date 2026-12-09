@@ -1,5 +1,148 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026 — Database, dashboard, and supervisor reconciliation
+
+This follow-up supersedes the earlier “single database authority remains
+undetermined” and “do not start/restart the collector” statements below. It
+does not merge or restore over either PostgreSQL database. The comparison
+connections were read-only; no DDL, migration, or direct database write was
+performed by this recovery.
+
+### Database ownership and retained records
+
+Both databases have the same 27 public tables, six migrations, and matching
+migration checksums. Their cluster identifiers and record lineages differ.
+Their shared table inventory is:
+
+`adaptive_evidence`, `adaptive_evidence_contributions`, `audit_log`,
+`clustered_events`, `document_analyses`, `documents`, `documents_v2`,
+`evidence_records`, `intelligence_snapshots`, `market_narratives`,
+`observations`, `outcome_labels`, `paper_accounts`, `paper_record_archives`,
+`paper_records`, `postgres_schema_migrations`, `provenance_edges`,
+`reliability_outcomes`, `reliability_sources`, `shadow_decisions`,
+`source_policies`, `strategy_definitions`, `strategy_record_refs`,
+`ticker_selections`, `watchlists`, `worker_jobs`, and `worker_status`.
+
+| Record family | PostgreSQL 5433 / `trading` | PostgreSQL 55432 / `trading_local_20261015` |
+|---|---:|---:|
+| `paper_records` | 5,237 | 19,061 |
+| `market_narratives` | 112 | 174 |
+| `paper_accounts` | 10 | 10 |
+| `source_policies` | 19 | 19 |
+| `audit_log` | 14 | 19 |
+| `strategy_definitions` / `strategy_record_refs` | 0 / 0 | 4 / 64 |
+| `worker_jobs` / `worker_status` | 0 / 0 | 10 / 12 |
+| `reliability_sources` / `reliability_outcomes` | 0 / 0 | 1 / 1 |
+| `observations` / `shadow_decisions` / `clustered_events` | 0 / 0 / 0 | 0 / 0 / 0 |
+
+Stored timestamp ranges (ISO timestamps below are UTC; explicit `+02`
+timestamps are SAST):
+
+- `paper_records.available_at`: 5433,
+  `2026-10-19T08:11:00.122025Z`–`2026-12-09T10:06:56.526748Z`; 55432,
+  `2026-10-05T09:07:06.330504Z`–`2026-12-09T10:06:26.883809Z`.
+- `market_narratives.generated_at`: 5433,
+  `2026-09-18T13:04:15.272248Z`–`2026-12-09T10:37:39.674070Z`; 55432,
+  `2026-10-15T12:30:01.750465Z`–`2026-12-03T14:51:32.201457Z`.
+- `audit_log.occurred_at`: 5433, 18 Sep 15:48:11–15:48:30 +02; 55432,
+  15 Oct 09:22:34–19 Oct 13:21:00 +02.
+- `source_policies.created_at`/`updated_at`: 5433,
+  `2026-09-18 14:57:32`–`2026-11-10 09:11:34` +02; 55432,
+  `2026-10-15 09:22:34`–`2026-10-19 13:21:00` +02. The 55432
+  `worker_jobs` and `worker_status` were last updated
+  `2026-10-29 10:46:49` +02. Strategy definitions/references have no date
+  field suitable for ordering them as “latest”.
+
+Neither PostgreSQL database contains OHLCV rows, backtest results, signal
+history, or dedicated position/journal tables. The market-data tables
+`observations` and `shadow_decisions` are empty in both. `documents`,
+`documents_v2`, `evidence_records`, and `clustered_events` are also empty;
+news-like narrative records are the 112/174 `market_narratives` above.
+Therefore there is no earliest/latest market-data date in either PostgreSQL
+database. The separate retained futures SQLite store remains historical
+evidence only (2,545 bars, 130 capture receipts, SHA-256
+`49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`).
+
+Record-key comparison found 4,912 shared paper-record keys, 325 keys unique
+to 5433 and 14,149 unique to 55432; two shared records differ in content.
+All 112 narratives in 5433 and 174 in 55432 are distinct. Four account IDs
+overlap; all 19 shared source-policy IDs have different contents. Shared
+SENS source/attempt/result records matched; 5433 has 38 SENS bridge receipts,
+while the 55432 research lineage has 37 newer Hermes inputs plus its distinct
+strategy/worker history.
+
+The evidence supports **per-lane authority, not a single replacement
+database**: 5433 is the SHADOW/calendar/SENS-bridge lane; 55432 is the local
+RESEARCH/radar history lane. Before this transition the owner-facing dashboard
+used the 55432 research configuration. It now uses the documented 5433 SHADOW
+configuration. Keep both stores and their unique records. The separate
+PostgreSQL 17 service on 5432 remains unclassified because its configured
+role was rejected; no further credential attempt was made.
+
+### Runtime and native status
+
+The existing `Trading System Local PC Startup` task now invokes
+`scripts/start_dashboard.ps1 -Background -JoinLocalMacroEvents`; its logon
+trigger and interactive limited-user context were preserved. The old dashboard
+was stopped with one `CTRL_BREAK_EVENT` only after confirming zero connected
+clients and that its console group contained only the identified dashboard
+parent/child and the temporary control helper. No Edge process was signalled.
+The task was started once. At 15:51 SAST, port 5000 `/health` returned 200:
+`SHADOW`, `localhost:5433/trading`, revision
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6`, and `live_execution=false`.
+The post-change task XML backup is
+`%LOCALAPPDATA%\JSE-M6-activation\20261209-1530SAST\dashboard-startup-operational-launcher.xml`
+(SHA-256 `54D7525297AE4C009535DF1D98BE84B3E0590DECCF3EDEC40F601646B6BD0B5E`).
+
+The existing `JSE ViewPoint Collector Supervisor` remains a single task under
+the interactive limited-user context, using the operational `.venv` and
+dedicated Edge profile. Its daily 07:50 SAST boundary, `PT5M` repetition for
+`PT10H`, `StartWhenAvailable`, `IgnoreNew`, `PT2M` limit, and battery settings
+were preserved. Two installer runs were idempotent and produced the same task
+XML SHA-256 `2C3B03EC596D92F654C5E111B45136EA8F69FB303F42DC684B3F8517607D85B8`.
+The task was invoked once at 15:53 SAST and returned `0x00000000` because the
+supervisor completed its decision. Its receipt was `START_REQUIRED`,
+`collector_owner=FREE`, `edge_state=UNRELATED_EDGE_PRESENT`,
+`heartbeat=MISSING`, and authentication `UNVERIFIED`; it launched setup PID
+once. The collector then exited with code 1, `stage=OST launch`,
+`error_type=TimeoutError`, before login or a ViewPoint panel was verified.
+There is no collector process, dedicated-profile Edge process, or heartbeat
+now. One bounded automatic retry remains possible after the 30-minute
+cooldown; no manual retry or login was attempted.
+
+The 07:30 equity task's prior exit code 2 is confirmed as
+`OST_EXPORTS_EXPIRED`: source data was last acquired 30 Oct and its five
+series ended 29 Oct, so the four-day freshness guard rejected it. No concrete
+equity-code defect was found, and the task was not rerun or changed.
+
+PB01 implementation is integrated and the dashboard and 08:00 report read
+the same `PortfolioSnapshotStore` file. No validated
+`runtime/portfolio/snapshot.json` exists. The previous no-send report preview
+rendered the portfolio as unavailable; the 08:00 task remains `Ready`, its
+9 Dec run returned 0, and no additional or test email was sent. Native
+portfolio collection, fresh ALSI/ALMI observations, automatic chart refresh,
+and hypothesis consumption remain unverified. Broker execution remains
+manual-only.
+
+The focused supervisor/runtime/local-runtime checks previously passed 36
+tests; Project B replay/report-store checks passed 13; protected-artifact
+verification passed 54/54. The accepted full suite remains 2,483 passed and
+five skipped (before the final installer idempotence correction). The
+correction was verified by two real no-op installer runs with identical task
+XML; no unchanged full suite was rerun.
+
+Operational master `f966eb801edcbcbf4b5b793902ce90b9dcab8af6` and the
+M6 recovery branch `aae16ff0504e7f0534ac666e0b26ba74d3042280` were pushed
+normally and their remote references verified. No credentials, account
+values, runtime databases, logs, or broker exports were committed.
+
+**Single next executable task:** inspect the next naturally scheduled
+supervisor receipt once after its cooldown. If it verifies the ViewPoint panel,
+perform one read-only check of fresh ALSI/ALMI collection and, only if a
+validated snapshot already exists, confirm the shared PB01 dashboard/report
+read. Do not trigger another manual start, request a login, or perform broker
+actions.
+
 ## 9 December 2026 — M6 controlled operational activation
 
 The owner-authorized controlled transition completed on operational `master`.

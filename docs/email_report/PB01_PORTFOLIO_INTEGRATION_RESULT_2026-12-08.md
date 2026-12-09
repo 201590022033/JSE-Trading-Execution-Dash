@@ -1,6 +1,27 @@
 # PB01 shared ViewPoint portfolio — 8 December 2026
 
-## Completion status
+## 9 December operational follow-up
+
+This supersedes the 8 December statements that PB01 remained solely in an
+isolated candidate and that no operational transition had occurred.
+
+| Requirement | Current status |
+|---|---|
+| Implementation | **Integrated in the active operational dashboard/report code.** `PortfolioSnapshotStore` remains the single persistent source for the Accounts dashboard and morning report; the serialized collector has a portfolio request path. |
+| Synthetic browser verification | **Complete; retained unchanged.** Existing isolated headless tests cover fresh, stale, unavailable, partial, confirmed-empty and uncollected data, working orders, persistence, and browser error checks. |
+| Native broker verification | **Not complete.** The one authorized supervisor invocation recorded unrelated Edge as non-blocking, but collector startup timed out at OST navigation before authentication or a ViewPoint panel was verified. No portfolio request was made and no broker values were read. |
+| Operational activation | **Dashboard integration active; native portfolio read remains gated.** Dashboard health is SHADOW on `localhost:5433/trading`, with live execution disabled. The shared snapshot file is absent and the Project B snapshot-read flag remains off. |
+| Morning report | **Schedule unchanged.** The 08:00 task remains Ready and last returned 0. The previously generated no-send preview showed the portfolio as unavailable; no additional preview or email send was performed. |
+
+The collector process and task-created dedicated Edge processes exited after
+the timeout; no heartbeat or validated snapshot exists. The exact receipt,
+task configuration, database comparison, backups, and tests are recorded in
+the [M6 activation result](../m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md)
+and [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+Broker execution remains manual-only; no order or account action was
+performed, and no additional/test email was sent.
+
+## Completion status at the 8 December candidate checkpoint (historical)
 
 | Requirement | Status | Evidence |
 |---|---|---|
@@ -40,7 +61,7 @@ stop, source/retrieval time, freshness and completeness:
 
 Both files state `SYNTHETIC PB01 FIXTURE - NOT LIVE`. Neither was sent.
 
-## Native runtime assessment
+## Native runtime assessment at 10:28 SAST on 8 December (historical)
 
 Read-only metadata checks at approximately 10:28 SAST found:
 
@@ -48,10 +69,10 @@ Read-only metadata checks at approximately 10:28 SAST found:
   second old at the check), and the operational Edge profile's `Local State`
   file existed. This establishes an active collector/profile, **not** an
   authenticated ViewPoint account.
-- The operational checkout's request coordinator defines only `equity` and
-  `futures`; it does not accept `portfolio`. Sending a candidate request to it
-  would be unsupported and could leave work stranded or interfere with
-  collection, so no request was enqueued.
+- At that checkpoint, the operational request coordinator defined only
+  `equity` and `futures`; the later integrated collector adds a `portfolio`
+  request path. No native portfolio request has since been sent because the
+  one controlled startup did not verify authentication or the ViewPoint panel.
 - No portfolio snapshot exists in either the development or operational
   checkout. No real account balances, positions or working orders were read.
 - The development checkout has neither a collector heartbeat nor its own
@@ -62,7 +83,7 @@ Accordingly, native broker verification and operational activation remain
 incomplete. The synthetic DOM test validates the candidate mechanism, not the
 real ViewPoint DOM, account selector, or account labels.
 
-### Safe activation procedure (not executed)
+### Safe activation procedure recorded on 8 December (superseded)
 
 At a separately approved idle transition, selectively stage the reviewed
 candidate files into the operational checkout while preserving its existing
@@ -83,7 +104,7 @@ the selected account and extracted values against visible labelled fields,
 and verify the resulting snapshot in both dashboard and no-send email
 rendering. Do not silently restart the current owner or perform an order action.
 
-## Changed files
+## Original development-candidate files (historical)
 
 - `application/portfolio_snapshot.py`
 - `application/strategy_radar/viewpoint_portfolio.py`
@@ -104,7 +125,7 @@ rendering. Do not silently restart the current owner or perform an order action.
 - `runtime/daily-report/pb01-synthetic-no-send-preview-2026-12-08.html`
 - `runtime/daily-report/pb01-synthetic-no-send-preview-2026-12-08.txt`
 
-## Regression evidence
+## Regression evidence at the candidate checkpoint (historical)
 
 - Current focused snapshot, parser, scheduler, browser and email run:
   **24 passed**. The browser test used an isolated headless Edge context and
@@ -117,12 +138,21 @@ rendering. Do not silently restart the current owner or perform an order action.
 - Earlier retained evidence remains: the pre-final-renderer full suite passed
   2,437 tests with five skips; the post-renderer focused run passed 76 tests.
 
-The branch remains `email-report-phase2`, based on
-`68c9f0aa6b5e2ee56642e86b625a457b08a4dd67`. No commit was created.
+At that checkpoint, the development branch was `email-report-phase2`, based
+on `68c9f0aa6b5e2ee56642e86b625a457b08a4dd67`; no commit had yet been
+created there.
 
-## Single recommended next executable action
+## Recommended next action at the 8 December checkpoint (superseded)
 
 After an approved idle transition, perform the controlled single-owner
 activation described above, then complete one read-only native portfolio
 observation and verify its shared snapshot. Until that is done, do not describe
 the integration as operational.
+
+## Current single recommended next executable action
+
+Inspect the next naturally scheduled supervisor receipt once after its
+30-minute cooldown. If the ViewPoint panel is verified and a validated
+snapshot already exists, perform one bounded read-only check of that shared
+snapshot and its dashboard/report status. Do not trigger another manual start,
+request a login, send an email, or perform a broker action.

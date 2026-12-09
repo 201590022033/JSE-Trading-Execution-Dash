@@ -4,8 +4,9 @@
 - **Operational branch:** `master`
 - **Rollback baseline:** `a242c24ed34e2691d238e09270cacf2ac0e763a9`
 - **Activated Project B payload:** `15155c95cd2ab5983c00aa72da67e104805b48ec`
-- **Activated operational HEAD:** `c6057e01b1ab0ba300d7d357433836a425664e71`
-- **Push:** none
+- **Initial operational activation HEAD:** `c6057e01b1ab0ba300d7d357433836a425664e71`
+- **Current operational code HEAD:** `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`
+- **Initial activation push:** none; the later runtime recovery commit was pushed normally.
 
 ## Outcome and status
 
@@ -136,12 +137,101 @@ This report is linked from the [canonical recovery checkpoint](../project_b/reco
 [M6 acceptance record](M6_ACCEPTANCE.md), [milestone disposition](../project_b/recovery/PROJECT_B_MILESTONE_DISPOSITION.md),
 and [release procedure](PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md).
 
+## Operational runtime reconciliation follow-up — 9 December 2026
+
+The later authorized transition corrected the active dashboard launcher and
+registered supervisor behavior without merging or restoring either PostgreSQL
+database. The comparison connections were read-only; no database migration or
+direct write was performed by this recovery.
+The existing `Trading System Local PC Startup` task now invokes
+`scripts/start_dashboard.ps1 -Background -JoinLocalMacroEvents`; its logon
+trigger and interactive limited-user principal remain unchanged. The prior
+dashboard had zero established clients. Its identified console contained only
+the dashboard parent/child and a temporary control helper, so one graceful
+`CTRL_BREAK_EVENT` stopped only that dashboard. No Edge process was signalled.
+The existing task was started once after preserving its XML.
+
+At 15:51 SAST, `/health` returned 200 with `SHADOW`,
+`localhost:5433/trading`, revision
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6`, and `live_execution=false`.
+The post-change task XML backup is
+`%LOCALAPPDATA%\JSE-M6-activation\20261209-1530SAST\dashboard-startup-operational-launcher.xml`,
+SHA-256 `54D7525297AE4C009535DF1D98BE84B3E0590DECCF3EDEC40F601646B6BD0B5E`.
+The installed collector supervisor remains one daily task at 07:50 SAST,
+repeating `PT5M` for `PT10H`, under the interactive limited-user context.
+It uses `StartWhenAvailable`, `IgnoreNew`, a `PT2M` execution limit, and the
+existing operational `.venv` and dedicated Edge profile. Reinstall was
+idempotent: two runs left task XML SHA-256
+`2C3B03EC596D92F654C5E111B45136EA8F69FB303F42DC684B3F8517607D85B8`.
+
+The one manual task invocation at 15:53 SAST returned task result `0x00000000`
+and recorded `START_REQUIRED`, collector lock `FREE`, unrelated Edge present,
+heartbeat missing, and authentication `UNVERIFIED`. The setup process launched
+once. The collector exited with code 1 in stage `OST launch` with
+`TimeoutError`; it did not verify authentication or the ViewPoint panel.
+No collector, dedicated-profile Edge process, or heartbeat remains. The
+supervisor's cooldown is 30 minutes and its daily start limit is two; no
+manual retry or owner login was attempted.
+
+The 07:30 equity task's exit code 2 remains explained by expired OST exports:
+last acquisition 30 October and last bars 29 October were rejected by the
+four-day freshness guard. It was not rerun or modified.
+
+### PostgreSQL comparison and authority
+
+The bounded read-only comparison found the same 27 public tables and six
+migration checksums on both clusters, but separate cluster identifiers and
+materially different data. Both contain 10 accounts and 19 source policies.
+`5433/trading` contains 5,237 paper records, 112 narratives, 14 audit rows,
+and no strategy definitions or worker rows. `55432/trading_local_20261015`
+contains 19,061 paper records, 174 narratives, 19 audit rows, four strategy
+definitions, 64 strategy references, 10 worker jobs, 12 worker-status rows,
+and one reliability source/outcome.
+
+Stored `paper_records.available_at` spans
+`2026-10-19T08:11:00.122025Z`–`2026-12-09T10:06:56.526748Z` on 5433 and
+`2026-10-05T09:07:06.330504Z`–`2026-12-09T10:06:26.883809Z` on 55432.
+`market_narratives.generated_at` spans
+`2026-09-18T13:04:15.272248Z`–`2026-12-09T10:37:39.674070Z` on 5433 and
+`2026-10-15T12:30:01.750465Z`–`2026-12-03T14:51:32.201457Z` on 55432.
+No `observations`, `shadow_decisions`, backtest,
+signal, or dedicated position/journal rows exist in these PostgreSQL stores;
+there is no PostgreSQL market-data date range to report. Four account IDs
+and 4,912 paper-record keys overlap; 325 paper keys are unique to 5433 and
+14,149 to 55432; two shared paper records differ in content. Narrative rows
+are disjoint, and all 19 shared source-policy IDs differ in content.
+
+The historical dashboard and local RESEARCH/radar lane used 55432; the
+calendar/SENS-bridge SHADOW lane uses 5433. The current dashboard now uses
+5433 SHADOW. The evidence supports per-lane authority, not replacing or
+merging either database. Keep 55432 as the local RESEARCH/radar history and
+5433 as the SHADOW/calendar/SENS-bridge store. Neither database was modified.
+The separate PostgreSQL 17 endpoint on 5432 remains unclassified after its
+configured role was rejected; no further credential attempt was made.
+
+PB01's dashboard and email continue to read the same `PortfolioSnapshotStore`
+file. No validated snapshot is present; the existing no-send preview rendered
+an unavailable portfolio section, the morning-report task remains Ready, and
+no additional/test email was sent. Native futures and PB01 verification remain incomplete.
+The database backups, rollback bundle, and task XML exports remain in the
+existing local activation directory; the post-change dashboard task XML hash
+is recorded above.
+
+Code preservation was verified by normal pushes: operational `master`
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6` and recovery branch
+`aae16ff0504e7f0534ac666e0b26ba74d3042280`. Focused supervisor/runtime
+checks passed 36 tests, Project B replay/report-store checks passed 13, and
+the protected-artifact verifier passed 54/54. The accepted full offline suite
+remains 2,483 passed/five skipped; it was not rerun for the narrow installer
+idempotence correction. Two actual installer runs produced identical task
+XML. No credentials, runtime data, account values, logs, or raw exports were
+committed.
+
 ## Single next executable task
 
-When the existing authorized collector and normal market session next permit,
-perform one bounded read-only native verification of fresh ALSI/ALMI
-five-minute collection and, only if the existing provider has already
-produced a validated snapshot, verify the shared PB01 snapshot fields and
-freshness. Do not start or restart a collector, request another login, enable
-Project B snapshot reads before validation, or perform broker actions. Keep
-historical data labelled as historical.
+Inspect the next naturally scheduled supervisor receipt once after its
+30-minute cooldown. If the ViewPoint panel is verified, perform one bounded
+read-only check of fresh ALSI/ALMI collection and, only if a validated snapshot
+already exists, confirm the shared PB01 dashboard/report read. Do not trigger
+another manual start, request a login, enable snapshot reading before
+validation, send email, or perform broker actions.

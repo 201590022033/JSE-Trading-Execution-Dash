@@ -11,10 +11,15 @@ committed locally as `15155c95cd2ab5983c00aa72da67e104805b48ec` on branch
 `project-b-m6-release-candidate-20261209`. The owner-authorized controlled
 activation completed on operational `master` at
 `c6057e01b1ab0ba300d7d357433836a425664e71`, the payload plus its
-documentation-only follow-up. No push was made. Operational activation is
-complete; overall M6 acceptance remains open pending native verification and
-the existing formal acceptance evidence. See the
-[activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+documentation-only follow-up. A later owner-authorized runtime reconciliation
+is active at `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`; operational master
+and the M6 recovery branch were pushed normally. Dashboard activation is
+complete, but the single supervisor invocation timed out while opening OST
+before authentication or the ViewPoint panel was verified. Overall M6
+acceptance remains open pending native verification and the existing formal
+acceptance evidence. See the
+[activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md)
+and [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
 
 | Area | Evidence | Status and remaining work |
 |---|---|---|
@@ -22,10 +27,11 @@ the existing formal acceptance evidence. See the
 | Full regression | `scripts/run_tests.py`: **2,483 passed, five skipped**, 185.652 seconds, Python 3.12. The 54-artifact verifier reported **54 checked, zero failures**. The first run exposed one stale template-text assertion; it was corrected to the current label and the final full run passed. | Final offline verification passed; failure-injection log messages are expected test evidence, not test failures. |
 | Browser/network behavior | The accepted isolated journey passed as recorded below. A fresh operational headless Edge context also verified swing/Project B navigation, historical chart and controls, empty manual states, and the 12-row matrix. Non-loopback requests were absent; there were no page exceptions or unexpected request failures. Two expected 403s came from the disabled portfolio reader and one expected 404 from an unsaved position detail. | Synthetic and read-only operational checks passed. The first cold matrix computation exceeded the initial wait, then completed; a subsequent request rendered the cached 12 rows. This delay is disclosed in the [activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md). |
 | Retained data | The operational SQLite backup passed integrity/foreign-key checks and exact ordered-row parity for 2,545 bars and 130 capture receipts. Its SHA-256 remains `49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`; the source byte hash differs although logical rows match. | Historical data is available and remains labelled historical; current/live collection is not verified. |
-| Native futures | The dashboard rendered retained ALSI/ALMI observations with retained-source labels. No current five-minute collection, acquisition clock or live/delayed status was verified through the existing collector. | Pending; do not start or restart the collector or request another login. |
+| Native futures | The dashboard rendered retained ALSI/ALMI observations with retained-source labels. One authorized supervisor invocation classified unrelated Edge correctly and started the dedicated collector profile, but OST navigation timed out before authentication or a ViewPoint panel was verified. No heartbeat is present and no fresh ALSI/ALMI observation was verified. | Pending; no manual retry or login. One bounded automatic retry remains after the supervisor cooldown. |
 | Native portfolio | No validated operational PB01 snapshot was present. The explicit Project B read-only flag remains disabled and the endpoint returns 403. The no-send morning preview rendered an unavailable portfolio section without account values. | Pending; use only a validated snapshot already produced by the existing authorized provider. |
 | Morning report | The existing report rendered in a no-send preview with portfolio unavailable. Its delivery state and existing 08:00 schedule were unchanged; no email was sent. | Compatible with the missing-snapshot state; native portfolio fields remain unverified. |
-| Operational activation | The selective payload was activated on operational `master` at `c6057e01b1ab0ba300d7d357433836a425664e71` after verified backups and a controlled dashboard transition. Health returned 200 with PostgreSQL `AVAILABLE`, `SHADOW` mode and live execution disabled. PostgreSQL services remained running; the monitor lease and scheduled tasks remained present. | Complete. No push, broker action, email send, collector restart, profile change or operational promotion outside the authorized activation occurred. Rollback reference and receipts are in the [activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md). |
+| Operational activation | The selective payload was activated at `c6057e01b1ab0ba300d7d357433836a425664e71`; the dashboard launcher and supervisor installer follow-up is active at `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`. The existing login task now starts the operational SHADOW launcher. `/health` is 200 with `localhost:5433/trading` and live execution disabled. | Dashboard activation complete. Supervisor task is installed and was invoked once; collector startup ended in an OST `TimeoutError`. No database migration, merge, or direct write was performed; no broker action or additional/test email occurred, and manual-only execution remains. |
+| Database/runtime identity | Read-only comparison found the same 27 tables and six migration checksums but materially different records in `5433/trading` and `55432/trading_local_20261015`. The active owner-facing dashboard previously used 55432; calendar/SENS bridge uses 5433. | Preserve both per-lane stores; 5433 is SHADOW/calendar/SENS-bridge authority and 55432 is local RESEARCH/radar authority. No merge or single-database replacement. Full comparison is in the [canonical checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md). |
 | M3 foundation | Formal acceptance criteria and IT01–IT14 allocation were not recovered. | Open; no substitute criteria have been invented. Current source/entitlement, account terms and runtime verification remain distinct. |
 | M4 research | Retained-data replay, frozen evaluation and summary matrix are implemented and integrated. No adequate prospective or out-of-sample performance evidence exists. | Engineering evidence does not establish research acceptance, point-in-time accuracy, profitability or a trading edge. |
 | M5 assisted manual workflow | Informational worksheet, owner-entered fills, reconciliation, monitoring, manual closing, journal, local alerts and dated public references are implemented and synthetically exercised. | Authorized engineering scope complete; native broker verification remains pending, while operational activation is complete. |
@@ -61,7 +67,8 @@ the M5 work package remains recorded in the
 ### Native runtime checks still required for native verification
 
 These are not claimed complete and do not authorize a new login, competing
-session, collector restart, order action, email send or operational promotion:
+session, collector restart, order action, email send or further operational
+promotion:
 
 1. Through the existing authorized serialized collector and controlled
    read-only interface, verify the selected account identity and labelled
@@ -83,12 +90,13 @@ session, collector restart, order action, email send or operational promotion:
    order or protective stop. Operational activation is complete; it does not
    enable native snapshot reading or establish native connectivity.
 
-**Single next executable task:** when the existing authorized collector and
-normal market session permit, perform one bounded read-only verification of
-fresh ALSI/ALMI five-minute collection and, only if already available, the
-validated shared PB01 snapshot. Keep Project B snapshot reading disabled until
-the snapshot is validated. Do not request another login or start/restart a
-collector. See the [operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+**Single next executable task:** inspect the next naturally scheduled
+supervisor receipt once after its 30-minute cooldown. If the panel is verified,
+perform one bounded read-only check of fresh ALSI/ALMI observations and, only
+if a validated snapshot already exists, verify its shared dashboard/report
+read. Keep Project B snapshot reading disabled until validation; do not
+manually retry or request a login. See the
+[operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
 
 Earlier 30 November test totals and the 8 December manual-workflow evidence
 below remain historical work-package records, not the current integrated
