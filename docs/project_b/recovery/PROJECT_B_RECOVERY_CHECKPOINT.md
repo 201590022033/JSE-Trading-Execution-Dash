@@ -1,5 +1,35 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026 — runtime ownership reconciliation follow-up
+
+Read-only process, launcher and scheduled-task tracing confirmed that the
+port-5000 dashboard uses the operational source checkout through its
+`trading-system-complete` junction, but runs in `RESEARCH` mode against the
+separate PostgreSQL cluster on port 55432. The documented operational launcher
+uses `SHADOW` mode and port 5433. The two PostgreSQL clusters have distinct
+record lineages; neither was selected as authoritative, merged, or modified.
+The dashboard, scheduled tasks, collector, browser sessions and email schedule
+were not changed.
+
+The M6 recovery branch now has an unactivated development-only runtime
+diagnostic and launcher-validation change. Loopback `/health` adds sanitized
+checkout/database and collector-state details; non-loopback health remains
+unchanged. The isolated local dashboard/cycle launcher checks database
+configuration, checkout/runtime-directory consistency and the loopback
+listener. Dashboard startup verifies the connected local database read-only.
+Focused tests passed **22/22** on Python 3.12.2; compilation and
+`git diff --check` passed. The protected-artifact script could not run because
+the accepted read-only futures store is absent from this isolated checkout;
+the prior 54/54 result remains historical evidence and was not repeated by
+copying or redirecting a runtime database.
+
+The change is not operationally activated. No database or process ownership
+was altered, and native futures/portfolio collection remains unverified.
+
+**Single next executable task:** establish the authorized owner and graceful
+stop/restart procedure for port 5000; then plan a controlled activation of
+this tested follow-up without changing either database lineage.
+
 ## 9 December 2026, 14:16 SAST — targeted supervisor recovery preserved
 
 Prepared the focused supervisor/installer correction from operational baseline

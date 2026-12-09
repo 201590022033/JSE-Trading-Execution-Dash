@@ -75,3 +75,45 @@ The known 07:30 equity-task result was exit code 2 with `OST_EXPORTS_EXPIRED`; Y
 Native ALSI/ALMI collection, automatic refresh, equity recovery and PB01 retrieval remain unverified. No native session was launched and no live snapshot was read. A temporary installer mock was not completed: host policy blocked direct script invocation, and inline invocation did not provide `$PSCmdlet`. No policy was changed and no task was modified. The actual installer must still be exercised twice after safe deployment. The code and this report are preserved on GitHub branch `project-b-m6-targeted-recovery-20261209`; this is separate from operational activation.
 
 **Single next executable action:** establish the authorized process owner and graceful-stop/restart command for port 5000, then transition to the documented operational launcher and database configuration. Once the service window is safe, fast-forward the exact prepared candidate, run the same-task installer twice, and invoke the supervisor once. If normal authentication is unavailable, record that dependency without retrying.
+
+## Runtime ownership reconciliation follow-up — 9 December 2026
+
+Read-only process and launcher tracing confirmed that port 5000 runs the
+operational source checkout through the `trading-system-complete` junction,
+but uses `APP_MODE=RESEARCH` and the separate local PostgreSQL cluster on
+port 55432. The documented operational launcher uses `APP_MODE=SHADOW` and
+port 5433. Scheduled consumers are split across these clusters, and
+record-key/content comparisons confirmed materially different lineages.
+Neither cluster was designated authoritative, merged, or modified. The
+dashboard and scheduled tasks were not restarted; collector, browser, broker,
+and email state were untouched.
+
+The recovery branch now contains an unactivated follow-up:
+
+- `application/runtime_identity.py` reports sanitized checkout, listener,
+  database and collector lifecycle/heartbeat state.
+- `app.py` adds those diagnostics only to loopback `/health` responses.
+- `scripts/run_local_pc.py` validates isolated database configuration and
+  runtime-directory identity before local dashboard/cycle startup, validates
+  the configured loopback listener, and checks the connected database
+  identity read-only before launching the dashboard.
+- Focused health and local-launcher tests cover loopback scoping, sanitization,
+  mismatched database rejection and the existing runtime tests.
+
+Validation from this recovery checkout used Python 3.12.2. The targeted
+`test_runtime_identity`, `test_railway_foundation` and `test_local_runtime`
+modules passed **22/22**; Python compilation and `git diff --check` passed.
+The checkout-specific virtual environment was unavailable. The protected
+frozen-terminal check stopped before testing because its accepted read-only
+futures store is absent from this isolated checkout. No runtime store was
+copied or redirected; the previously accepted 54/54 protected-artifact result
+remains historical evidence and was not rerun.
+
+This follow-up is not in the operational runtime. The live dashboard's
+configuration mismatch remains unresolved, and native futures and PB01
+collection remain unverified. No credentials or private record contents were
+added to the change.
+
+**Single next executable action:** establish the authorized owner and graceful
+stop/restart procedure for port 5000, then perform a controlled operational
+transition only after verifying the exact launcher and database configuration.

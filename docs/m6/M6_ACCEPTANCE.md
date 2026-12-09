@@ -16,6 +16,21 @@ complete; overall M6 acceptance remains open pending native verification and
 the existing formal acceptance evidence. See the
 [activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
 
+### Runtime ownership follow-up — 9 December 2026
+
+Read-only tracing found the active port-5000 dashboard running from the
+operational source checkout but configured for `RESEARCH` and PostgreSQL port
+55432; the documented operational launcher uses `SHADOW` and port 5433.
+These clusters have distinct data lineages and remain untouched. The isolated
+M6 recovery branch adds loopback-only sanitized runtime diagnostics and
+fail-closed local-launcher identity checks; **this follow-up has not been
+operationally activated**. Focused health/launcher regressions passed 22/22,
+and Python compilation plus `git diff --check` passed. The protected frozen
+terminal check could not run because its accepted read-only futures store is
+absent from the isolated checkout; earlier 54/54 protected evidence remains
+historical. Native futures and PB01 collection remain unverified. See the
+[targeted recovery result](PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md).
+
 | Area | Evidence | Status and remaining work |
 |---|---|---|
 | Integrated application | The actual `app.py` dashboard renders the market overview and Strategy Radar, opens the dedicated Project B terminal through its direct navigation link, preserves the legacy paper-fills link, and returns to both workspaces without losing the journal. Project B's PB01 snapshot read now requires the explicit read-only configuration flag, which defaults off. | Integrated synthetic journey passed. This does not establish native account or collector connectivity. |

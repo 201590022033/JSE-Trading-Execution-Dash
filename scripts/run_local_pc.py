@@ -42,13 +42,45 @@ def start_database():
         require_cluster(row, data)
 
 
+def verify_dashboard_database(database_url, settings):
+    from scripts.bootstrap_local_postgres import require_cluster
+    import psycopg
+
+    data = FOLDER/'pgdata'
+    with psycopg.connect(
+            database_url, connect_timeout=5,
+            options='-c default_transaction_read_only=on -c statement_timeout=2500') as conn:
+        with conn.cursor() as cursor:
+            cursor.execute('SET TRANSACTION READ ONLY')
+            cursor.execute(
+                "SELECT current_setting('data_directory'), current_setting('server_version_num'), "
+                "host(inet_server_addr()), inet_server_port(), current_user, "
+                "current_setting('listen_addresses'), current_database()"
+            )
+            row = cursor.fetchone()
+    require_cluster(row[:6], data)
+    if row[6] != settings['database']:
+        raise ValueError('Dashboard connection reached an unexpected local database')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['dashboard', 'cycle', 'start-db', 'backup'])
     args = parser.parse_args()
     from ai_config import project_environment
+    from application.runtime_identity import (
+        validate_isolated_database_environment,
+        validate_loopback_listener,
+    )
     env = project_environment()
     env.update(json.loads((FOLDER/'environment.json').read_text()))
+    dashboard_settings = None
+    dashboard_listener = None
+    if args.command in ('dashboard', 'cycle'):
+        dashboard_settings = json.loads((FOLDER/'private.json').read_text())
+        validate_isolated_database_environment(env, dashboard_settings, ROOT, FOLDER)
+    if args.command == 'dashboard':
+        dashboard_listener = validate_loopback_listener(env)
     start_database()
     if args.command == 'start-db':
         return 0
@@ -73,10 +105,11 @@ def main():
             backup.with_suffix('.receipt.json').write_text(json.dumps(receipt, indent=2))
         return 0
     if args.command == 'dashboard':
+        verify_dashboard_database(env['DATABASE_URL'], dashboard_settings)
         import socket
         with socket.socket() as probe:
             probe.settimeout(1)
-            if probe.connect_ex(('127.0.0.1', 5000)) == 0:
+            if probe.connect_ex(dashboard_listener) == 0:
                 raise ValueError('Occupied dashboard port requires runtime identity verification')
         with (FOLDER/'dashboard.stdout.log').open('ab') as out, (FOLDER/'dashboard.stderr.log').open('ab') as err:
             process = subprocess.Popen([sys.executable, 'app.py'], cwd=ROOT, env=env,

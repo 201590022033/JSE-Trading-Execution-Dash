@@ -6,6 +6,7 @@ import socket
 from flask import Flask, g, jsonify, render_template, request
 from flask_socketio import SocketIO
 from werkzeug.serving import ThreadedWSGIServer
+from application.runtime_identity import collector_runtime_status, runtime_identity
 from instrument_registry import instrument_list, resolve_instrument
 from market_chart_registry import market_chart_list, MARKET_CHART_INSTRUMENTS
 from operational_intelligence import service
@@ -211,8 +212,20 @@ def health():
         try: state=application_repository().readiness()['state']
         except Exception: state='UNAVAILABLE'
         healthy=state=='AVAILABLE'
-    return jsonify(status="ok" if healthy else "degraded", application="trading-system",
-                   service="oi2", database=database, database_state=state, mode=mode, live_execution=False), (200 if healthy else 503)
+    response = {
+        "status": "ok" if healthy else "degraded",
+        "application": "trading-system",
+        "service": "oi2",
+        "database": database,
+        "database_state": state,
+        "mode": mode,
+        "live_execution": False,
+    }
+    if request.remote_addr in ("127.0.0.1", "::1"):
+        root = Path(__file__).resolve().parent
+        response["runtime_identity"] = runtime_identity(root, os.environ)
+        response["collector"] = collector_runtime_status(root)
+    return jsonify(response), (200 if healthy else 503)
 @app.get("/api/system/status")
 def status(): return jsonify(service.status())
 from application.bounded_dashboard_read import retained_read
