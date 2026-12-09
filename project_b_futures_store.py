@@ -153,7 +153,8 @@ class ProjectBFuturesStore:
                 "source_timezone", "display_timezone", "source_timestamp_semantics",
                 "availability_semantics", "volume_semantics", "price_units", "market_data_status",
                 "session_calendar_version", "data_grade", "execution_ready", "source_rows",
-                "eligible_rows", "outside_session_rows", "incomplete_rows", "zero_volume_rows", "same_session_gaps",
+                "eligible_rows", "outside_session_rows", "incomplete_rows", "zero_volume_rows",
+                "eligibility_cutoff_utc", "eligibility_clock_basis", "same_session_gaps",
             )
         }
         ingested_at = _utc_now()
@@ -287,6 +288,76 @@ class ProjectBFuturesStore:
                 "eligible_rows": row["eligible_rows"],
                 "normalized_rows": [dict(bar) for bar in stored_bars],
             }
+        finally:
+            connection.close()
+
+    def retained_captures(self, instrument_id, contract_id):
+        """Read every retained version for one exact instrument and contract."""
+        if not isinstance(contract_id, str) or not contract_id.strip():
+            raise ValueError("An explicit futures contract ID is required.")
+        connection = self._connect(write=False)
+        if connection is None:
+            return ()
+        try:
+            captures = connection.execute("""
+                SELECT * FROM futures_source_captures
+                WHERE instrument_id=? AND contract_id=?
+                ORDER BY ingested_at_utc, source_sha256
+            """, (instrument_id, contract_id)).fetchall()
+            result = []
+            for row in captures:
+                raw = bytes(row["raw_csv"])
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest != row["source_sha256"] or len(raw) != row["byte_count"]:
+                    raise ProjectBFuturesStoreError(
+                        "A retained futures capture failed its SHA-256 or byte-count check.")
+                try:
+                    provenance = json.loads(row["provenance_json"])
+                    metadata = json.loads(row["source_metadata_json"])
+                except (TypeError, json.JSONDecodeError) as exc:
+                    raise ProjectBFuturesStoreError(
+                        "A retained futures capture has invalid provenance.") from exc
+                if not isinstance(provenance, dict) or not isinstance(metadata, dict):
+                    raise ProjectBFuturesStoreError(
+                        "A retained futures capture has invalid provenance.")
+                if (metadata.get("instrument_id") != instrument_id
+                        or metadata.get("contract_id") != row["contract_id"]
+                        or metadata.get("expiry_date") != row["expiry_date"]
+                        or metadata.get("source_id") != row["source_id"]
+                        or row["interval_minutes"] != 5):
+                    raise ProjectBFuturesStoreError(
+                        "A retained futures capture has inconsistent identity.")
+                stored_bars = connection.execute("""
+                    SELECT source_row_number, instrument_id, contract_id, expiry_date,
+                           interval_minutes, interval_start_utc, interval_end_utc,
+                           open_source_units, high_source_units, low_source_units,
+                           close_source_units, volume_source_units, eligible_for_replay
+                    FROM futures_source_bars WHERE source_sha256=? ORDER BY source_row_number
+                """, (digest,)).fetchall()
+                eligible_count = sum(int(bar["eligible_for_replay"]) for bar in stored_bars)
+                if len(stored_bars) != row["source_rows"] or eligible_count != row["eligible_rows"]:
+                    raise ProjectBFuturesStoreError(
+                        "Retained normalized rows do not reconcile to their source receipt.")
+                if any(bar["instrument_id"] != instrument_id
+                       or bar["contract_id"] != row["contract_id"]
+                       or bar["expiry_date"] != row["expiry_date"]
+                       or bar["interval_minutes"] != row["interval_minutes"]
+                       for bar in stored_bars):
+                    raise ProjectBFuturesStoreError(
+                        "Retained normalized futures rows have mixed source identities.")
+                ingested = datetime.fromisoformat(row["ingested_at_utc"].replace("Z", "+00:00"))
+                result.append({
+                    "raw_bytes": raw,
+                    "provenance": provenance,
+                    "metadata": metadata,
+                    "source_sha256": digest,
+                    "ingested_at_utc": row["ingested_at_utc"],
+                    "ingested_at_sast": ingested.astimezone(SAST).isoformat(timespec="microseconds"),
+                    "source_rows": row["source_rows"],
+                    "eligible_rows": row["eligible_rows"],
+                    "normalized_rows": [dict(bar) for bar in stored_bars],
+                })
+            return tuple(result)
         finally:
             connection.close()
 

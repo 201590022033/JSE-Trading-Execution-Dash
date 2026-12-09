@@ -45,6 +45,8 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(len(bars), 153)
         self.assertEqual(metadata["outside_session_rows"], 1)
         self.assertEqual(metadata["same_session_gaps"], [])
+        self.assertEqual(metadata["eligibility_clock_basis"],
+                         "recovered_into_audit_workspace_at")
         self.assertEqual(len(sessions), 2)
         sample = next(bar for bar in bars if bar.interval_start.isoformat() == "2026-12-04T10:45:00+00:00")
         self.assertEqual((sample.open, sample.high, sample.low, sample.close, sample.volume),
@@ -100,6 +102,102 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                          "2026-12-04T10:40:00+00:00")
         self.assertTrue(all(bar.event_time <= datetime.fromisoformat(
             "2026-12-04T10:47:00+00:00") for bar in inputs))
+
+    def test_download_completion_clock_bounds_replay_after_later_audit_recovery(self):
+        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        receipt = {
+            "sha256": viewpoint.CAPTURE_SHA256,
+            "byte_count": len(raw),
+            "instrument_id": viewpoint.INSTRUMENT_ID,
+            "interval_minutes": 5,
+            "download_event_observed_at_utc": "2026-12-04T10:46:50+00:00",
+            "download_completed_at_utc": "2026-12-04T10:46:55+00:00",
+            "acquired_at_utc": "2026-12-04T10:47:30+00:00",
+            "raw_read_at_utc": "2026-12-04T10:47:30+00:00",
+            "recovered_into_audit_workspace_at": "2026-12-08T14:00:00+00:00",
+        }
+        metadata, bars, _ = viewpoint.load_viewpoint_alsi_capture(
+            raw_bytes=raw, provenance=receipt)
+        self.assertEqual(len(bars), 152)
+        self.assertEqual(metadata["incomplete_rows"], 1)
+        self.assertEqual(metadata["eligibility_clock_basis"], "download_completed_at_utc")
+        self.assertTrue(metadata["raw_rows"][-1]["incomplete_at_acquisition"])
+
+        capture = Path(self.temp.name) / "clock-bounded.csv"
+        capture.write_bytes(raw)
+        receipt_path = Path(str(capture) + ".provenance.json")
+        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        ingest_verified_viewpoint_alsi_capture(
+            path=capture, receipt_path=receipt_path, store_path=self.futures_store)
+        db = sqlite3.connect(
+            f"file:{self.futures_store.as_posix()}?mode=ro", uri=True)
+        try:
+            db.execute("PRAGMA query_only=ON")
+            latest = db.execute(
+                "SELECT eligible_for_replay, completion_state FROM futures_source_bars "
+                "WHERE source_sha256=? ORDER BY source_row_number DESC LIMIT 1",
+                (viewpoint.CAPTURE_SHA256,),
+            ).fetchone()
+            stored_metadata = db.execute(
+                "SELECT source_metadata_json FROM futures_source_captures WHERE source_sha256=?",
+                (viewpoint.CAPTURE_SHA256,),
+            ).fetchone()
+        finally:
+            db.close()
+        self.assertEqual(latest, (0, "INCOMPLETE_AT_ACQUISITION"))
+        self.assertEqual(json.loads(stored_metadata[0])["eligibility_clock_basis"],
+                         "download_completed_at_utc")
+
+    def test_invalid_download_completion_clock_does_not_fall_back_to_recovery_time(self):
+        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        receipt = {
+            "sha256": viewpoint.CAPTURE_SHA256,
+            "byte_count": len(raw),
+            "instrument_id": viewpoint.INSTRUMENT_ID,
+            "interval_minutes": 5,
+            "download_completed_at_utc": "2026-12-04T10:46:55",
+            "recovered_into_audit_workspace_at": "2026-12-08T14:00:00+00:00",
+        }
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            viewpoint.load_viewpoint_alsi_capture(raw_bytes=raw, provenance=receipt)
+
+    def test_acquisition_and_legacy_recovery_clock_fallbacks_are_explicit(self):
+        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        common = {
+            "sha256": viewpoint.CAPTURE_SHA256,
+            "byte_count": len(raw),
+            "instrument_id": viewpoint.INSTRUMENT_ID,
+            "interval_minutes": 5,
+        }
+        cases = (
+            ({
+                **common,
+                "acquired_at_utc": "2026-12-04T10:46:55+00:00",
+                "recovered_into_audit_workspace_at": "2026-12-08T14:00:00+00:00",
+            }, "acquired_at_utc"),
+            ({
+                **common,
+                "recovered_into_audit_workspace_at": "2026-12-04T10:46:55+00:00",
+            }, "recovered_into_audit_workspace_at"),
+        )
+        for receipt, expected_basis in cases:
+            with self.subTest(clock=expected_basis):
+                metadata, bars, _ = viewpoint.load_viewpoint_alsi_capture(
+                    raw_bytes=raw, provenance=receipt)
+                self.assertEqual(metadata["eligibility_clock_basis"], expected_basis)
+                self.assertEqual(metadata["eligibility_cutoff_utc"],
+                                 "2026-12-04T10:46:55.000000Z")
+                self.assertEqual(len(bars), 152)
+                self.assertEqual(metadata["incomplete_rows"], 1)
+
+        malformed_acquisition = {
+            **common,
+            "acquired_at_utc": "2026-12-04T10:46:55",
+            "recovered_into_audit_workspace_at": "2026-12-08T14:00:00+00:00",
+        }
+        with self.assertRaisesRegex(ValueError, "timezone-aware"):
+            viewpoint.load_viewpoint_alsi_capture(
+                raw_bytes=raw, provenance=malformed_acquisition)
 
     def test_shifted_five_minute_grid_and_weekend_rows_cannot_become_eligible(self):
         original = viewpoint.CAPTURE_PATH.read_bytes().decode("utf-8-sig")
@@ -209,10 +307,68 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(packet["fixture"]["source_rows_count"], 13)
         self.assertEqual(packet["fixture"]["eligible_bars_5m_count"], 11)
         self.assertEqual(packet["fixture"]["sha256"], contract.reviewed_sha256)
+        self.assertEqual(packet["fixture"]["eligibility_clock_basis"],
+                         "download_completed_at_utc")
+        self.assertEqual(packet["fixture"]["display_bars"],
+                         packet["fixture"]["bars_5m"])
         self.assertFalse(packet["fixture"]["execution_ready"])
         self.assertTrue(ingest_verified_viewpoint_contract_capture(
             contract, path=viewpoint.ALMI_CAPTURE_PATH,
             store_path=self.futures_store)["duplicate"])
+
+    def test_native_api_chart_and_hypothesis_share_clock_bounded_rows(self):
+        captures = (
+            (viewpoint.ALSI_CAPTURE_CONTRACT, viewpoint.CAPTURE_PATH,
+             viewpoint.CAPTURE_RECEIPT_PATH),
+            (viewpoint.ALMI_CAPTURE_CONTRACT, viewpoint.ALMI_CAPTURE_PATH,
+             Path(str(viewpoint.ALMI_CAPTURE_PATH) + ".provenance.json")),
+        )
+        for contract, path, receipt_path in captures:
+            with self.subTest(contract=contract.contract_id):
+                ingest_verified_viewpoint_contract_capture(
+                    contract, path=path, receipt_path=receipt_path,
+                    store_path=self.futures_store)
+                response = self.client.get(
+                    "/api/project-b/replay"
+                    f"?instrument={contract.instrument_id}&timeframe=5m"
+                    "&hypothesis=impulse_long")
+                self.assertEqual(response.status_code, 200)
+                packet = response.get_json()
+                metadata, bars, _ = viewpoint.load_viewpoint_contract_capture(
+                    contract, path, receipt_path)
+                fixture = packet["fixture"]
+                self.assertEqual(fixture["contract_id"], contract.contract_id)
+                self.assertEqual(fixture["sha256"], metadata["sha256"])
+                self.assertEqual(fixture["eligibility_cutoff_utc"],
+                                 metadata["eligibility_cutoff_utc"])
+                self.assertEqual(fixture["eligibility_clock_basis"],
+                                 metadata["eligibility_clock_basis"])
+                self.assertEqual(len(fixture["bars_5m"]), len(bars))
+                self.assertEqual(len(fixture["display_bars"]), len(bars))
+                for source_bar, api_bar, chart_bar in zip(
+                        bars, fixture["bars_5m"], fixture["display_bars"]):
+                    expected = (
+                        source_bar.interval_start.isoformat(), source_bar.open,
+                        source_bar.high, source_bar.low, source_bar.close,
+                        source_bar.volume,
+                    )
+                    for represented in (api_bar, chart_bar):
+                        self.assertEqual((
+                            represented["interval_start"], represented["open"],
+                            represented["high"], represented["low"],
+                            represented["close"], represented["volume"],
+                        ), expected)
+                        self.assertEqual(represented["instrument_id"],
+                                         contract.instrument_id)
+                signal = packet["hypothesis"]["signal"]
+                bar_by_id = {bar.record_id: bar for bar in bars}
+                decision_time = datetime.fromisoformat(signal["decision_time"])
+                self.assertLessEqual(datetime.fromisoformat(signal["event_time"]),
+                                     decision_time)
+                self.assertTrue(all(
+                    record_id in bar_by_id
+                    and bar_by_id[record_id].event_time <= decision_time
+                    for record_id in signal["input_record_ids"]))
 
     def test_capture_watcher_ingests_existing_equity_free_futures_pairs(self):
         from contextlib import redirect_stdout

@@ -279,17 +279,30 @@ def evaluate_hypothesis(hypothesis_id, instrument_id, bars, decision_time,
                    values, inputs)
 
 
-def apply_alsi_confirmation(primary: HypothesisSignal, alsi: HypothesisSignal | None):
+def apply_alsi_confirmation(
+    primary: HypothesisSignal,
+    alsi: HypothesisSignal | None,
+    *,
+    expected_primary_instrument_id: str | None = None,
+    expected_alsi_instrument_id: str | None = None,
+):
     """Return the ALSI-confirmed variant; require an exact same-time signal."""
     if not primary.available or primary.side == 0:
         return primary
     if alsi is None or not alsi.available:
         reason = 'ALSI_CONFIRMATION_UNAVAILABLE'
         ids = primary.input_record_ids
-    elif (not primary.instrument_id.startswith("ALMI_") or
-          alsi.instrument_id != "ALSI_" + primary.instrument_id[5:] or
-          alsi.session_id != primary.session_id or
+    elif (
+          (expected_primary_instrument_id is not None
+           and primary.instrument_id != expected_primary_instrument_id) or
+          (expected_alsi_instrument_id is not None
+           and alsi.instrument_id != expected_alsi_instrument_id) or
+          (expected_primary_instrument_id is None
+           and expected_alsi_instrument_id is None
+           and (not primary.instrument_id.startswith("ALMI_") or
+                alsi.instrument_id != "ALSI_" + primary.instrument_id[5:])) or
           alsi.instrument_id == primary.instrument_id or
+          alsi.session_id != primary.session_id or
           alsi.hypothesis_id != primary.hypothesis_id or
           alsi.event_time != primary.event_time or
           alsi.decision_time != primary.decision_time or

@@ -34,6 +34,12 @@ portfolio_rows = []
 app = Flask(__name__); app.config["SECRET_KEY"] = os.environ.get("PAPER_CONTROL_TOKEN") or "local-oi2-session"
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                   SESSION_COOKIE_SECURE=bool(os.environ.get('RAILWAY_ENVIRONMENT_ID')))
+app.config["PROJECT_B_PORTFOLIO_SNAPSHOT_READ_ONLY_ENABLED"] = (
+    os.environ.get("PROJECT_B_PORTFOLIO_SNAPSHOT_READ_ONLY_ENABLED", "").strip().lower() == "true"
+)
+portfolio_snapshot_path = os.environ.get("PROJECT_B_PORTFOLIO_SNAPSHOT_PATH")
+if portfolio_snapshot_path:
+    app.config["PROJECT_B_PORTFOLIO_SNAPSHOT_PATH"] = Path(portfolio_snapshot_path)
 socketio = SocketIO(app, cors_allowed_origins="*")
 canonical_opportunity_service = OpportunityService()
 def canonical_refresh_runner():

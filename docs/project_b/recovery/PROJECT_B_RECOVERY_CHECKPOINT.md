@@ -1,4 +1,782 @@
-# Current Project B recovery checkpoint — 5 December 2026, 22:12 SAST
+# Current Project B recovery checkpoint — 9 December 2026
+
+## 9 December 2026, 14:16 SAST — preservation and runtime ownership update
+
+Operational `master` remains clean at
+`e2adb0cd0ac40afecca89890a9de6bab704ea69c`; no candidate beyond this commit
+has been activated. The operational branch, annotated checkpoint tag,
+`development`, and the selective M6 release-candidate branch are published.
+The targeted supervisor correction is preserved separately on
+`project-b-m6-targeted-recovery-20261209` at
+`1419d85251d361fe3e5e0114be441ac98a480b3d`, including the updated
+result/checkpoint.
+
+Port 5000 runs source from the operational checkout but reports research mode
+and uses `127.0.0.1:55432/trading_local_20261015`, not the documented
+operational launcher configuration `SHADOW` / `localhost:5433/trading`.
+There is no identified service/task owner or approved graceful stop. The
+process was left running and no runtime data was modified. The installed
+supervisor remains Ready and has not run; native ALSI/ALMI collection,
+equity recovery and PB01 retrieval are not verified. The exact process and
+configuration evidence is in the
+[targeted recovery result](https://github.com/201590022033/JSE-Trading-Execution-Dash/blob/project-b-m6-targeted-recovery-20261209/docs/m6/PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md).
+
+**Single next executable task:** establish the authorized process owner and
+graceful-stop/restart command for port 5000, then transition to the documented
+operational launcher/configuration before activating the prepared supervisor
+correction.
+
+## 9 December 2026, 10:28 SAST — exact recovery candidate activated
+
+The authorized commit `e2adb0cd0ac40afecca89890a9de6bab704ea69c` is active
+on operational `master`, directly above rollback baseline
+`f37b4e859d44bb31734227c805c3793554ce956a`. The operational worktree is
+clean. The pre-activation Git bundle and SQLite online backup are verified;
+their locations, hashes and integrity/count evidence are in the
+[operational recovery result](../../m6/PROJECT_B_M6_OPERATIONAL_RECOVERY_RESULT_2026-12-09.md).
+The corrected target manifest still points to the operational futures audit
+store.
+
+The dashboard restarted through its existing launcher and returns HTTP 200
+with PostgreSQL available, `SHADOW` mode and live execution disabled. The
+Strategy Radar monitor remains enabled, leased and running. The supervisor
+task is registered and Ready for 07:50 SAST on 10 December, repeating every
+five minutes. It has not run, and the collector lock is free with no
+heartbeat. The prepared installer failed at its null daily-trigger
+`Repetition` object; the equivalent task was registered with an explicit
+Task Scheduler CIM repetition pattern. The source installer remains
+unfixed. The supervisor’s current any-Edge process guard can also block on
+unrelated browser windows.
+
+The dedicated collector profile exists but has no Edge owner. A visible
+Personal-profile Online Trading window remains a possible competing broker
+session; authentication is unverified. No collector was started, no browser
+session was touched, and the separate DeRoux Edge window was left open.
+Native ALSI/ALMI collection and automatic refresh remain unverified. The
+shared PB01 snapshot is absent, Project B reading remains disabled, and the
+9 December 08:00 report remains `SENT` without a resend. The independent
+equity task is still Ready, but its 07:30 run returned exit code `2` before
+this activation, so successful equity collection is not confirmed.
+
+The accepted recovery results remain 53 focused tests, 54 protected
+artifacts, and the earlier full regression of 2,483 passed/five skipped; no
+unchanged suite was rerun. The accepted 20.937-second matrix result and
+unchanged digest remain historical performance evidence. No orders,
+account changes, extra emails or GitHub push occurred.
+
+**Single next executable task:** inspect the first scheduled supervisor
+receipt on 10 December at 07:50 SAST. If it safely launches after the
+specific Personal broker session is relinquished, verify one bounded native
+cycle and its persistence; if blocked, record the single reason without
+retrying or closing unrelated Edge windows. Keep PB01 reading disabled until
+a validated snapshot exists.
+
+## 9 December 2026, 09:54 SAST — targeted recovery candidate prepared
+
+This is the preparation-time snapshot; activation status and the current
+next action are recorded above.
+
+Operational master is still clean at
+`f37b4e859d44bb31734227c805c3793554ce956a`. The selective recovery candidate
+is committed locally as `e2adb0cd0ac40afecca89890a9de6bab704ea69c` on
+`project-b-m6-targeted-recovery-20261209`. The candidate is not promoted or
+pushed.
+
+The previously unsafe operational futures manifest was backed up and
+corrected at 09:40 SAST to the operational audit database. Backup:
+`runtime/backups/viewpoint-chart-targets-before-m6-targeted-recovery-20261209T0940.json`;
+SHA-256 `445658A31632D0058DD64974B77BB6E7ACCB54CD13FD73A11E6B6FE3B25D9082`.
+The corrected target is
+the operational checkout's `runtime/project-b-audit/project_b_futures.sqlite3`.
+Operational and development store paths are separate; prior consistent
+snapshot checks passed SQLite integrity and found 2,545 bars and 130 capture
+receipts in each. No database was changed.
+
+The candidate adds cross-checkout write protection, a tested derivatives
+session scheduler, bounded Task Scheduler supervision of the existing single
+collector, lifecycle/authentication diagnostics, and immutable timeline and
+bar identity caching. It also permits the final 17:25 candle to be collected
+after its 20-second close grace, without scheduling outside the reviewed
+session. Validation: 53 focused tests passed; the existing collector suite
+passed 18/18; protected artifacts passed 54/54. Python compilation,
+PowerShell installer parsing and diff checks passed. The accepted full
+regression (2,483 passed, five skipped) was not repeated.
+
+At 09:54 SAST the operational dashboard and Edge remained active. No
+collector heartbeat or `JSE ViewPoint Collector Supervisor` scheduled task
+was present. The code was therefore not activated and the installer was not
+run; no process/session was interrupted. No fresh futures cycle, subsequent
+automatic refresh, equity refresh or native PB01 snapshot is claimed. The
+9 December 08:00 email remains `SENT`; none was resent. No broker order or
+account action occurred. The accepted matrix result remains 20.937 seconds
+with unchanged digest; the retained ALMI 08:40 gap and its strict prefix
+requirement remain unchanged.
+
+**Historical next action at 09:54 SAST:** activate the candidate and install
+its supervisor after a safe transition. That activation was completed at
+10:28 SAST; the current next action is recorded above.
+
+## 9 December 2026, 08:54 SAST — M6 operational recovery investigation
+
+The activated operational master remains `f37b4e859d44bb31734227c805c3793554ce956a`;
+the accepted release payload remains `15155c95cd2ab5983c00aa72da67e104805b48ec`.
+No operational code, database, service, scheduled task, Edge profile, email
+or broker state was modified or restarted, and nothing was promoted or pushed.
+
+The immediate heartbeat failure is the absent browser collector owner. Its
+established startup is manual through the existing setup script; no scheduled
+task relaunches it, and the monitor does not own or start its browser. The
+last collector log reached chart verification and then repeated UI timeouts
+through 8 December 12:16, but records no explicit exit reason. At this
+observation the monitor itself was enabled at 300 seconds with a valid lease
+and no error; its `CLOSED` state is the separate 09:00-17:00 cash-session
+window. The online ViewPoint page is in the `Personal` Edge profile, while
+the dedicated collector profile has no running owner. No competing session
+was started.
+
+The operational target manifest has the correct exact contracts
+(`ALSI-DEC26.EDM` and `ALSIMN-DEC26.EDM`) but its absolute futures-store path
+resolves into the development checkout, not the operational audit store. The
+operational collector would accept that path if started; this could route a
+future write into development. No such write occurred because the collector
+was absent. A development-only patch now rejects a store under another Git
+checkout and emits the explicit `ISOLATED_FUTURES_STORE_REQUIRED` diagnostic.
+The development scheduler also uses the reviewed 08:30-17:30 derivatives
+session rather than the cash monitor's 09:00-17:00 window. Both patches have
+focused regression coverage and have not been promoted.
+
+The 8 December latest futures receipts remain historical: ALSI
+`INGESTED_HISTORICAL`, ALMI `CAPTURE_REVIEW_REQUIRED`; no fresh 9 December
+observation, acquisition, persistence, chart refresh, hypothesis evaluation
+or subsequent automatic cycle was verified. The operational store hash
+remains `49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`.
+The 8 December ALMI captures omit the 08:40 SAST interval between 08:35 and
+08:45. This retained-data gap is inside the session, while the reason for the
+missing row (no source row/trade versus export omission) is unknown. The
+no-gap prefix rule remains valid; no candle was fabricated and the issue
+remains instrument-local.
+
+The shared PB01 snapshot and portfolio auto receipt are absent because no
+collector owner ran the queue/scheduler path; labelled native account fields,
+positions and orders were not read. Project B snapshot reading remains
+disabled. The 9 December 08:00 report receipt is `SENT` with its existing
+delivery digest; no email was resent. Equity collection is not newly
+verified; retain the prior 9 December OST task result `2` and independent
+public-source refresh as recorded in the native verification report.
+
+The cold evaluator profile on a consistent operational-store copy attributed
+119.405 seconds of its 163.516-second profiled run to 772 revision-timeline
+selections, repeatedly recomputing immutable source-version/provenance
+serialization and bar record IDs. Development now caches those deterministic
+values. An unprofiled cold run completed in 20.937 seconds with the same
+result digest as the pre-change baseline; the isolated source DB hash remained
+unchanged. During the 21.312-second cold matrix HTTP request, concurrent
+read-only chart and manual-position GETs returned HTTP 200 in 21 ms and 3 ms.
+Targeted tests: 51 passed. Previously accepted full regression evidence
+(2,483 passed, five skipped; 54 protected checks passed) remains in force and
+was not repeated.
+
+**Disposition:** the engineering recovery patch is complete and tested in
+development only. Synthetic/headless acceptance and operational activation
+remain accepted from the earlier M6 release. Native futures collection,
+automatic refresh, native PB01 verification, actual-account sizing and
+empirical strategy-performance validation remain incomplete; formal M3/M4
+acceptance remains open. See the [operational recovery result](../../m6/PROJECT_B_M6_OPERATIONAL_RECOVERY_RESULT_2026-12-09.md),
+[M6 acceptance](../../m6/M6_ACCEPTANCE.md), and prior
+[native operational verification](../../m6/PROJECT_B_M6_NATIVE_OPERATIONAL_VERIFICATION_RESULT_2026-12-09.md).
+
+The 08:54 next action to correct the operational manifest was completed at
+09:40 SAST. The current next action is recorded in the checkpoint update at
+the top of this document.
+
+## 9 December 2026 — M6 final native operational verification
+
+The owner-authorized Project B payload
+`15155c95cd2ab5983c00aa72da67e104805b48ec` is active. The activation
+code/documentation HEAD was
+`c6057e01b1ab0ba300d7d357433836a425664e71`; current operational HEAD is the
+documentation-only follow-up
+`f37b4e859d44bb31734227c805c3793554ce956a`. Operational master is clean.
+No operational code, database, service, scheduler, broker profile/account,
+email or trade record was changed during this verification, and nothing was
+pushed.
+
+At 07:55 SAST, the operational dashboard was healthy with PostgreSQL
+`AVAILABLE`, `SHADOW` mode and live execution disabled. The monitor reported
+enabled, a 300-second interval and `CLOSED`; its lease remained present, but
+the ViewPoint request queue had no heartbeat. The latest collection receipt
+was still `START_OST_SETUP` from 8 December with zero instrument results.
+No fresh native cycle or automatic refresh was verified.
+
+A fresh guarded headless Edge journey switched from swing to Project B and
+back. The terminal rendered 304 retained ALSI and 81 retained ALMI five-minute
+bars with historical-only labels and source clocks from 8 December. ALSI
+evaluation returned no signal; ALMI was unavailable because of
+`SESSION_PREFIX_HAS_GAP`. The warm matrix returned 12 rows in 206 ms; the
+previous cold calculation exceeded 90 seconds before completing. No manual
+position, trade, broker action or email was created. The reconciliation GET
+was blocked because it can persist local alerts.
+
+The operational PB01 snapshot is absent, and Project B snapshot reading
+remains disabled. The existing email report was scheduled and idle at the
+07:55 check; its last delivery was 8 December at 08:00 SAST. A separate OST
+daily-data task returned 2 because its primary exports had expired; the
+independent public-source refresh continued, but current OST equity collection
+is not verified. The accepted full regression evidence (2,483 passed, five
+skipped; 54 protected artifacts) was retained and not rerun for this
+documentation-only work package.
+
+**Disposition:** engineering, integrated synthetic verification and
+operational activation are complete. Native futures and PB01 verification
+remain incomplete; actual-account sizing and empirical performance are not
+established. Formal M3/M4 acceptance remains open. See the [native
+operational verification report](../../m6/PROJECT_B_M6_NATIVE_OPERATIONAL_VERIFICATION_RESULT_2026-12-09.md),
+[M6 acceptance](../../m6/M6_ACCEPTANCE.md), and operational
+[activation result](../../../../JSE-Trading-Execution-Dash/docs/m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
+**Single next executable task:** when the existing authorized collector is
+already authenticated during a normal market session, perform one bounded
+read-only verification of fresh ALSI/ALMI five-minute collection and
+automatic refresh. If a validated PB01 snapshot already exists, verify its
+labelled account, positions, working orders and freshness through the shared
+read-only interface. Do not start/restart a collector, request another login,
+enable Project B snapshot reading prematurely or perform broker actions.
+
+## 9 December 2026 — M6 selective integrated release candidate (pre-activation)
+
+Prepared a selective Project B candidate in
+`JSE-Trading-Execution-Dash-pb01-release`, based on operational master
+`a242c24ed34e2691d238e09270cacf2ac0e763a9`. The operational checkout was
+verified clean at that commit and was not modified. The candidate preserves
+the baseline PB01/swing application, collector, schedules and PostgreSQL
+configuration; it adds Project B dependencies and a direct dashboard link.
+The 51-file selective release payload is committed locally as
+`15155c95cd2ab5983c00aa72da67e104805b48ec` on
+`project-b-m6-release-candidate-20261209`; a separate documentation-only
+handoff commit records this final hash. Neither commit is pushed.
+Project B's PB01 snapshot reader now fails closed unless the explicit
+read-only flag is enabled; a configured override must be an absolute path.
+
+The consolidated isolated headless Edge journey passed against the integrated
+`app.py` dashboard. It covered swing-to-terminal and return navigation,
+retained ALSI/ALMI historical modes, matrix, worksheet, manual fills/exits,
+synthetic PB01 reconciliation, local alerts and persistence across a fresh
+application instance. Non-loopback browser requests were blocked. There were
+zero page errors, unexpected console/HTTP/request failures or external
+requests; five fixture 404s, two isolated no-summary `UNAVAILABLE` 503s, and
+15 local request cancellations during explicit navigation/refresh were
+classified. The browser context/server stopped and temporary stores were
+removed.
+
+The full safe offline suite passed **2,483 tests, five skipped** in 185.652
+seconds; protected artifacts passed **54 checked, zero failures**. The
+candidate SQLite copy passed `integrity_check` and exact ordered-row parity:
+2,545 bars and 130 capture receipts. Its SHA-256 is
+`49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`; the
+development source remains
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+The private runtime DB is ignored by Git and is not included in the release
+commit; its activation handling is in the release procedure.
+
+**Disposition:** implementation and synthetic integrated verification are
+complete for this candidate. Native broker/snapshot verification, formal M3/M4
+acceptance and operational activation are not complete. No operational
+database, service, scheduler, broker session/account, email or order route was
+accessed or changed. The morning email schedule is unchanged; the existing
+PB01 report records the synthetic no-send preview, not live portfolio proof.
+
+See the [M6 candidate result](../../m6/PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md),
+[release procedure](../../m6/PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md),
+[M6 acceptance](../../m6/M6_ACCEPTANCE.md), and
+[milestone disposition](PROJECT_B_MILESTONE_DISPOSITION.md).
+
+**Historical next action at candidate-preparation close:** controlled
+operational activation was subsequently completed. See the [operational
+activation result](../../../JSE-Trading-Execution-Dash/docs/m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
+---
+
+## 8 December 2026 — M5 manual workflow complete; M6 prepared
+
+The authorized M5 manual execution-assistance path is implemented in the
+isolated Project B terminal: retained observation and hypothesis, signal
+rationale, entry conditions, research-only sizing, an informational worksheet,
+owner-entered fills, read-only snapshot reconciliation, position monitoring,
+manual partial/full exits and a final journal. The worksheet cannot populate
+or submit a broker ticket. Owner-entered records are not broker-confirmed;
+advisory stops never change broker orders.
+
+Local alerts are deduplicated and distinguish signal, owner-recorded condition
+state, threshold-based proximity, research risk limits, stale/unavailable
+data and portfolio discrepancies. The terminal does not claim that crossing a
+level executed a stop/target. Dated public contract/cost references are
+available for the exact retained DEC26 identities only. Current tick terms,
+account margin/fees and all-in cost remain unknown, and affected actual-account
+calculations remain disabled.
+
+**Verification:** 115 focused Project B, snapshot and email-layout tests
+passed; protected artifacts passed **54/54**. The consolidated isolated,
+headless Edge journey exercised both retained contracts, worksheet, all three
+replay modes, owner-entered fills, synthetic PB01 reconciliation, alerts,
+manual closing fills, journal, browser refresh and persistence across a fresh
+Flask application/server instance. There were zero page/console errors,
+unexpected HTTP errors or unexpected request failures. Five expected fixture
+404s and two `ERR_ABORTED` portfolio reads during explicit partial/full-close
+refreshes were recorded separately. The temporary server stopped, the synthetic store was
+removed, and retained futures-store SHA-256 remained
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+`node --check` and `git diff --check` passed.
+
+**Status:** M5 functional implementation and synthetic verification are
+complete for this candidate. Native broker verification and operational
+activation are **not** complete; no live account, operational PB01 runtime,
+database, service or broker action was accessed. Formal M3/M4 acceptance
+remains open because detailed approved criteria and IT01–IT14 allocation were
+not recovered. This is not a blocker to the owner's authorized isolated
+development.
+
+Changed M5 implementation/evidence includes
+`project_b_manual_positions.py`, `project_b_research_risk.py`,
+`project_b_specs.py`, `project_b_costs.py`, `project_b_paper.py`,
+`project_b_store.py`, `static/js/project-b-terminal.js`,
+`templates/project_b_terminal.html`,
+`static/css/project-b-terminal.css`, focused Project B tests and
+`scripts/check_project_b_frozen_terminal.py`. The
+[M5 completion report](PROJECT_B_M5_MANUAL_ASSISTANCE_COMPLETION_RESULT_2026-12-08.md)
+records the full scope and evidence. The
+[M6 acceptance work package](../../m6/M6_ACCEPTANCE.md) separates synthetic
+functional checks from future native checks.
+
+**Single next executable task:** when the existing authorized serialized
+collector has already produced a snapshot through the controlled read-only
+interface, perform one bounded native comparison of its labelled account,
+positions, working orders and section freshness against the terminal. Do not
+start/restart the collector, request another login, access operational PB01,
+or prepare/change/submit orders. If no such snapshot exists, keep native
+verification pending.
+
+## 8 December 2026 — M5 portfolio reconciliation and review assistance
+
+The existing isolated Project B ledger is now connected read-only to the
+development-side `PortfolioSnapshotStore`. The terminal compares manual
+owner-entered positions with broker-reported positions and working orders,
+including exact identity, account/contract/direction, quantity, entry,
+protective levels, collection completeness and freshness. Unmatched, ambiguous
+and conflicting rows remain distinct. Partial, stale and unavailable
+collections do not imply closure or confirm absent protection. No snapshot
+fact imports into or overwrites the owner ledger.
+
+Broker-only positions and actionable reconciliation discrepancies appear in
+the local alert panel. Alert identities are deduplicated and scoped to their
+position. The terminal allows an owner-entered append-only review receipt; it
+acknowledges a discrepancy without resolving it or changing either broker or
+owner facts. The receipt follows the broker position identity if a later
+manual record is matched. No external notification is sent.
+
+The terminal shows broker-reported price/P&L only with the snapshot's
+retrieval/freshness context. Contract terms and actual-account risk are not
+inferred from research assumptions. Existing manual fills, partial/full
+closes, journal, advisory stops and risk scenarios remain intact. One test
+found and fixed the broker-only alert's missing position identity and the
+review form's missing submit handler; neither defect changed broker data.
+
+**Verification:** 36 focused `unittest` cases passed across manual positions,
+Project B API and research-risk tests. The isolated headless Edge journey
+covered synthetic snapshot matching, working orders and broker values,
+partial-quantity reconciliation, confirmed-empty handling, a broker-only
+alert, review receipt, and subsequent identity match; it also reran the
+signal-to-position lifecycle. Browser page errors, unexpected console errors,
+request failures and unexpected HTTP errors: **0**. Two 404s were expected:
+the initial unsaved synthetic position and a legacy-recovery instrument with
+no eligible bars. Protected artifacts: **54/54**. The retained futures-store
+SHA-256 remained
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+Temporary server, browser context and stores were closed or removed. No
+operational PB01 runtime, database, broker session, account or order was used.
+
+**M5 status: PARTIAL.** Implementation and synthetic verification of the
+owner-entered and snapshot-reconciliation workflows are complete for this
+package. Native broker verification and operational activation are not
+complete. Authenticated current prices, verified current contract terms,
+complete costs and actual-account risk calculations remain unavailable.
+Formal M3/M4 acceptance remains open because the original detailed criteria
+and IT01–IT14 allocation were not recovered. Retained native ALSI/ALMI data
+remain accepted for isolated development; no further acceptance exercise is
+required.
+
+Changed files: `project_b_manual_positions.py`, `project_b_store.py`,
+`project_b_paper.py`, `templates/project_b_terminal.html`,
+`static/js/project-b-terminal.js`, `static/css/project-b-terminal.css`,
+`test_project_b_manual_positions.py`, `scripts/check_project_b_frozen_terminal.py`,
+`docs/m5/M5_EXECUTION.md`, `docs/project_b/recovery/PROJECT_B_MILESTONE_DISPOSITION.md`,
+this checkpoint and
+`PROJECT_B_M5_PORTFOLIO_RECONCILIATION_RESULT_2026-12-08.md`.
+
+**Single next executable task:** when the existing authorized serialized
+collector has already produced a development-side portfolio snapshot, perform
+one bounded read-only comparison of its labelled positions/orders and section
+freshness against the rendered reconciliation. Do not request another login,
+start or restart a collector, alter operational PB01, or submit/change orders.
+If no such snapshot is available, retain native verification as pending and
+continue independently authorized M5 development.
+
+## 8 December 2026 — M5 manual fill reconciliation and position management
+
+The existing isolated Project B store now has a separate append-only
+owner-entered ledger for exact ALSI/ALMI contract entries, partial/full closing
+fills, advisory trailing-stop updates and saved research-risk scenarios.
+Position and fill identifiers are stable UUIDs/content identities; duplicate
+submissions are idempotent and conflicting fill references fail without
+overwriting records. Records remain explicitly `OWNER_ENTERED` and
+`NOT_INDEPENDENTLY_VERIFIED`. They are separate from synthetic replay
+positions and are never imported from a broker.
+
+The existing research-assumption model compares intended and actual fill
+risk, entry slippage, stop distance, modeled exposure, estimated margin,
+round-trip cost and remaining manually configured daily risk. All contract
+terms remain labelled unverified research assumptions, not account sizing.
+Known closing fills produce gross realised P&L estimates; net P&L is withheld
+unless actual costs are present for every fill. Advisory stop events are
+append-only and never change a broker order. A closed position produces a
+final owner-entered journal summary.
+
+The terminal shows the latest retained close for the exact contract with its
+source event/retrieval timestamps and explicit stale/non-live status. Stop and
+target distances, when available, are labelled as stale historical references.
+No current/unrealised P&L is calculated because no authenticated current-price
+source is connected. Missing price and contract terms remain visible.
+
+This earlier package implemented the comparison helper before its integration
+with `PortfolioSnapshotStore`. It is superseded by the reconciliation update
+above. The separate [manual fill result](PROJECT_B_M5_MANUAL_FILL_RECONCILIATION_RESULT_2026-12-08.md)
+records its original evidence.
+
+## 8 December 2026 — frozen comparison and M5 risk-scenario slice
+
+The existing terminal now has a read-only frozen-hypothesis comparison for
+ALSI and ALMI. It provides four base hypotheses per exact contract, the
+exact-time ALSI-confirmation variants, distinct signal/neutral/unavailable
+counts, coverage and rejection reasons across all three replay modes. The
+browser receives summary-only responses. A selected row retrieves a bounded
+decision detail with cutoff, observation IDs, revision status and acquisition
+clocks; numeric signal values remain redacted. Cached evidence is used only
+when its saved SHA-256 matches the current isolated futures store; otherwise
+the existing read-only evaluator is called.
+
+The independently authorized M5 slice adds an explicitly labelled research
+contract-assumption model. It calculates whole contracts using a tick-rounded
+stop, position-risk budget, manually entered remaining daily risk, round-trip
+cost/slippage assumptions and available scenario capital versus assumed
+margin. It has no broker-term defaults, does not connect to an account or
+journal, and cannot create or prepare an order. The isolated browser test
+returned five contracts from invented test-only values; this is a software
+calculation check, not an actual-account size or trading result.
+
+**M3/M4 disposition:** detailed approved M3/M4 acceptance criteria and an
+IT01–IT14 allocation remain unrecovered, so formal milestone acceptance cannot
+be asserted or reconstructed from the provisional planning seed. This does
+not block owner-authorized offline engineering. The 5 December owner directive
+accepts retained native ALSI/ALMI captures for isolated development and
+supersedes repeat login/export/CSV acceptance requests. It does not establish
+provider publication time, live status, current contract terms, complete
+account costs, profitability or point-in-time market availability.
+
+**Verification:** 15 focused tests passed; the fresh headless Edge journey
+rendered all three comparison modes, ALSI and ALMI hypotheses, bounded
+provenance, the unavailable risk state and an explicitly labelled calculator
+scenario. Existing synthetic signal/entry/monitoring/exit/review/report
+behavior also passed. There were no unexpected browser, console, network or
+HTTP errors; two expected 404s were the initial absent synthetic position and
+the retained ALMI legacy-recovery selection with no eligible bars. The
+temporary browser context, server and synthetic SQLite store were closed or
+removed. Protected artifacts: **54/54**. Python and JavaScript syntax checks
+and `git diff --check` passed. The retained futures-store SHA-256 remained
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+No operational store, broker session, account or PB01 code path was changed.
+
+Changed code: `project_b_paper.py`, `project_b_research_risk.py`,
+`templates/project_b_terminal.html`, `static/js/project-b-terminal.js`,
+`static/css/project-b-terminal.css`, `test_project_b_paper.py`,
+`test_project_b_research_risk.py` and
+`scripts/check_project_b_frozen_terminal.py`. M4/M5 records and the concise
+[matrix and risk result](PROJECT_B_M4_MATRIX_M5_RISK_RESULT_2026-12-08.md)
+were updated.
+
+The next-action recommendation recorded here was superseded by the M5 manual
+fill implementation above. M3/M4 formal acceptance remains open for the
+reasons above. PB01 native portfolio verification remains an independent
+operational task.
+
+## 8 December 2026 — frozen-hypothesis evaluation and synthetic lifecycle
+
+The read-only M4 evaluator processed the accepted retained contracts separately:
+304 ALSI and 81 ALMI decisions across `LATEST_RETAINED`,
+`ACQUISITION_AS_OF` and `LEGACY_RECOVERY_AS_OF`, using all four frozen
+hypotheses. Latest-retained ALSI diagnostics produced 3 opening-range longs,
+1 opening-range short, 36 impulse longs and 43 impulse shorts; VWAP remained
+unavailable. No ALMI directional signal or exact-time ALSI-confirmation
+signal was produced. Acquisition-aware and legacy-recovery decisions had no
+eligible current candles at their original decision times.
+
+The saved detail contains 5,592 evaluation rows, 36 summaries and 2,043
+provenance entries. Available older context IDs/clocks are retained separately
+from inputs actually evaluated. Persisted evidence redacts numeric market and
+indicator values. The native source-store SHA-256 remained
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+
+The fresh headless Edge check passed native historical mode/display and the
+synthetic-only signal → next-bar-close entry → stop/target exit → review →
+report lifecycle. Risk sizing remained unavailable without terms. No
+unexpected browser errors or HTTP failures occurred; two expected 404s were
+the initial absent synthetic position and an ALMI no-eligible-observation
+selection. The temporary server/store were stopped/removed. Focused tests:
+**59 passed**; protected artifacts **54/54**; syntax and `git diff --check`
+passed. No native broker, order, operational database or process was touched.
+
+Full matrix, rejection reasons, changed files and limits:
+[M4 frozen-hypothesis result](PROJECT_B_M4_FROZEN_HYPOTHESIS_EVALUATION_2026-12-08.md);
+[decision-level evidence](PROJECT_B_M4_FROZEN_HYPOTHESIS_EVALUATION_2026-12-08.json.gz).
+
+M4 remains active, not complete: approved M4 acceptance criteria were not
+recovered and M3 foundation acceptance remains open. Statistical and
+point-in-time performance claims remain unsupported.
+
+**Single next Project B executable action:** expose the verified frozen matrix
+in the existing terminal via a read-only comparison view with replay mode,
+cutoff and provenance, preserving manual-only broker actions. PB01 native
+portfolio verification remains an independent pending operational item.
+
+## 8 December 2026 — M4 revision-aware retained timeline
+
+Implemented the read-only, deterministic historical timeline over all 130
+accepted ALSI/ALMI captures. It preserves source/capture identity, exact
+contract, candle timestamps, OHLCV version hashes, receipt clocks, effective
+eligibility basis and provenance. The API and terminal support `LATEST_RETAINED`,
+`ACQUISITION_AS_OF` and explicitly limited `LEGACY_RECOVERY_AS_OF` modes.
+Acquisition-aware selection requires a cutoff and excludes later or incomplete
+observations; same-time conflicting versions are reported, not selected.
+Identical numeric observations retain all distinct capture provenance.
+
+Latest retained coverage is 304 ALSI and 81 ALMI candles, with zero unresolved
+equal-clock conflicts. At `2026-12-08T12:16:00Z`, acquisition-as-of selection
+returns 151 ALSI and 81 ALMI candles; the separate legacy-recovery-only view
+returns 153 ALSI and no ALMI candles. The API returned HTTP 200 for both latest
+selections. Chart and hypothesis inputs share the same selected 5-minute
+series; no future event or capture clock enters an as-of selection.
+
+Revision-count reconciliation: the prior 154 timestamp count reflects
+different serialized OHLCV text. Decimal-normalized evidence contains 87
+distinct numeric revisions (81 ALSI, six ALMI); 67 of the previous text
+differences were formatting-only. The original source rows remain untouched.
+Focused tests: 68 passed; protected artifacts: 54/54. Python compilation,
+JavaScript syntax and `git diff --check` passed. The isolated futures-store
+SHA-256 remained
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+Changed files: `project_b_revision_timeline.py`, `project_b_futures_store.py`,
+`project_b_paper.py`, `intraday_data.py`,
+`static/js/project-b-terminal.js` and
+`test_project_b_revision_timeline.py`; the M4 record and retained-replay
+summary were updated. Provider publication/live status, unresolved gaps,
+volume semantics, licensing, contract terms and complete costs remain unknown.
+No operational process, store or broker state was changed.
+
+Full findings, version-selection examples, changed files and limitations:
+[M4 revision-aware timeline result](PROJECT_B_M4_REVISION_AWARE_TIMELINE_RESULT_2026-12-08.md).
+
+**Next Project B executable action:** run the broader frozen-hypothesis replay
+against this verified timeline, preserving acquisition cutoffs and unresolved
+gaps without tuning or profitability claims. PB01 native portfolio
+verification remains a separate pending operational item.
+
+## 8 December 2026 — M4 retained native futures replay
+
+The bounded replay used the accepted retained ALSI/ALMI captures and the
+isolated Project B SQLite store only. All 130 stored captures (91 ALSI, 39
+ALMI; 2,545 capture-row observations) reparsed under the corrected clock rule;
+raw identities and normalized bars matched for all 130. The store contains
+304 unique eligible ALSI intervals across four sessions and 81 unique eligible
+ALMI intervals across three sessions. These distinct counts exclude repeated
+snapshots; 228 timestamps repeat across captures. The previous report counted
+154 differences in serialized OHLCV text (104 ALSI, 50 ALMI); numeric
+normalization identifies 87 true value revisions (81 ALSI, six ALMI), with 67
+formatting-only differences. The original rows and all capture versions remain
+retained.
+
+The pinned ALSI capture has 153/154 eligible rows and no within-session gap;
+its sole excluded row is after the regular session. The pinned ALMI capture
+has 11/13 eligible rows, two after-session rows, and four same-session gaps
+covering eight absent five-minute slots. Across unique stored intervals,
+within-session gaps remain visible (50 absent slots over two ALSI gap
+boundaries; 91 over 33 ALMI boundaries). These may reflect sparse
+contract-specific trading or incomplete exports; the retained evidence cannot
+distinguish them, so no bars were filled or rows silently suppressed.
+
+OHLC consistency, ascending timestamps, per-capture duplicate rejection,
+volume-field parsing and contract attribution passed. No incomplete-at-capture
+rows were found. Nine unique intervals have at least one out-of-session source
+observation (five ALSI, four ALMI); five ALSI and four ALMI intervals have a
+zero-volume version. Volume semantics remain unverified. Of the 130 receipts,
+129 select download completion and one legacy ALSI receipt selects audit
+recovery; no retained receipt requires acquisition-time fallback. The
+acquisition fallback and malformed-priority-clock failure were additionally
+exercised in-memory without changing any source file.
+
+Frozen hypothesis evaluations were diagnostic only. On the pinned ALSI
+archive, opening-range breakout produced two long signals from 50 available
+evaluations; impulse-long produced 25 long and impulse-short 24 short signals
+from 122 available evaluations each. VWAP was unavailable because source VWAP
+is absent/unverified. All 11 pinned ALMI bars were unavailable for evaluation
+(incomplete session prefix or impulse warm-up); no ALMI signal was produced.
+The current API's latest capture is only 14 eligible bars per contract, so all
+four hypotheses are unavailable there (session-prefix or warm-up); no signal
+was produced. None of these counts is a trade, fill, performance result or
+profitability claim. No source-publication clock exists to prove historical
+point-in-time availability.
+
+The read-only API returned HTTP 200 for both latest contracts. Its 5-minute
+bar payload and chart bars matched parser timestamps/OHLCV exactly; hypothesis
+input IDs were present in those bars and did not exceed the decision time.
+The API now exposes the selected capture cutoff and clock basis. Existing
+persisted source-metadata JSON predates this field for all 130 captures, but
+reparsing each raw receipt and checking all normalized rows matched; no
+backfill or database write was made. Runtime store SHA-256 stayed
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+
+**Validation:** 50 focused replay, collector-integration and export-coordinator
+tests passed; 54 protected artifacts passed with zero failures; Python
+compilation, JavaScript syntax and `git diff --check` passed. No operational
+database, process, broker session, order path, PB01 release or retained source
+file was changed.
+
+Full findings and limitations: [M4 retained replay result](PROJECT_B_M4_RETAINED_REPLAY_RESULT_2026-12-08.md).
+
+The next action from this replay was the revision-aware timeline; it is now
+complete. See the [timeline result](PROJECT_B_M4_REVISION_AWARE_TIMELINE_RESULT_2026-12-08.md)
+and current next action above.
+
+**Historical-entry note:** this current action supersedes older dated Project B
+“next” items below, including historical requests for another login, export or
+CSV. Those requests are not prerequisites and must not be repeated. The
+separate PB01 native-verification action remains pending as documented below.
+
+## 8 December 2026 — capture-clock eligibility correction
+
+The replay importer now bounds completed-bar eligibility by the recorded
+`download_completed_at_utc`, falling back to `acquired_at_utc` and only then to
+the labelled audit-recovery clock for legacy receipts. A malformed or
+timezone-naive preferred clock fails closed. The selected cutoff and clock
+basis are included in replay metadata and persisted source metadata.
+
+The new regression reproduces a late-recovered capture whose final bar was
+not complete at download; that bar is excluded from replay and storage. Legacy
+receipts retain their prior recovery-time behavior, now explicitly identified.
+The isolated SQLite futures store was read-only during this work and remains
+2,379,776 bytes, SHA-256
+`63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`.
+Earlier read-only retained-store analysis found no currently persisted rows
+inside the interval between download completion and later audit recovery.
+
+**Validation:** 48 focused replay, collector-integration and export-coordinator
+tests passed; 54 protected artifacts passed with zero failures; Python
+compilation and `git diff --check` passed. No operational process, broker
+session, source file or database was changed. No empirical performance claim
+was made. PB01 native portfolio verification remains independently pending as
+documented below.
+
+Details and the next action: [capture-clock result](PROJECT_B_CAPTURE_CLOCK_ELIGIBILITY_RESULT_2026-12-08.md).
+
+The next action in this section was completed in the [M4 retained replay
+result](PROJECT_B_M4_RETAINED_REPLAY_RESULT_2026-12-08.md).
+
+## 8 December 2026 — PB01 controlled release and native-authentication blocker
+
+The tested PB01 candidate is released locally on operational `master` at
+`a242c24ed34e2691d238e09270cacf2ac0e763a9`, parent
+`b8bb2950f5ec9eca1df325b9d5b19f56ccf2b8ca`. Pre-release tag
+`pb01-pre-release-2026-12-08-1705` points to the parent. The 17:05 SAST
+backup/preflight and release are complete; the release is unpushed. Exact
+15-file inventory, hashes, backups, and rollback notes are in the
+[PB01 result report](../../email_report/PB01_PORTFOLIO_INTEGRATION_RESULT_2026-12-08.md).
+
+**Implementation:** complete and released locally.
+**Synthetic browser verification:** complete.
+**Native broker verification:** incomplete. The retained dedicated profile
+reached normal OST sign-in. No credentials were entered, no actual account
+fields were read, and no portfolio snapshot exists.
+**Operational portfolio activation:** incomplete. The dashboard service and
+monitor were restored, but the PB01 collector is not authenticated/running.
+The dashboard health endpoint is HTTP 200; mail status and the scheduled
+08:00 task are Ready. The monitor reports an active worker and
+`START_OST_SETUP` collection status. The 07:58 priority is implemented but
+not confirmed operational.
+
+A no-send preview was generated successfully and states “Portfolio snapshot
+unavailable. No balance or position is assumed.” No delivery marker was
+created; no email was sent. The existing email schedule, database, monitor,
+equity/futures collection and manual-only broker boundary remain intact. No
+order operation occurred. The unknown `contracts`-shaped queue request remains
+untouched.
+
+Candidate evidence: released commit validation **2,378 passed, five skipped;
+41 focused tests; 54 protected checks**. Accepted development evidence:
+**2,444 passed, five skipped; 24 focused tests; 54 protected checks**. No
+unchanged suite was repeated for this status update.
+
+**Single next executable action:** when the existing dedicated browser
+profile is already normally authenticated to ViewPoint, perform one bounded
+read-only collection through the single operational owner, compare the values
+with labelled broker fields, persist the first snapshot, and verify dashboard
+and no-send email from that snapshot. Do not request another login, launch a
+competing browser, or perform broker actions.
+
+## Historical 8 December 2026 — PB01 development candidate verification
+
+The PB01 implementation is complete in the isolated `email-report-phase2`
+checkout at base `68c9f0aa6b5e2ee56642e86b625a457b08a4dd67`. It uses one
+validated persistent snapshot for the authenticated dashboard and 08:00
+email; the collector selects the Portfolio worksheet through the serialized
+owner, validates account identity, reads labelled balances and headed position
+/ working-order tables, restores the prior worksheet, and persists atomically.
+Startup and five-minute refresh, 07:58 SAST email priority, explicit completeness
+and failure-tolerant report rendering are covered. The email schedule was not
+changed.
+
+**Implementation:** complete in the development candidate.
+**Synthetic browser verification:** complete. Isolated headless Playwright/Edge
+covered fresh, stale, unavailable, partial account, confirmed-empty and
+uncollected positions, working orders/protective stops, collector panel
+selection/restoration and persistence. Browser console, page, request and HTTP
+error checks were empty; the test server, browser context and process were
+closed.
+**Native broker verification:** incomplete. The operational owner heartbeat
+was current and its Edge profile existed, but its request protocol accepts
+only equity/futures; no portfolio request was sent and no native account data
+was read. Authentication and actual ViewPoint DOM compatibility remain
+unverified. Neither checkout had a portfolio snapshot.
+**Operational activation:** incomplete. No operational process, profile,
+session, email or broker action was changed.
+
+The synthetic no-send preview is stored at
+`runtime/daily-report/pb01-synthetic-no-send-preview-2026-12-08.html` and `.txt`;
+both explicitly say not live. Final offline suite: **2,444 passed, five
+skipped**; focused portfolio/browser/email tests: **24 passed**; protected
+artifacts: **54 checked, zero failures**. Python compile, JS syntax and
+`git diff --check` passed. The earlier 2,437/5 full-suite run and 76-test
+post-renderer run are retained as historical evidence. No email was sent and
+no order was submitted, cancelled or amended.
+
+The operational coordinator does not support portfolio requests, so do not
+enqueue against it, launch a competing browser, or restart it silently. The
+safe activation procedure preserves the existing operational Edge profile,
+waits for an approved idle transition, gracefully stops the single current
+owner, and restarts the selectively updated owner from the operational
+checkout using its existing interpreter/profile. Full evidence and the exact
+command are in the [PB01 result report](../../email_report/PB01_PORTFOLIO_INTEGRATION_RESULT_2026-12-08.md).
+
+**Single next executable action:** after an approved idle transition, perform
+that controlled single-owner activation, then capture one bounded read-only
+native portfolio observation and verify the shared snapshot against labelled
+broker values. Until then, do not call the integration operational.
 
 The binding owner directive is [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1): no further owner-assisted login, CSV, recapture, screenshot or historical acceptance exercise. The [implementation result](PROJECT_B_IMPLEMENTATION_RESULT_2026-12-05.md) is the current source of truth; older sections below are historical snapshots.
 
@@ -51,8 +829,8 @@ ALMI and live futures collection remain unverified. No full Project B promotion.
 
 **5 December 06:35 SAST canary state:** The owner authorized a controlled operational collector canary. Four reviewed collector dependencies are staged in the operational checkout with an original-file rollback copy; the runtime target manifest pins observed worksheets but keeps futures retention disabled. The old collector stopped cleanly, dashboard and monitor remained up, and offline focused checks passed. The candidate's retained-profile attempt did not find an authenticated worksheet. Read-only UI inspection found ViewPoint Online in a separate Edge profile while the collector-owned window is at OST Login. The candidate is waiting for the owner's single-owner session switch; no heartbeat, live export, futures CSV or automatic collection proof exists yet. See [canary execution checkpoint](PROJECT_B_CANARY_EXECUTION_2026-12-05.md). The historical notes below precede this authorized canary.
 
-**Updated:** 4 December 2026, 12:46 SAST  
-**Worktree:** isolated development checkout, branch `email-report-phase2`, HEAD `40c3dc2ec2572f079cc1d8b6e69d11ce1c52a966`.  
+**Updated:** 4 December 2026, 12:46 SAST
+**Worktree:** isolated development checkout, branch `email-report-phase2`, HEAD `40c3dc2ec2572f079cc1d8b6e69d11ce1c52a966`.
 **Current package:** MTN equity CSV revisions reconciled; the retained ALSI 1-minute sample now loads as a read-only historical chart with verified 1mâ†’5m OHLCV aggregation and API-to-visible-chart equality. R3.2/R3.3/R4 illustrative risk/R6 synthetic in-app notices remain isolated; native ViewPoint futures access and execution terms remain unverified.
 
 ## Completed

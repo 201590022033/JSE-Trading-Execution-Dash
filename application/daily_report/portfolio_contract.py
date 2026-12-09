@@ -1,11 +1,11 @@
-"""Typed, allow-listed Project A portfolio handoff for reports."""
+"""Typed, allow-listed broker portfolio handoff for reports."""
 from math import isfinite
 import re
 from typing import TypedDict
 
 
 class PortfolioPosition(TypedDict, total=False):
-    """One optional open Project A row; monetary values are ZAR."""
+    """One optional broker position; values retain the broker currency/unit."""
     ticker: str
     qty: int | float
     entry: int | float
@@ -15,6 +15,18 @@ class PortfolioPosition(TypedDict, total=False):
     pnl_zar: int | float
     pnl_r: int | float
     status: str
+    instrument_name: str
+    instrument_type: str
+    direction: str
+    contract_id: str
+    contract_expiry: str
+    currency: str
+    price_unit: str
+    market_value: int | float
+    notional_exposure: int | float
+    unrealised_pnl: int | float
+    margin_allocated: int | float
+    opened_at: str
 
 
 class ClosedPortfolioPosition(TypedDict, total=False):
@@ -37,6 +49,26 @@ class PortfolioStatus(TypedDict, total=False):
     open_risk_total: int | float
     day_pnl: int | float
     total_pnl: int | float
+    account_currency: str
+    account_balance: int | float
+    account_equity: int | float
+    cash_balance: int | float
+    available_funds: int | float
+    buying_power: int | float
+    margin_used: int | float
+    available_margin: int | float
+    initial_margin_requirement: int | float
+    unrealised_pnl: int | float
+    realised_pnl: int | float
+    connection_state: str
+    freshness: str
+    retrieved_at: str
+    valuation_at: str
+    account_state: str
+    positions_state: str
+    working_orders_state: str
+    working_orders: list[dict]
+    broker_data: bool
     open_positions: list[PortfolioPosition]
     closed_today: list[ClosedPortfolioPosition]
 
@@ -67,18 +99,34 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
             return None
         value = value["data"]
     result: PortfolioStatus = {}
-    numeric_fields = ("account_value", "cash", "open_risk_total", "day_pnl", "total_pnl")
+    numeric_fields = (
+        "account_value", "cash", "open_risk_total", "day_pnl", "total_pnl",
+        "account_balance", "account_equity", "cash_balance", "available_funds",
+        "buying_power", "margin_used", "available_margin",
+        "initial_margin_requirement", "unrealised_pnl", "realised_pnl",
+    )
     for key in numeric_fields:
         number = _number(value.get(key))
         if number is not None:
             result[key] = number
-    for key in ("as_of", "source_label"):
+    for key in ("as_of", "source_label", "account_currency", "connection_state",
+                "freshness", "retrieved_at", "valuation_at", "account_state", "positions_state",
+                "working_orders_state"):
         text = _clean_text(value.get(key), 120)
         if text:
             result[key] = text
+    currency = result.get("account_currency")
+    if currency and not re.fullmatch(r"[A-Za-z]{3}", currency):
+        result.pop("account_currency", None)
     result["verified"] = value.get("verified") is True
+    result["broker_data"] = value.get("broker_data") is True
     row_fields = {
-        "open_positions": ("ticker", "qty", "entry", "last", "stop", "target", "pnl_zar", "pnl_r", "status"),
+        "open_positions": (
+            "ticker", "qty", "entry", "last", "stop", "target", "pnl_zar", "pnl_r",
+            "status", "instrument_name", "instrument_type", "direction", "contract_id",
+            "contract_expiry", "currency", "price_unit", "market_value",
+            "notional_exposure", "unrealised_pnl", "margin_allocated", "opened_at",
+        ),
         "closed_today": ("ticker", "qty", "entry", "exit", "pnl_zar", "pnl_r"),
     }
     for key, fields in row_fields.items():
@@ -93,11 +141,19 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
                 if _TICKER.fullmatch(ticker):
                     item["ticker"] = ticker.upper()
                 for field in fields:
-                    if field in ("ticker", "status"):
+                    if field in ("ticker", "status", "instrument_name", "instrument_type",
+                                 "direction", "contract_id", "contract_expiry", "currency",
+                                 "price_unit", "opened_at"):
                         continue
                     number = _number(row.get(field))
                     if number is not None:
                         item[field] = number
+                for field in fields:
+                    if field in ("ticker", "status") or field in item:
+                        continue
+                    text = _clean_text(row.get(field), 80)
+                    if text:
+                        item[field] = text
                 if key == "open_positions":
                     status = _clean_text(row.get("status"), 40)
                     if status:
@@ -105,7 +161,23 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
                 if item:
                     cleaned.append(item)
         result[key] = cleaned
-    has_values = any(key in result for key in numeric_fields) or bool(
+    orders = []
+    for row in value.get("working_orders", []) if isinstance(value.get("working_orders"), list) else []:
+        if not isinstance(row, dict):
+            continue
+        item = {}
+        for field in ("instrument_id", "instrument_name", "order_type", "direction", "status", "updated_at"):
+            text = _clean_text(row.get(field), 80)
+            if text:
+                item[field] = text
+        for field in ("quantity", "trigger_price", "limit_price"):
+            number = _number(row.get(field))
+            if number is not None:
+                item[field] = number
+        if item:
+            orders.append(item)
+    result["working_orders"] = orders
+    has_values = result.get("broker_data") is True or any(key in result for key in numeric_fields) or bool(
         result.get("open_positions") or result.get("closed_today")
     )
     return result if has_values else None

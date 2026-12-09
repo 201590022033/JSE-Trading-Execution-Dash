@@ -1,0 +1,405 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from flask import Flask
+
+from application.daily_report.email_layout import render_email
+from application.daily_report.portfolio_contract import clean_portfolio_status
+from application.daily_report.sources import read_portfolio_status
+from application.portfolio_snapshot import (
+    PortfolioSnapshotStore, empty_snapshot, freshness, merge_observation,
+)
+from application.strategy_radar.intraday_store import SAST
+from application.strategy_radar.viewpoint_collector import ViewPointCollector
+from application.strategy_radar.viewpoint_export_coord import next_request
+from application.strategy_radar.viewpoint_portfolio import extract_portfolio_tables
+from connected_accounts import connected_snapshot
+from connected_portfolio_api import create_connected_blueprint
+
+
+NOW = datetime(2026, 12, 8, 6, 0, tzinfo=timezone.utc)
+
+
+class Collection:
+    def __init__(self, items):
+        self.items = items
+
+    def count(self):
+        return len(self.items)
+
+    def nth(self, index):
+        return self.items[index]
+
+
+class Cell:
+    def __init__(self, text):
+        self.text = text
+
+    def inner_text(self):
+        return self.text
+
+
+class Row:
+    def __init__(self, cells):
+        self.cells = [Cell(value) for value in cells]
+
+    def locator(self, _selector):
+        return Collection(self.cells)
+
+
+class Table:
+    def __init__(self, rows, visible=True):
+        self.rows = [Row(row) for row in rows]
+        self.visible = visible
+
+    def is_visible(self):
+        return self.visible
+
+    def locator(self, selector):
+        if selector == "tr":
+            return Collection(self.rows)
+        raise AssertionError(selector)
+
+
+class PortfolioPage:
+    def __init__(self, tables):
+        self.tables = tables
+
+    def locator(self, selector):
+        if selector == "table":
+            return Collection(self.tables)
+        raise AssertionError(selector)
+
+
+class PortfolioSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "snapshot.json"
+        self.store = PortfolioSnapshotStore(self.path)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fixture_page(self):
+        account = Table([
+            ["Account Number", "0099887766"],
+            ["Currency", "ZAR"],
+            ["Account Balance", "(R 1,250.50)"],
+            ["Cash Balance", "ZAR 0.00"],
+            ["Available Funds", "R 10,000.00"],
+            ["Daily P&L", "-R 25.00"],
+            ["As of", "2026-12-08T07:59:00+02:00"],
+            ["Cash balance summary", "must not match"],
+        ])
+        positions = Table([
+            ["Instrument ID", "Instrument Name", "Type", "Contract ID",
+             "Contract Expiry", "Direction", "Quantity", "Average Entry Price",
+             "Current Price", "Unrealised P&L", "Currency", "Price Unit", "Status"],
+            ["ALSI", "ALSI Index", "Futures", "ALSI-DEC26.EDM", "2026-12-17",
+             "SHORT", "1", "101,500", "101,250", "250", "ZAR", "index points", "OPEN"],
+        ])
+        orders = Table([
+            ["Order ID", "Instrument ID", "Order Type", "Direction", "Quantity",
+             "Trigger Price", "Limit Price", "Status", "Updated At"],
+            ["order-1", "ALSI", "STOP", "BUY", "1", "101,700", "101,710",
+             "WORKING", "2026-12-08T07:58:00+02:00"],
+        ])
+        hidden = Table([["Available Funds", "R 999999"]], visible=False)
+        return PortfolioPage([account, positions, orders, hidden])
+
+    def test_scoped_labels_keep_zero_currency_negative_and_contract_units(self):
+        observation = extract_portfolio_tables(
+            self.fixture_page(), retrieved_at=NOW,
+        )
+        self.assertEqual(observation["accounts"]["state"], "AVAILABLE")
+        account = observation["accounts"]["rows"][0]
+        self.assertEqual(account["cash_balance"], 0)
+        self.assertEqual(account["account_balance"], -1250.5)
+        self.assertEqual(account["available_funds"], 10000)
+        self.assertEqual(account["daily_pnl"], -25)
+        self.assertEqual(account["currency"], "ZAR")
+        self.assertNotEqual(account["account_id"], "0099887766")
+        position = observation["positions"]["rows"][0]
+        self.assertEqual(position["contract_id"], "ALSI-DEC26.EDM")
+        self.assertEqual(position["quantity"], 1)
+        self.assertEqual(position["unrealised_pnl"], 250)
+        self.assertEqual(position["price_unit"], "index points")
+        self.assertEqual(observation["working_orders"]["rows"][0]["trigger_price"], 101700)
+        self.assertEqual(observation["working_orders"]["rows"][0]["order_id"], "order-1")
+
+    def test_unrelated_label_and_invisible_tables_do_not_supply_balances(self):
+        page = PortfolioPage([
+            Table([["Cash balance summary", "R 99"], ["Available to invest today", "R 88"]]),
+            Table([["Account Balance", "R 999"]], visible=False),
+        ])
+        observation = extract_portfolio_tables(page, retrieved_at=NOW)
+        self.assertEqual(observation["accounts"]["state"], "UNAVAILABLE")
+        self.assertEqual(observation["accounts"]["rows"], [])
+        self.assertEqual(observation["positions"]["state"], "UNAVAILABLE")
+
+    def test_selected_account_identity_must_be_unambiguous(self):
+        page = PortfolioPage([Table([
+            ["Account Number", "0099887766"],
+            ["Account ID", "account-2"],
+            ["Currency", "ZAR"],
+            ["Available Funds", "R 10,000.00"],
+        ])])
+        observation = extract_portfolio_tables(page, retrieved_at=NOW)
+        self.assertEqual(observation["accounts"]["state"], "PARTIAL")
+        self.assertEqual(observation["accounts"]["reason"], "ACCOUNT_SELECTION_AMBIGUOUS")
+        self.assertNotIn("account_id", observation["accounts"]["rows"][0])
+
+    def test_explicit_account_number_takes_precedence_over_generic_account_label(self):
+        page = PortfolioPage([Table([
+            ["Account", "Trading account"],
+            ["Account Number", "0099887766"],
+            ["Currency", "ZAR"],
+            ["Available Funds", "R 10,000.00"],
+        ])])
+        observation = extract_portfolio_tables(page, retrieved_at=NOW)
+        account = observation["accounts"]["rows"][0]
+        self.assertEqual(observation["accounts"]["state"], "AVAILABLE")
+        self.assertTrue(account["account_id"].startswith("SB-"))
+        self.assertEqual(account["account_label"], "Standard Bank account")
+
+    def test_empty_positions_and_orders_require_explicit_confirmation(self):
+        confirmed = extract_portfolio_tables(PortfolioPage([
+            Table([["Account Number", "0099887766"], ["Available Funds", "R 10,000"]]),
+            Table([["Instrument", "Quantity"], ["No open positions"]]),
+            Table([["Order ID", "Instrument", "Status"], ["No working orders"]]),
+        ]), retrieved_at=NOW)
+        self.assertEqual(confirmed["positions"]["state"], "AVAILABLE")
+        self.assertEqual(confirmed["positions"]["rows"], [])
+        self.assertEqual(confirmed["working_orders"]["state"], "AVAILABLE")
+        self.assertEqual(confirmed["working_orders"]["rows"], [])
+
+        uncollected = extract_portfolio_tables(PortfolioPage([
+            Table([["Account Number", "0099887766"], ["Available Funds", "R 10,000"]]),
+            Table([["Instrument", "Quantity"]]),
+        ]), retrieved_at=NOW)
+        self.assertEqual(uncollected["positions"]["state"], "PARTIAL")
+        self.assertEqual(uncollected["positions"]["rows"], [])
+
+    def test_atomic_snapshot_partial_failure_and_last_known_rows(self):
+        observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=NOW)
+        first = merge_observation(empty_snapshot(NOW), observed, attempted_at=NOW)
+        self.store.write(first)
+        reread = self.store.read()
+        self.assertEqual(reread["accounts"]["rows"][0]["cash_balance"], 0)
+        self.assertEqual(freshness(reread, NOW + timedelta(minutes=5)), "FRESH")
+        later = NOW + timedelta(minutes=6)
+        partial = {
+            **extract_portfolio_tables(PortfolioPage([
+                Table([["Instrument ID", "Quantity"], ["ALSI", "1"]])
+            ]), retrieved_at=later),
+            "accounts": {"state": "UNAVAILABLE", "reason": "BALANCE_PANEL_MISSING", "rows": []},
+            "positions": {"state": "AVAILABLE", "rows": [{"instrument_id": "ALSI", "quantity": 1}]},
+        }
+        merged = merge_observation(reread, partial, attempted_at=later)
+        self.assertEqual(merged["accounts"]["state"], "UNAVAILABLE")
+        self.assertEqual(merged["accounts"]["rows"][0]["cash_balance"], 0)
+        self.assertEqual(merged["positions"]["rows"][0]["quantity"], 1)
+        self.store.write(merged)
+        failed = self.store.record_attempt(now=later + timedelta(minutes=1), reason="AUTHENTICATION_REQUIRED")
+        self.assertEqual(failed["freshness"], "STALE")
+        self.assertEqual(failed["accounts"]["state"], "UNAVAILABLE")
+        self.assertEqual(failed["positions"]["state"], "UNAVAILABLE")
+        self.assertEqual(failed["accounts"]["rows"][0]["cash_balance"], 0)
+
+    def test_invalid_or_future_timestamps_are_not_fresh(self):
+        self.assertEqual(freshness({"last_successful_at": NOW.replace(tzinfo=None).isoformat()}, NOW), "UNAVAILABLE")
+        self.assertEqual(freshness({"last_successful_at": (NOW + timedelta(seconds=1)).isoformat()}, NOW), "UNAVAILABLE")
+        invalid = empty_snapshot(NOW)
+        invalid["last_attempted_at"] = "2026-12-08T06:00:00"
+        with self.assertRaises(ValueError):
+            self.store.write(invalid)
+
+    def test_daily_email_reads_same_snapshot_and_labels_currency_and_freshness(self):
+        email_now = datetime.now(timezone.utc)
+        observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=email_now)
+        self.store.write(merge_observation(
+            empty_snapshot(email_now), observed, attempted_at=email_now,
+        ))
+        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path), \
+                patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
+            status = read_portfolio_status()
+            dashboard = connected_snapshot()
+        dashboard_account = next(
+            row for row in dashboard["accounts"] if row["broker"] == "Standard Bank"
+        )
+        self.assertEqual(dashboard_account["cash_balance"], status["data"]["cash_balance"])
+        self.assertEqual(
+            dashboard_account["portfolio"]["retrieved_at"], status["data"]["retrieved_at"],
+        )
+        cleaned = clean_portfolio_status(status)
+        report = {
+            "generated_at": email_now.isoformat(), "session": "2026-12-07",
+            "dashboard_unreachable": False, "alerts_fired": 0,
+            "monitor_available": True, "scorecard": [], "cards": [],
+            "headlines": [], "headline_counts": {}, "warnings": [],
+            "source_states": {}, "portfolio_status": cleaned,
+        }
+        _, plain, html = render_email(report)
+        self.assertIn("Market report session: 2026-12-07", plain)
+        self.assertIn("Cash balance: ZAR 0.00", plain)
+        self.assertIn("Account balance: ZAR -1,250.50", plain)
+        self.assertIn("ALSI-DEC26.EDM", plain)
+        self.assertIn("Working orders", plain)
+        self.assertIn(
+            "retrieved " + email_now.astimezone(SAST).strftime("%Y-%m-%d %H:%M:%S SAST"),
+            plain,
+        )
+        self.assertIn(
+            "Completeness: accounts AVAILABLE, positions AVAILABLE, working orders AVAILABLE",
+            plain,
+        )
+        self.assertIn("Freshness FRESH", plain)
+        self.assertIn("Market report session: 2026-12-07", html)
+        self.assertIn("Completeness: accounts AVAILABLE", html)
+        self.assertNotIn("0099887766", plain + html)
+        self.assertNotIn("order-1", plain + html)
+
+    def test_explicit_empty_is_distinct_from_unavailable_in_email(self):
+        status = {
+            "state": "AVAILABLE",
+            "data": {
+                "broker_data": True, "source_label": "FIXTURE ONLY",
+                "account_currency": "ZAR", "verified": True,
+                "positions_state": "AVAILABLE", "open_positions": [],
+                "working_orders_state": "UNAVAILABLE", "working_orders": [],
+            },
+        }
+        report = {"portfolio_status": status, "session": "2026-12-07"}
+        _, plain, _ = render_email(report)
+        self.assertIn("No open positions (complete broker observation).", plain)
+        self.assertIn("Working orders unavailable or not collected.", plain)
+
+    def test_queue_fairness_includes_serialized_portfolio_reads(self):
+        queue = Path(self.tmp.name) / "requests"
+        queue.mkdir()
+        commands = (
+            ("1" * 32, {"watches": []}),
+            ("2" * 32, {"kind": "futures", "contract_id": "ALSI-DEC26.EDM", "interval_minutes": 5}),
+            ("3" * 32, {"kind": "portfolio"}),
+        )
+        for name, command in commands:
+            (queue / f"{name}.json").write_text(json.dumps(command), encoding="utf-8")
+        self.assertEqual(next_request(queue, "equity")[2], "futures")
+        self.assertEqual(next_request(queue, "futures")[2], "portfolio")
+        self.assertEqual(next_request(queue, "portfolio")[2], "equity")
+
+    def test_startup_and_0758_refresh_are_one_serialized_request(self):
+        root = Path(self.tmp.name)
+        queue = root / "queue"
+        queue.mkdir()
+        collector = ViewPointCollector(SimpleNamespace(root=root, folder=root))
+        scheduled = datetime(2026, 12, 8, 7, 58, tzinfo=SAST).astimezone(timezone.utc)
+        collector._schedule_portfolio(queue, scheduled)
+        requests = list(queue.glob("*.json"))
+        self.assertEqual(len(requests), 1)
+        command = json.loads(requests[0].read_text(encoding="utf-8"))
+        self.assertEqual(command["kind"], "portfolio")
+        self.assertIn("MORNING_REPORT", command["priority_reason"])
+        collector._schedule_portfolio(queue, scheduled)
+        self.assertEqual(len(list(queue.glob("*.json"))), 1)
+
+    def test_first_refresh_is_scheduled_immediately_without_a_snapshot(self):
+        root = Path(self.tmp.name)
+        queue = root / "startup-queue"
+        queue.mkdir()
+        collector = ViewPointCollector(SimpleNamespace(root=root, folder=root))
+        startup = datetime(2026, 12, 8, 5, 0, tzinfo=SAST).astimezone(timezone.utc)
+        collector._schedule_portfolio(queue, startup)
+        requests = list(queue.glob("*.json"))
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(json.loads(requests[0].read_text(encoding="utf-8"))["kind"], "portfolio")
+
+    def test_regular_refresh_is_due_after_five_minutes(self):
+        root = Path(self.tmp.name)
+        queue = root / "five-minute-queue"
+        queue.mkdir()
+        collector = ViewPointCollector(SimpleNamespace(root=root, folder=root))
+        captured_at = datetime(2026, 12, 8, 12, 0, tzinfo=SAST).astimezone(timezone.utc)
+        snapshot = merge_observation(
+            empty_snapshot(captured_at),
+            extract_portfolio_tables(self.fixture_page(), retrieved_at=captured_at),
+            attempted_at=captured_at,
+        )
+        PortfolioSnapshotStore(root / "runtime/portfolio/snapshot.json").write(snapshot)
+        collector._schedule_portfolio(queue, captured_at + timedelta(seconds=299))
+        self.assertEqual(list(queue.glob("*.json")), [])
+        collector._schedule_portfolio(queue, captured_at + timedelta(seconds=300))
+        requests = list(queue.glob("*.json"))
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(json.loads(requests[0].read_text(encoding="utf-8"))["kind"], "portfolio")
+
+    def test_corrupt_portfolio_snapshot_is_nonblocking_for_email_source(self):
+        self.path.write_text("{", encoding="utf-8")
+        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path):
+            status = read_portfolio_status()
+        self.assertEqual(status["state"], "UNAVAILABLE")
+        self.assertEqual(status["reason"], "PORTFOLIO_SNAPSHOT_UNAVAILABLE")
+
+    def test_anonymous_account_api_omits_all_live_snapshot_values(self):
+        private_id = "private-live-account-number"
+        provider = lambda: {
+            "accounts": [
+                {"broker": "IG", "environment": "DEMO", "account_id": "demo"},
+                {"broker": "Standard Bank", "environment": "LIVE",
+                 "account_id": private_id, "available_funds": 100000},
+            ],
+            "groups": {}, "connections": [],
+            "portfolio_snapshot": {"accounts": {"rows": [{"account_id": private_id,
+                                                          "account_balance": 100000}]}},
+        }
+        app = Flask(__name__)
+        app.secret_key = "fixture"
+        app.register_blueprint(create_connected_blueprint(lambda: None, provider))
+        with patch("connected_portfolio_api.has_access", return_value=False):
+            response = app.test_client().get("/api/portfolio/accounts")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["broker"] for row in response.json["accounts"]], ["IG"])
+        self.assertNotIn("portfolio_snapshot", response.json)
+        self.assertNotIn(private_id, response.get_data(as_text=True))
+
+    def test_connected_account_projection_keeps_balance_equity_and_environments_distinct(self):
+        now = datetime.now(timezone.utc)
+        observation = extract_portfolio_tables(self.fixture_page(), retrieved_at=now)
+        account = observation["accounts"]["rows"][0]
+        account.update(account_equity=24000, total_portfolio_value=25000)
+        observation["accounts"]["rows"] = [account]
+        self.store.write(merge_observation(empty_snapshot(now), observation, attempted_at=now))
+        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path), \
+                patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
+            result = connected_snapshot()
+        live = next(row for row in result["accounts"] if row["broker"] == "Standard Bank")
+        self.assertEqual(live["balance"], -1250.5)
+        self.assertEqual(live["account_equity"], 24000)
+        self.assertEqual(live["total_portfolio_value"], 25000)
+        self.assertEqual(live["environment"], "LIVE")
+        self.assertEqual(result["groups"]["LIVE"]["by_currency"]["ZAR"], 10000)
+        self.assertNotIn("DEMO", result["groups"])
+
+    def test_morning_portfolio_request_preempts_normal_queue_once(self):
+        queue = Path(self.tmp.name) / "priority-requests"
+        queue.mkdir()
+        (queue / f'{"1" * 32}.json').write_text(
+            json.dumps({"watches": []}), encoding="utf-8",
+        )
+        (queue / f'{"2" * 32}.json').write_text(
+            json.dumps({"kind": "futures", "contract_id": "ALSI-DEC26.EDM",
+                        "interval_minutes": 5}), encoding="utf-8",
+        )
+        (queue / f'{"3" * 32}.json').write_text(
+            json.dumps({"kind": "portfolio", "priority_reason": "MORNING_REPORT"}),
+            encoding="utf-8",
+        )
+        self.assertEqual(next_request(queue, "equity")[2], "portfolio")
+
+
+if __name__ == "__main__":
+    unittest.main()

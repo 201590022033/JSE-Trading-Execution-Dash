@@ -28,7 +28,7 @@ class ProjectBReplayTests(unittest.TestCase):
         self.assertIn(b"SIMULATED REPLAY ONLY", response.data)
         self.assertIn(b"Return to swing dashboard", response.data)
         self.assertIn(b"Legacy manual paper fills", response.data)
-        self.assertIn(b"In-app candidate notices", response.data)
+        self.assertIn(b"Local alerts and advisory events", response.data)
 
     def test_replay_api_calls_existing_causal_opening_range_engine(self):
         response = self.client.get(

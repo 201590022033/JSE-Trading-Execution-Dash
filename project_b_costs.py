@@ -2,8 +2,9 @@
 from dataclasses import dataclass
 import math
 
-VERSION = 'project-b-costs-v1'
+VERSION = 'project-b-costs-v2'
 PROVISIONAL_OST_BROKER_FEE_PER_CONTRACT = 12.50
+PROVISIONAL_OST_VAT_RATE = 0.15
 
 
 @dataclass(frozen=True)
@@ -21,13 +22,24 @@ class FuturesCostSchedule:
     verified: bool = False
     assumptions: tuple[str, ...] = ()
     version: str = VERSION
+    exchange_fee_per_contract: float | None = None
+    clearing_fee_per_contract: float | None = None
+    other_levy_per_contract: float | None = None
+    source_name: str | None = None
+    source_url: str | None = None
+    checked_at: str | None = None
+    effective_at: str | None = None
 
     def __post_init__(self):
         if not self.schedule_id or not self.instrument_id:
             raise ValueError('Cost schedule and instrument identity required')
         if len(self.currency) != 3 or not self.currency.isalpha() or not self.currency.isupper():
             raise ValueError('Currency must be an uppercase three-letter code')
-        for name in ('broker_fee_per_contract', 'exchange_fee_bps', 'spread_bps', 'slippage_ticks'):
+        for name in (
+            'broker_fee_per_contract', 'exchange_fee_bps', 'spread_bps',
+            'slippage_ticks', 'exchange_fee_per_contract',
+            'clearing_fee_per_contract', 'other_levy_per_contract',
+        ):
             value = getattr(self, name)
             if value is not None and (isinstance(value, bool) or not math.isfinite(value) or value < 0):
                 raise ValueError(f'{name} must be finite and nonnegative or unknown')
@@ -45,10 +57,14 @@ class FuturesCostSchedule:
         if not isinstance(self.assumptions, tuple):
             raise ValueError('Assumptions must be immutable')
         if self.verified and any(getattr(self, name) is None for name in (
-            'broker_fee_per_contract', 'broker_vat_rate', 'exchange_fee_bps',
-            'spread_bps', 'slippage_ticks', 'contract_multiplier', 'tick_size',
+            'broker_fee_per_contract', 'broker_vat_rate',
+            'clearing_fee_per_contract',
+            'other_levy_per_contract', 'spread_bps', 'slippage_ticks',
+            'contract_multiplier', 'tick_size',
         )):
             raise ValueError('Verified schedules require every cost and contract component')
+        if self.verified and self.exchange_fee_bps is None and self.exchange_fee_per_contract is None:
+            raise ValueError('Verified schedules require an explicit exchange-fee basis')
 
 
 @dataclass(frozen=True)
@@ -79,9 +95,42 @@ def provisional_ost_schedule(instrument_id):
         tick_size=None,
         verified=False,
         assumptions=(
-            'R12.50 per contract ex VAT is the owner-authorized provisional public OST brokerage input.',
+            'R12.50 per contract ex VAT is the provisional public OST brokerage input.',
             'Account applicability, VAT, exchange pass-through, spread, slippage, multiplier and tick are unverified.',
         ),
+    )
+
+
+def public_ost_reference_schedule(instrument_id):
+    normalized_id = str(instrument_id).upper()
+    family = 'ALMI' if normalized_id.startswith(('ALMI', 'ALSIMN')) else (
+        'ALSI' if normalized_id.startswith('ALSI') else None
+    )
+    multiplier = {'ALSI': 10.0, 'ALMI': 1.0}.get(family)
+    return FuturesCostSchedule(
+        schedule_id='OST_PUBLIC_FUTURES_COST_REFERENCE_2026-12-08',
+        instrument_id=instrument_id,
+        currency='ZAR',
+        broker_fee_per_contract=PROVISIONAL_OST_BROKER_FEE_PER_CONTRACT,
+        broker_vat_rate=PROVISIONAL_OST_VAT_RATE,
+        exchange_fee_bps=None,
+        spread_bps=None,
+        slippage_ticks=None,
+        contract_multiplier=multiplier,
+        tick_size=None,
+        verified=False,
+        assumptions=(
+            'Public OST brokerage is R12.50 per contract per side excluding VAT; account applicability is unverified.',
+            '15% standard VAT is applied to the public brokerage reference only; all-in fees are incomplete.',
+            'The public OST ALSI/ALMI point value is a reference only and is not verified for this account.',
+            'Exchange, clearing, other levies, spread, slippage and tick size remain unknown.',
+        ),
+        exchange_fee_per_contract=None,
+        clearing_fee_per_contract=None,
+        other_levy_per_contract=None,
+        source_name='Standard Bank OST public futures and fees pages; SARS standard VAT rate',
+        source_url='https://onlinesharetrading.standardbank.co.za/standimg/OST/fees-and-costs.html',
+        checked_at='2026-12-08',
     )
 
 
@@ -94,7 +143,8 @@ def transition_cost(schedule, previous_contracts, target_contracts, price):
     turnover = abs(target_contracts - previous_contracts)
     if turnover == 0:
         components = {'brokerage_ex_vat': 0.0, 'broker_vat': 0.0,
-                      'exchange': 0.0, 'spread': 0.0, 'slippage': 0.0}
+                      'exchange': 0.0, 'clearing': 0.0, 'other_levies': 0.0,
+                      'spread': 0.0, 'slippage': 0.0}
         status = 'VERIFIED' if schedule.verified else 'PROVISIONAL'
         return FuturesCostEstimate(status, 0.0, 0.0, schedule.currency, 0.0,
                                    components, (), schedule.schedule_id,
@@ -104,6 +154,8 @@ def transition_cost(schedule, previous_contracts, target_contracts, price):
         'brokerage_ex_vat': None,
         'broker_vat': None,
         'exchange': None,
+        'clearing': None,
+        'other_levies': None,
         'spread': None,
         'slippage': None,
     }
@@ -117,11 +169,23 @@ def transition_cost(schedule, previous_contracts, target_contracts, price):
         else:
             components['broker_vat'] = components['brokerage_ex_vat'] * schedule.broker_vat_rate
     if schedule.exchange_fee_bps is None:
-        missing.append('exchange_fee_bps')
+        if schedule.exchange_fee_per_contract is None:
+            missing.append('exchange_fee')
+        else:
+            components['exchange'] = turnover * schedule.exchange_fee_per_contract
     elif notional is None:
         missing.append('contract_multiplier')
     else:
         components['exchange'] = notional * schedule.exchange_fee_bps / 10000
+    for component, field_name in (
+        ('clearing', 'clearing_fee_per_contract'),
+        ('other_levies', 'other_levy_per_contract'),
+    ):
+        fee = getattr(schedule, field_name)
+        if fee is None:
+            missing.append(field_name)
+        else:
+            components[component] = turnover * fee
     if schedule.spread_bps is None:
         missing.append('spread_bps')
     elif notional is None:

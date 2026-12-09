@@ -159,6 +159,23 @@ def _utc_text(value):
     return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
+def _capture_eligibility_clock(receipt, recovered_at):
+    for field in ("download_completed_at_utc", "acquired_at_utc"):
+        value = receipt.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Invalid {field} in the ViewPoint capture receipt.")
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"Invalid {field} in the ViewPoint capture receipt.") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(f"{field} in the ViewPoint capture receipt must be timezone-aware.")
+        return parsed.astimezone(UTC), field
+    return recovered_at.astimezone(UTC), "recovered_into_audit_workspace_at"
+
+
 def _verify_persisted_rows(source_rows, persisted_rows, contract=ALSI_CAPTURE_CONTRACT):
     if not isinstance(persisted_rows, (list, tuple)) or len(source_rows) != len(persisted_rows):
         raise ValueError("Persisted normalized futures rows do not match the verified raw CSV row count.")
@@ -194,6 +211,8 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
     """
     raw, digest, receipt, recovered_at = _read_capture(
         path, receipt_path, raw_bytes=raw_bytes, provenance=provenance, contract=contract)
+    eligibility_cutoff, eligibility_clock_basis = _capture_eligibility_clock(
+        receipt, recovered_at)
     policy = SourcePolicy(
         source_id=contract.source_id,
         authority_tier=3,
@@ -244,11 +263,11 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
             eligible = (start_sast.weekday() < 5
                         and time(8, 30) <= start_sast.timetz().replace(tzinfo=None)
                         and end.astimezone(SAST).timetz().replace(tzinfo=None) <= time(17, 30)
-                        and end <= recovered_at.astimezone(UTC))
+                        and end <= eligibility_cutoff)
             parsed.append({
                 "start": start, "end": end, "session_date": session_date,
                 "prices": prices, "volume": volume, "raw": row,
-                "eligible": eligible, "incomplete_at_acquisition": end > recovered_at.astimezone(UTC),
+                "eligible": eligible, "incomplete_at_acquisition": end > eligibility_cutoff,
             })
     except (UnicodeError, csv.Error, InvalidOperation, KeyError, TypeError) as exc:
         raise ValueError("Invalid recovered ViewPoint futures CSV.") from exc
@@ -317,6 +336,8 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
         "volume_semantics": "Raw ViewPoint Volume column preserved; contract-count semantics not independently verified.",
         "price_units": "Raw futures index points; no share-cent conversion.",
         "recovered_at": recovered_at.isoformat(),
+        "eligibility_cutoff_utc": _utc_text(eligibility_cutoff),
+        "eligibility_clock_basis": eligibility_clock_basis,
         "persistence_state": "PERSISTED_LOCAL_CAPTURE" if stored_at_utc else "AUDIT_FILE_ONLY",
         "persisted_at_utc": stored_at_utc,
         "source_file_created_at": receipt.get("source_file_created_at"),
@@ -423,6 +444,8 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
                                 else "RECENT_DELAY_UNVERIFIED"),
             "source_timestamp_semantics": metadata["source_timestamp_semantics"],
             "availability_semantics": metadata["availability_semantics"],
+            "eligibility_cutoff_utc": metadata["eligibility_cutoff_utc"],
+            "eligibility_clock_basis": metadata["eligibility_clock_basis"],
             "volume_semantics": metadata["volume_semantics"],
             "price_units": metadata["price_units"],
             "data_grade": metadata["data_grade"],

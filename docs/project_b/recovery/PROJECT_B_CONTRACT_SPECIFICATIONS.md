@@ -1,7 +1,40 @@
 # Futures contract and cost specification evidence
 
-**Reviewed:** 4 December 2026.  
+**Reviewed:** 4 December 2026.
 **Disposition:** Research identities and some public reference terms are established. Current execution-critical account terms are not. Position sizing and order preparation remain disabled.
+
+## 8 December 2026 — dated reference model
+
+The isolated implementation now exposes dated public references for the two
+retained historical identities, `ALSI-DEC26.EDM` and `ALSIMN-DEC26.EDM`.
+These references are display-only and explicitly disable execution and
+actual-account sizing:
+
+| Term | ALSI reference | ALMI reference | Use and limitation |
+|---|---:|---:|---|
+| Public point value | R10/index point | R1/index point | OST public reference; current account/contract applicability is unverified. |
+| Public margin display | R25,500/contract | R2,550/contract | Undated and subject to change; not an account margin value and not used for sizing. |
+| Observed historical expiry | 17 Dec 2026 | 17 Dec 2026 | Exact retained DEC26 identity only; not a current/future listing claim. |
+| Brokerage | R12.50/contract/side ex VAT | Same public schedule | Account tariff/effective date not confirmed. |
+| Standard VAT on brokerage reference | 15% | Same general rate | Public reference calculation only; does not establish tax treatment of every charge. |
+| Tick size/value | Unknown | Unknown | Historical references conflict; not defaulted. |
+| Exchange, clearing, levies, spread, slippage | Unknown | Unknown | Current client rates and scenario assumptions remain incomplete. |
+
+The public brokerage reference plus 15% VAT gives a **partial**
+R28.75-per-contract round-trip brokerage subtotal. Exchange/clearing charges,
+other levies, spread and slippage remain unknown, so the all-in estimate is
+unavailable. The implementation retains the earlier provisional ex-VAT
+worksheet schedule unchanged for compatibility; the dated public-reference
+schedule is separate and does not make an actual-account calculation.
+
+The exact-contract reference endpoint rejects unknown/future contract
+identities rather than extrapolating DEC26 values. Public sources checked
+8 December 2026 are linked in `project_b_specs.py`: Standard Bank OST Futures
+and Fees and Costs, JSE Contract Specifications, the JSE 2026 price list and
+SARS tax rates. The current JSE client price-list categories were found, but
+an applicable ALSI/ALMI exchange or clearing client rate was not mapped.
+See the linked [M5 completion result](PROJECT_B_M5_MANUAL_ASSISTANCE_COMPLETION_RESULT_2026-12-08.md)
+for the verification scope.
 
 | Item | Evidence found | Confidence and use |
 | --- | --- | --- |

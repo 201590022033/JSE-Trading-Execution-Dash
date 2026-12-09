@@ -30,12 +30,22 @@ class ExportCoordinatorTests(unittest.TestCase):
             'ALMI-UNOBSERVED', datetime.fromisoformat('2026-12-07T07:00:00+00:00')))
 
     def test_automatic_slot_waits_for_completed_market_bar(self):
-        self.assertIsNone(automatic_futures_slot(datetime.fromisoformat(
-            '2026-12-07T07:05:19+00:00')))
+        self.assertEqual(automatic_futures_slot(datetime.fromisoformat(
+            '2026-12-07T07:05:19+00:00')), 'bar:2026-12-07T06:55:00+00:00')
         self.assertEqual(automatic_futures_slot(datetime.fromisoformat(
             '2026-12-07T07:05:20+00:00')), 'bar:2026-12-07T07:00:00+00:00')
         self.assertEqual(automatic_futures_slot(datetime.fromisoformat(
             '2026-12-05T10:00:00+00:00')), 'closed:2026-12-05')
+
+    def test_automatic_slot_uses_the_derivatives_session_window(self):
+        self.assertIsNone(automatic_futures_slot(datetime.fromisoformat(
+            '2026-12-07T06:35:19+00:00')))
+        self.assertEqual(automatic_futures_slot(datetime.fromisoformat(
+            '2026-12-07T06:35:20+00:00')), 'bar:2026-12-07T06:30:00+00:00')
+        self.assertEqual(automatic_futures_slot(datetime.fromisoformat(
+            '2026-12-07T15:35:20+00:00')), 'closed:2026-12-07')
+        self.assertIsNone(automatic_futures_slot(datetime.fromisoformat(
+            '2027-01-04T06:35:20+00:00')))
 
     def test_automatic_requests_are_deduped_and_contract_local(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -503,6 +513,27 @@ class ExportCoordinatorTests(unittest.TestCase):
                 pinned.return_value = None
                 self.assertEqual(collector._futures_target(None, collector_folder, command)[1]['state'],
                                  'OST_SIGN_IN_OR_CHART_SETUP_REQUIRED')
+
+    def test_auto_scheduler_surfaces_a_store_path_in_another_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            collector_folder = root / 'strategy-radar'
+            collector_folder.mkdir()
+            queue = collector_folder / 'viewpoint-requests'
+            queue.mkdir()
+            other_checkout = root / 'other-checkout'
+            (other_checkout / '.git').mkdir(parents=True)
+            store_path = other_checkout / 'runtime' / 'project-b-audit' / 'futures.sqlite3'
+            (collector_folder / 'viewpoint-chart-targets.json').write_text(json.dumps({
+                'futures': {
+                    'isolated_store_path': str(store_path),
+                    'auto_futures_contracts': ['ALSI-DEC26.EDM'],
+                },
+            }), encoding='utf-8')
+            subject = collector.ViewPointCollector(SimpleNamespace(folder=collector_folder))
+            with self.assertRaisesRegex(ValueError, 'ISOLATED_FUTURES_STORE_REQUIRED'):
+                subject._schedule_futures(
+                    queue, datetime.fromisoformat('2026-12-07T07:05:20+00:00'))
 
     def test_registered_almi_is_exported_and_ingested_with_isolated_receipt(self):
         with tempfile.TemporaryDirectory() as folder:

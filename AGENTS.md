@@ -286,6 +286,12 @@ Read, in order:
 
 `MASTER_VSCODE_AGENT_PROMPT.md` was referenced by the earlier handoff but is not present in this checkout. Do not invent its contents; use the mandatory files above and the Constitution as the available governing contract.
 
+## Development preservation and bounded diagnostics
+- Commit each meaningful completed work package locally with a clear description. Label incomplete work explicitly as work in progress; include the relevant recovery/checkpoint reference.
+- Preserve tested milestones on their appropriate existing GitHub development branches using normal non-force pushes after reviewing the exact commits and remote ancestry. Operational promotion is separate from GitHub preservation; a push does not authorize or imply runtime activation.
+- Keep credentials, authenticated browser profiles, private portfolio information, runtime databases, logs and raw broker-market exports out of commits and public branches. Review both current changes and unpublished history for restricted material before pushing.
+- Use exact paths and bounded searches/commands for runtime diagnostics. Apply timeouts where supported, cancel unresponsive operations, and avoid repeating unchanged audits or regression suites without a technical reason.
+
 ## Non-negotiable rules
 - Evolve existing code; do not rewrite without an ADR.
 - Exactly one ACTIVE milestone at a time. Finish, test, document and commit it before advancing.

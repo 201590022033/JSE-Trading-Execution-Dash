@@ -5,7 +5,61 @@ System tab, use the existing E: mail configuration, and complete the live
 release without disturbing Project B research, OST/ViewPoint sessions or
 broker controls.
 
-## Approved morning layout — implementation candidate, 2 December 2026
+## PB01 shared ViewPoint portfolio — 8 December 2026
+
+The implementation adds one private snapshot shared by the dashboard and 08:00
+email, with read-only collection through the existing serialized ViewPoint
+owner. It navigates to the unique Portfolio worksheet, parses labelled fields
+and headed positions/orders tables, rejects ambiguous account identity,
+restores the prior worksheet, persists atomically, refreshes on startup and
+every five minutes, and prioritises the 08:00 report at 07:58 SAST. Missing or
+invalid portfolio data remains unavailable and does not block report
+preparation.
+
+**Implementation:** complete and released locally.
+**Synthetic browser verification:** complete.
+**Native broker verification:** incomplete. The retained dedicated profile
+reached the normal OST sign-in screen; no credentials were entered, no native
+account values were read, and no snapshot was persisted.
+**Operational activation:** partial. The tested candidate is on operational
+`master` at `a242c24ed34e2691d238e09270cacf2ac0e763a9`, parent
+`b8bb2950f5ec9eca1df325b9d5b19f56ccf2b8ca`. The 17:05 SAST backup/preflight
+and local release are complete, but the PB01 collector is not authenticated or
+running. No push occurred.
+
+The dashboard health endpoint is HTTP 200; mail status reports the existing
+08:00 schedule configured and enabled; the scheduled task remains Ready. A
+no-send preview built successfully with the portfolio snapshot missing and
+states “Portfolio snapshot unavailable. No balance or position is assumed.”
+No email was sent. Links and backup evidence are in the
+[PB01 result](PB01_PORTFOLIO_INTEGRATION_RESULT_2026-12-08.md).
+
+The 07:58 refresh priority is implemented but not operationally confirmed while
+the collector is stopped at authentication. Native dashboard rendering,
+automatic portfolio collection, and native-data email preview remain
+unverified. Do not request another login, launch a competing browser, restart
+the owner without an approved idle transition, or perform broker actions.
+
+The isolated headless Playwright/Edge acceptance covered fresh, stale,
+unavailable, partial-account, confirmed-empty and uncollected-position states,
+working orders/protective stops, panel selection, extraction, persistence and
+worksheet restoration. Browser console, page, request and HTTP errors were
+empty; test-created processes and contexts were closed. It does not establish
+native ViewPoint DOM compatibility.
+
+Released candidate validation: **2,378 passed, five skipped; 41 focused tests
+passed; 54 protected checks passed**. Accepted development evidence:
+**2,444 passed, five skipped; 24 focused tests passed; 54 protected checks
+passed**. No unchanged suite was repeated for the operational status update.
+
+**Next executable action:** when the existing dedicated browser profile is
+already authenticated through the normal ViewPoint flow, perform one bounded
+read-only collection through the single operational owner, compare fields to
+the labelled broker UI, persist the first snapshot, and verify dashboard and
+no-send email from that snapshot. No further login request or competing
+session is needed.
+
+## Approved morning layout — implementation candidate, 2 December 2026 (historical)
 
 - [x] Replaced the technical text-dump email with the supplied compact,
   table-based 680px HTML layout and matching plain-text alternative. It shows
@@ -14,12 +68,11 @@ broker controls.
   placeholder, portfolio block, up to three cautions, and dashboard footer.
   The existing attention values and six checklist states are displayed as
   supplied; collection, scoring, and the 08:00 schedule were not changed.
-- [x] Added the optional typed PortfolioStatus object and allow-list. The
-  current collector explicitly reports PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED
-  because no read-only ViewPoint portfolio endpoint exists in this checkout.
+- [x] Added the optional typed PortfolioStatus object and allow-list.
   Manual-journal and paper-fill rows are not holdings and are not used to
-  estimate cash, exposure, or P&L. Once Project A supplies this one object,
-  the renderer fills the positions and balance panel automatically.
+  estimate cash, exposure, or P&L. The earlier
+  `PROJECT_A_PORTFOLIO_SOURCE_NOT_WIRED` note below is superseded by PB01 above;
+  native activation remains unverified.
 - [x] Kept proposed strategy changes as “No new proposals.” The existing
   research-proposal endpoint supplies per-share conditional references, not a
   strategy-change or hypothesis-change feed, so it is not presented as one.
