@@ -1,0 +1,55 @@
+# Project B M6 targeted supervisor recovery result
+
+- **Date:** 9 December 2026, 13:55 SAST
+- **Status:** implementation and focused offline verification complete; operational activation not performed
+- **Operational baseline:** `e2adb0cd0ac40afecca89890a9de6bab704ea69c`
+- **Prepared code commit:** `cf762193834c69910c8f09f02fe0c1649381096a`
+- **Operational HEAD after work:** unchanged at `e2adb0cd0ac40afecca89890a9de6bab704ea69c`
+
+## Changes prepared
+
+The selective candidate contains only:
+
+- [`application/strategy_radar/viewpoint_supervisor.py`](../../application/strategy_radar/viewpoint_supervisor.py)
+- [`scripts/install_viewpoint_collector_supervisor.ps1`](../../scripts/install_viewpoint_collector_supervisor.ps1)
+- [`test_viewpoint_recovery.py`](../../test_viewpoint_recovery.py)
+
+The supervisor now permits unrelated Edge browsing, checks collector ownership and the dedicated profile, and treats possible broker windows as uncertain rather than authenticated. Authentication or panel-verification failure retains the existing bounded retry behavior and suppresses further attempts for that SAST day.
+
+The installer uses the Task Scheduler CIM repetition pattern (`PT5M` for `PT10H`), updates the existing task in place, and leaves a correctly configured task unchanged. It preserves the existing task identity, principal and start-boundary date.
+
+## Verification
+
+- `python -m unittest test_viewpoint_recovery -v` — **14 passed**, exit code 0 (Python 3.8.10).
+- Python compilation — passed, exit code 0.
+- PowerShell parser validation — passed, exit code 0.
+- Installer CIM repetition dry run — passed for five-minute interval, ten-hour duration and `StopAtDurationEnd=False`.
+- `git diff --check` — passed, exit code 0.
+- Protected-artifact verification — **54 checked, 0 failures**, exit code 0.
+- Read-only browser classifier — `UNRELATED_EDGE_PRESENT`; collector lock — `FREE`.
+
+The installed task was inspected without modification. It is `Ready`, uses the operational `.venv\Scripts\pythonw.exe`, runs as the interactive limited user, has a daily 07:50 SAST boundary, repeats every five minutes for ten hours, uses `StartWhenAvailable=True` and `IgnoreNew`, and has a two-minute execution limit. Its recorded next run is 07:50:50 SAST (50 seconds after the boundary); no random-delay field is present in the exported XML. Last result `0x41303` indicates the task has not run. The existing task also reports null battery-start/continue properties; the candidate installer will reconcile those on its first installation. Actual registration and a second live installation were not run.
+
+## Operational state and activation boundary
+
+The dashboard health endpoint returned HTTP 200, database `AVAILABLE`, mode `RESEARCH`, and `live_execution=False`; the point-in-time established-connection count was zero. Its listener was PID 18808, parent PID 23176, launched with a Python environment under `trading-system-complete`, rather than the documented operational launcher. No documented graceful service owner for that running process was identified. The collector and supervisor processes were absent, the dedicated profile lock was free, and the supervisor task remained `Ready`.
+
+Under the existing selective release procedure, application files must not be replaced until the dashboard is gracefully stopped through its service owner. Because that owner could not be established, the dashboard was not stopped, the candidate was not fast-forwarded to operational `master`, the task installer was not deployed or run, and the supervisor was not invoked. No collector, browser, database, dashboard, monitor, schedule or email state was changed. No broker authentication or order action was attempted.
+
+Pre-activation backup directory:
+`C:\Users\Deon\AppData\Local\JSE-M6-activation\20261209T135442SAST-targeted-supervisor`
+
+- Operational baseline Git bundle SHA-256: `14045F788A31F7D4B7133D3AF26F4CF7FB478518DAC47252C642E4CF52558B98`
+- Existing supervisor-task XML SHA-256: `35A1321135EC9B47CAB424F7A7F9E7B94D84051284B40B2D37993A7532E40D9C`
+- The bundle verified and contains the complete `master` history through `e2adb0c`.
+- No database backup was made because no database was changed.
+
+## Equity collection finding
+
+The known 07:30 equity-task result was exit code 2 with `OST_EXPORTS_EXPIRED`; Yahoo fallback was disabled. The exact `runtime/local-swing-data/ost-primary.json` input was last observed/acquired on 30 October 2026, and its five series' last bars were 29 October. The four-day freshness rule correctly rejected it. The evidence indicates expired source data, not a missing ViewPoint collector, authentication failure or a demonstrated code/configuration defect. No equity task was rerun or modified.
+
+## Limitations and next action
+
+Native ALSI/ALMI collection, automatic refresh, equity recovery and PB01 retrieval remain unverified. No native session was launched and no live snapshot was read. A temporary installer mock was not completed: host policy blocked direct script invocation, and inline invocation did not provide `$PSCmdlet`. No policy was changed and no task was modified. The actual installer must still be exercised twice after safe deployment.
+
+**Single next executable action:** identify the service owner and approved graceful-stop procedure for the active dashboard listener, then perform the authorized controlled transition. That unlocks fast-forwarding this exact candidate, running the same-task installer twice, and invoking the installed supervisor once. If normal authentication is unavailable, record that dependency without retrying.

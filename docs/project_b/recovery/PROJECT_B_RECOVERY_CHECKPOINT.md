@@ -1,5 +1,36 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026 — targeted supervisor recovery prepared
+
+Prepared the focused supervisor/installer correction from operational baseline
+`e2adb0cd0ac40afecca89890a9de6bab704ea69c`. Code commit
+`cf762193834c69910c8f09f02fe0c1649381096a` contains only the supervisor,
+scheduled-task installer and focused tests. Fourteen recovery tests and the
+54-artifact protected check passed; Python compilation, PowerShell parsing,
+`git diff --check` and the CIM repetition dry run also passed.
+
+The existing task remains registered and unchanged. Its actual trigger is
+07:50 SAST with five-minute repetition for ten hours; its next-run report is
+07:50:50. No supervisor invocation, collector launch or native collection was
+performed. The equity task's exit code 2 was traced to expired OST exports,
+not a confirmed collector defect.
+
+Operational activation is **not complete**. The healthy dashboard listener's
+Python parent points to a different checkout, and no documented graceful
+service owner was identified. The existing release procedure therefore
+precluded stopping it or replacing operational files. The operational branch
+remains clean at `e2adb0cd0ac40afecca89890a9de6bab704ea69c`.
+
+The verified baseline Git bundle and existing supervisor-task XML are in
+`C:\Users\Deon\AppData\Local\JSE-M6-activation\20261209T135442SAST-targeted-supervisor`;
+hashes, runtime state, exact equity evidence, tests and limitations are in the
+[targeted recovery result](../../m6/PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md).
+
+**Single next executable task:** identify the active dashboard listener's
+service owner and approved graceful-stop procedure, then complete the
+controlled transition and activate the exact prepared candidate. Do not start
+a competing dashboard or collector while ownership remains uncertain.
+
 ## 9 December 2026 — M6 controlled operational activation
 
 The owner-authorized controlled transition completed on operational `master`.
