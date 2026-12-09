@@ -1,10 +1,32 @@
 # Project B M6 targeted supervisor recovery result
 
-- **Date:** 9 December 2026, 13:55 SAST
+- **Date:** 9 December 2026, updated 14:16 SAST
 - **Status:** implementation and focused offline verification complete; operational activation not performed
 - **Operational baseline:** `e2adb0cd0ac40afecca89890a9de6bab704ea69c`
 - **Prepared code commit:** `cf762193834c69910c8f09f02fe0c1649381096a`
 - **Operational HEAD after work:** unchanged at `e2adb0cd0ac40afecca89890a9de6bab704ea69c`
+
+## Dashboard source and ownership discovery
+
+The port 5000 listener (PID 18808) and its parent (PID 23176) both have the
+operational checkout as their working directory, so `app.py` resolves from
+that checkout. The parent was invoked as `python app.py` using
+`trading-system-complete/.venv`; its reloader child is system Python 3.12.2.
+This identifies the source checkout but not the intended operational runtime:
+the listener reports `APP_MODE=RESEARCH` and its redacted database identity is
+`127.0.0.1:55432/trading_local_20261015`. The documented operational launcher
+loads `.env.local`, sets `APP_MODE=SHADOW`, and its redacted database identity
+is `localhost:5433/trading`. `/health` returned HTTP 200 and PostgreSQL
+`AVAILABLE`, but does not expose a source commit.
+
+No Windows service or current scheduled task owns port 5000. The only
+dashboard-related task found is the expired one-time reload task from
+27 November; it has no next run and is not the listener's current owner. The
+reloader's initiating parent has exited. The listener is therefore confirmed
+as an isolated/research-configured server using the operational source
+checkout, not confirmed as the authorized operational dashboard. I did not
+terminate it or replace operational files without an identified graceful
+owner. No PostgreSQL or application data was changed.
 
 ## Changes prepared
 
@@ -37,7 +59,7 @@ The dashboard health endpoint returned HTTP 200, database `AVAILABLE`, mode `RES
 Under the existing selective release procedure, application files must not be replaced until the dashboard is gracefully stopped through its service owner. Because that owner could not be established, the dashboard was not stopped, the candidate was not fast-forwarded to operational `master`, the task installer was not deployed or run, and the supervisor was not invoked. No collector, browser, database, dashboard, monitor, schedule or email state was changed. No broker authentication or order action was attempted.
 
 Pre-activation backup directory:
-`C:\Users\Deon\AppData\Local\JSE-M6-activation\20261209T135442SAST-targeted-supervisor`
+`%LOCALAPPDATA%\JSE-M6-activation\20261209T135442SAST-targeted-supervisor`;
 
 - Operational baseline Git bundle SHA-256: `14045F788A31F7D4B7133D3AF26F4CF7FB478518DAC47252C642E4CF52558B98`
 - Existing supervisor-task XML SHA-256: `35A1321135EC9B47CAB424F7A7F9E7B94D84051284B40B2D37993A7532E40D9C`
@@ -50,6 +72,6 @@ The known 07:30 equity-task result was exit code 2 with `OST_EXPORTS_EXPIRED`; Y
 
 ## Limitations and next action
 
-Native ALSI/ALMI collection, automatic refresh, equity recovery and PB01 retrieval remain unverified. No native session was launched and no live snapshot was read. A temporary installer mock was not completed: host policy blocked direct script invocation, and inline invocation did not provide `$PSCmdlet`. No policy was changed and no task was modified. The actual installer must still be exercised twice after safe deployment.
+Native ALSI/ALMI collection, automatic refresh, equity recovery and PB01 retrieval remain unverified. No native session was launched and no live snapshot was read. A temporary installer mock was not completed: host policy blocked direct script invocation, and inline invocation did not provide `$PSCmdlet`. No policy was changed and no task was modified. The actual installer must still be exercised twice after safe deployment. The code and this report are preserved on GitHub branch `project-b-m6-targeted-recovery-20261209`; this is separate from operational activation.
 
-**Single next executable action:** identify the service owner and approved graceful-stop procedure for the active dashboard listener, then perform the authorized controlled transition. That unlocks fast-forwarding this exact candidate, running the same-task installer twice, and invoking the installed supervisor once. If normal authentication is unavailable, record that dependency without retrying.
+**Single next executable action:** establish the authorized process owner and graceful-stop/restart command for port 5000, then transition to the documented operational launcher and database configuration. Once the service window is safe, fast-forward the exact prepared candidate, run the same-task installer twice, and invoke the supervisor once. If normal authentication is unavailable, record that dependency without retrying.

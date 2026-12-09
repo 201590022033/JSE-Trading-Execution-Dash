@@ -1,6 +1,6 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
-## 9 December 2026 — targeted supervisor recovery prepared
+## 9 December 2026, 14:16 SAST — targeted supervisor recovery preserved
 
 Prepared the focused supervisor/installer correction from operational baseline
 `e2adb0cd0ac40afecca89890a9de6bab704ea69c`. Code commit
@@ -11,25 +11,34 @@ scheduled-task installer and focused tests. Fourteen recovery tests and the
 
 The existing task remains registered and unchanged. Its actual trigger is
 07:50 SAST with five-minute repetition for ten hours; its next-run report is
-07:50:50. No supervisor invocation, collector launch or native collection was
-performed. The equity task's exit code 2 was traced to expired OST exports,
+07:50:50. The 07:30 equity-task exit code 2 was traced to expired OST exports,
 not a confirmed collector defect.
 
-Operational activation is **not complete**. The healthy dashboard listener's
-Python parent points to a different checkout, and no documented graceful
-service owner was identified. The existing release procedure therefore
-precluded stopping it or replacing operational files. The operational branch
-remains clean at `e2adb0cd0ac40afecca89890a9de6bab704ea69c`.
+The 14:16 process probe found port 5000 running `app.py` from the operational
+checkout, but with a parent interpreter from `trading-system-complete/.venv`,
+`APP_MODE=RESEARCH`, and a separate local database identity
+`127.0.0.1:55432/trading_local_20261015`. The documented operational launcher
+uses `APP_MODE=SHADOW` and `localhost:5433/trading`. The one-time dashboard
+reload task is expired, and no live service/task owner or graceful stop
+mechanism was found. This is not verified operational runtime. The process
+was not terminated; no operational application or database files changed.
+
+Operational activation is **not complete**. The operational branch remains
+clean at `e2adb0cd0ac40afecca89890a9de6bab704ea69c`. The clean
+`master` fast-forward, the M6 release-candidate branch and its annotated
+operational checkpoint tag have been pushed. The targeted recovery branch is
+also preserved separately on GitHub; none of those preservation actions
+promote code beyond the existing operational commit.
 
 The verified baseline Git bundle and existing supervisor-task XML are in
-`C:\Users\Deon\AppData\Local\JSE-M6-activation\20261209T135442SAST-targeted-supervisor`;
+`%LOCALAPPDATA%\JSE-M6-activation\20261209T135442SAST-targeted-supervisor`;
 hashes, runtime state, exact equity evidence, tests and limitations are in the
 [targeted recovery result](../../m6/PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md).
 
-**Single next executable task:** identify the active dashboard listener's
-service owner and approved graceful-stop procedure, then complete the
-controlled transition and activate the exact prepared candidate. Do not start
-a competing dashboard or collector while ownership remains uncertain.
+**Single next executable task:** establish the authorized service owner and
+graceful-stop/restart command for port 5000, then use the documented operational
+launcher and configuration. Do not terminate the isolated/research-configured
+listener or start a competing dashboard/collector while its owner is unknown.
 
 ## 9 December 2026 — M6 controlled operational activation
 
