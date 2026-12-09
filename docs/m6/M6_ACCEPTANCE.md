@@ -2,6 +2,50 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 9 December 2026, 19:20 SAST — scheduled-flow pre-run status
+
+The 10 December 07:30:30 refresh, 07:50:50 supervisor and 08:00 report
+receipts are not yet available. All three scheduled tasks remain `Ready`.
+The 9 December report completed (`SENT`, task result `0`). The PB01 snapshot
+is absent at the time of this check, and the existing report source returns an
+unavailable portfolio section when no snapshot is present; the delivery
+receipt does not verify native portfolio fields. No additional report or
+preview was produced.
+
+Current runtime checks show the deployed dashboard healthy at
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`, `SHADOW`, and `5433/trading`.
+The collector is `EXITED` with authentication `UNVERIFIED` and heartbeat
+`MISSING`; the shared portfolio snapshot does not exist. The implemented
+07:58 portfolio priority is internal to the serialized collector and is not
+a separate Task Scheduler entry. Its operational execution remains
+unverified.
+
+The legacy 07:30 task remains installed in `trading-system-complete`, but its
+9 December result `2` means `OST_EXPORTS_EXPIRED`. Its installer deliberately
+removes the remote `--upload` option, whose configured endpoint is Railway.
+The task is a local-only producer, not an established operational-dashboard
+feed; its only saved OST dataset was observed 30 October. Operational
+`5433/trading` reports no current swing dataset, while the retained 55432
+projection's latest dataset remains observed 30 October and labelled
+historical, not current. Do not re-enable the external upload,
+redirect the task, or write to the read-only history. No data-flow code was
+changed because no fresh eligible dataset or configured local handoff was
+available to verify.
+
+| Area | Status at 19:20 SAST |
+|---|---|
+| Implementation / operational dashboard | The accepted code remains deployed at `9dcc6af`; dashboard health, SHADOW mode and operational database identity are verified. No new code was changed. |
+| Scheduled morning report | 9 December delivery receipt is `SENT`; the 10 December receipt is future. No duplicate email or extra preview was created. |
+| Daily research refresh | The task remains scheduled, but its latest run returned `OST_EXPORTS_EXPIRED`; no current research input is available. |
+| Native collector / market data | Collector exited, authentication unverified, heartbeat missing. No fresh ALSI/ALMI, equity, chart refresh or hypothesis consumption is claimed. |
+| PB01 | Snapshot absent; no native account, balance, position, order or P&L values verified. |
+| Overall M6 acceptance | Open; native verification and formal M3/M4 acceptance remain incomplete. |
+
+**Single next executable action:** after the 10 December scheduled runs,
+inspect one bounded set of receipts; if normal authentication and a validated
+snapshot are present, verify native futures/equity persistence and the shared
+dashboard/report read path without restarting the collector or sending email.
+
 ## 9 December 2026, 18:30 SAST — current targeted-release status
 
 The accepted OST launcher fallback, the read-only reader for

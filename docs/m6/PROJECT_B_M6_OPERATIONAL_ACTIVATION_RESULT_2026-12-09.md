@@ -1,5 +1,45 @@
 # Project B M6 controlled operational activation result
 
+## 9 December 2026, 19:20 SAST — pre-run receipt and data-flow status
+
+The required 10 December receipts were not yet available at 19:19 SAST.
+`JSE Dash Morning Report`, `JSE ViewPoint Collector Supervisor`, and
+`Trading System Local Swing Daily Data` remain `Ready`, with next runs at
+08:00, 07:50:50, and 07:30:30 respectively. The 9 December report receipt
+records `SENT` at 08:00 SAST and the scheduled task returned `0`. No portfolio
+snapshot exists at the time of this check; the receipt does not verify native
+portfolio fields. No additional preview or email was generated.
+
+The live dashboard remains healthy on port 5000 at loaded revision
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`, `SHADOW`, and
+`localhost:5433/trading`. The collector is `EXITED`; broker authentication
+is `UNVERIFIED` and heartbeat `MISSING`. No portfolio snapshot exists. The
+07:58 SAST portfolio priority is an internal collector-queue request, not a
+separate scheduled task; it has not been exercised operationally.
+
+The 07:30 legacy job still executes the older repository's
+`scripts/collect_swing_data.py`, and its last result was `2`
+(`OST_EXPORTS_EXPIRED`). Its scheduled action intentionally has no
+`--upload`: the older repository's installer removes that flag specifically
+to disable cloud delivery, and the configured upload URL is Railway. Its
+latest local OST dataset is observed 30 October. It is not wired to the
+operational research database or portfolio/dashboard paths:
+`5433/trading` reports `WAITING_FOR_LOCAL_DATA` / `MISSING`, while the
+read-only `55432/trading_local_20261015` record is historical and not current.
+The job is not proven obsolete, but neither is it an operational dashboard
+producer. No remote upload, task redirection, database write, migration,
+collector restart, broker action or email send was performed.
+
+**Disposition:** operational deployment of the accepted corrections remains
+complete, but native futures/equity and PB01 verification remain incomplete.
+The next supervisor and report receipts must be inspected after their
+scheduled 10 December runs; do not infer success from the deployed code or
+the previous day's task result.
+
+**Single next executable action:** after the 10 December schedules run,
+inspect the bounded receipt set once and proceed only with data actually
+produced by the existing authenticated collector.
+
 ## 9 December 2026, 18:30 SAST — targeted corrections deployed
 
 The accepted collector startup fallback and retained-research reader were

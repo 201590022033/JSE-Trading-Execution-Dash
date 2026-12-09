@@ -1,5 +1,46 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026, 19:20 SAST — scheduled-flow pre-run verification
+
+The requested 10 December receipts do not exist yet: at 19:19 SAST the
+07:30:30 daily refresh, 07:50:50 supervisor, and 08:00 report were still
+future scheduled runs. Their tasks remain `Ready`. The last report run on 9 December completed with task result `0`; its delivery
+receipt is `SENT` at 08:00 SAST. The portfolio snapshot is absent at the time
+of this check, and the report source returns an unavailable portfolio section
+when no snapshot is present; the delivery receipt does not verify native
+portfolio fields. No extra preview or email was generated.
+
+The live dashboard remains healthy on port 5000 at revision
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`, in `SHADOW` on
+`localhost:5433/trading`. The collector reports `EXITED`, broker
+authentication `UNVERIFIED`, and heartbeat `MISSING`; no portfolio snapshot
+exists. PB01's 07:58 SAST priority is implemented in the serialized
+collector's internal queue, not as a separate scheduled task, and cannot be
+confirmed operationally while the collector is exited. No collector restart
+was attempted.
+
+The 07:30 legacy task is still registered against
+`trading-system-complete/scripts/collect_swing_data.py`; its 9 December
+result was `2` (`OST_EXPORTS_EXPIRED`), and its next run is 10 December.
+Its installer deliberately removes only `--upload` to disable cloud
+delivery; the collector's configured upload destination is the external
+Railway service. The task remains a local-only producer, not an obsolete
+schedule, but no local handoff to the operational dashboard is configured.
+Its `latest.json` is an OST dataset observed on 30 October, and the operational
+5433 research status is `WAITING_FOR_LOCAL_DATA` / `MISSING`. The separate
+55432 reader still exposes the 30 October dataset as historical and not
+current. Re-enabling `--upload` would send data to Railway, while redirecting
+the task or writing to 55432 would violate the established boundaries; no
+such change was made. Fresh eligible inputs, current futures/equity
+collection, and native PB01 remain unverified.
+
+**Single next executable action:** after the 10 December scheduled runs,
+inspect one bounded set of the 07:30, 07:50:50, 07:58 internal-priority and
+08:00 receipts; verify native collection and the shared snapshot only if the
+existing collector authenticates normally and produces them. Do not manually
+restart the collector, resend the report, or fetch data from the external
+upload target.
+
 ## 9 December 2026, 18:30 SAST — targeted release deployed
 
 The accepted OST launcher fallback and narrowly scoped read-only retained
