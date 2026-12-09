@@ -1,5 +1,72 @@
 # Project B M6 controlled operational activation result
 
+## 9 December 2026, 18:30 SAST — targeted corrections deployed
+
+The accepted collector startup fallback and retained-research reader were
+selectively deployed with the dashboard-only restart control. Operational
+`master` was pushed normally to public origin at
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`. The dashboard restarted through
+the existing `Trading System Local PC Startup` task; its last result was `0`.
+Port 5000 returned `/health` status `ok` with loaded revision
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`, checkout
+`JSE-Trading-Execution-Dash`, `SHADOW`, `live_execution=false`, and
+`localhost:5433/trading`.
+
+The legacy process predated the authenticated controller and could not
+receive the previously attempted console-control signals. A bounded preflight
+confirmed no established client, active same-user database transaction,
+queued/running Radar job, monitor worker, supervisor run, or email run. Only
+the positively identified old dashboard wrapper/listener were stopped once;
+no Edge, collector, monitor, PostgreSQL, or other Python process was stopped.
+The existing startup task then launched the corrected runtime. No task
+definition or schedule was changed.
+
+For subsequent restarts, the existing
+[`restart_dashboard.ps1`](PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md#ongoing-dashboard-only-restart)
+checks checkout/database identity and idle work, authenticates to a loopback
+control API using a token protected under the current user's LocalAppData,
+drains active HTTP requests, waits for port release, starts the existing task,
+and verifies the loaded revision. Idle keep-alive browser tabs do not count as
+active requests. The live `-WhatIf` preflight verified authorization and zero
+active requests without stopping or changing the listener. The graceful
+shutdown path is covered by five focused tests, including a real local
+Werkzeug-server shutdown test. The idempotent token helper was invoked again
+successfully; the token was never printed or stored in this report.
+
+The deployed `/api/v1/learning/overview` returned `AVAILABLE` and identified
+the read-only source as `localhost:55432/trading_local_20261015`. The retained
+dataset is observed `2026-10-30T05:30:03Z` and explicitly
+`HISTORICAL_NOT_CURRENT`; research inputs are still `UNAVAILABLE`. It is not
+current or live research. The existing `Trading System Local Swing Daily
+Data` task runs `trading-system-complete/scripts/collect_swing_data.py` at
+07:30:30. Its 9 December result was `2` (`OST_EXPORTS_EXPIRED`), and its
+scheduled action has no `--upload` argument. The script's stale-OST branch
+does not upload. This existing job is not a writer to the read-only 55432
+store; no new refresh route, migration, or cross-database write was added.
+
+The collector correction is deployed but has not yet been exercised by a
+fresh scheduled invocation. No native broker authentication, collector
+heartbeat, current ALSI/ALMI/equity collection, or PB01 snapshot retrieval was
+verified. The supervisor remains scheduled for 07:50:50 and the existing
+morning report for 08:00 on 10 December; both tasks were Ready after restart.
+No collector restart, login, manual export, email send, database mutation, or
+broker action occurred. Manual-only execution and the Project B snapshot-read
+gate remain unchanged.
+
+**Verification:** five focused dashboard-control tests passed; PowerShell
+scripts parsed; the repeated token-provider invocation passed; `-WhatIf`
+passed against the live status endpoint; `git diff --check` passed; the
+operational rollback bundle for `9dcc6af` verified with SHA-256
+`808DF0123A4334241EB866EC62EE9015091A0F633563D7709013FBD9FFEF33AF`.
+Previously accepted 41 focused tests and 54 protected artifacts were not
+repeated.
+
+**Single next executable action:** after the 10 December 07:30 daily refresh
+and 07:50:50 supervisor have run normally, inspect one bounded set of receipts;
+if existing authentication succeeds, verify fresh ALSI/ALMI and equity
+persistence, and inspect PB01 only if a validated shared snapshot already
+exists. Do not manually rerun tasks or request another login.
+
 ## 9 December 2026, 18:00 SAST — targeted recovery release follow-up
 
 The separately authorized startup/research corrections are implemented and

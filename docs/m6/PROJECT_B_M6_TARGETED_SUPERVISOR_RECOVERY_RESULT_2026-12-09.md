@@ -1,5 +1,43 @@
 # Project B M6 targeted supervisor recovery result
 
+## 9 December 2026, 18:30 SAST — deployed activation outcome
+
+The previously tested OST startup fallback and read-only retained-research
+reader are now operationally deployed. Public `master` is pushed at
+`9dcc6afcd7eeb470fc0de8684d6b71bf23ef7d63`, which is also the revision
+reported by the dashboard on port 5000. Health verifies operational
+`SHADOW`, live execution disabled, and `localhost:5433/trading`.
+
+The one-shot dashboard startup task was used for the authorized restart.
+Because the old process lacked the new control API and its console group was
+not controllable, a bounded preflight was followed by stopping only the
+identified old dashboard wrapper/listener. The collector, monitor, Edge,
+PostgreSQL and unrelated processes remained untouched. Subsequent controlled
+restarts use `scripts/restart_dashboard.ps1`; its live `-WhatIf` status check,
+protected-token idempotency, and five focused control tests passed.
+
+The retained reader returns `AVAILABLE` from
+`localhost:55432/trading_local_20261015` with `read_only=true`, but its latest
+dataset is observed 30 October and `HISTORICAL_NOT_CURRENT`; current research
+inputs remain unavailable. The scheduled 07:30 local refresh uses
+`trading-system-complete/scripts/collect_swing_data.py`, last returned result
+`2` (`OST_EXPORTS_EXPIRED`), and has no `--upload` argument. It does not update
+the read-only 55432 store. The existing supervisor and 08:00 report schedules
+remain intact. Native collector authentication, fresh ALSI/ALMI/equity
+collection, and PB01 retrieval remain unverified; no collector restart, login,
+email, database write, or broker action occurred.
+
+The operational release rollback bundle was verified locally:
+`9dcc6af` SHA-256
+`808DF0123A4334241EB866EC62EE9015091A0F633563D7709013FBD9FFEF33AF`.
+The 41 focused tests and 54 protected artifacts accepted earlier were not
+repeated.
+
+**Single next executable action:** after the 10 December 07:30 daily refresh
+and 07:50:50 supervisor run, inspect one bounded set of receipts and verify
+native data only if the existing collector authenticates normally. Do not
+manually retry or request a new login.
+
 ## 9 December 2026, 18:00 SAST — read-only research integration implemented
 
 **Status:** implementation, focused tests and a live read-only database

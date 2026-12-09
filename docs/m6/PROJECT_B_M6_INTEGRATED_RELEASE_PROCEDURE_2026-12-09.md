@@ -6,6 +6,43 @@ records the transition and current runtime evidence. This procedure remains
 the governing reference for its backups, safe transition and rollback steps;
 it does not authorize repeating the activation.
 
+## Ongoing dashboard-only restart
+
+For an authorized maintenance restart, use the existing operational checkout
+and its one-shot `Trading System Local PC Startup` task. First run the
+read-only preflight:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\restart_dashboard.ps1 -WhatIf
+```
+
+Confirm that the preflight leaves port 5000 and `/health` unchanged. Then, in
+the approved maintenance window, run the same command without `-WhatIf`.
+`restart_dashboard.ps1` refuses multiple listeners, wrong checkout or database
+identity, a running dashboard-start/supervisor/report task, active monitor
+work, queued/running Radar jobs, active same-user database transactions, or
+active HTTP requests. It authenticates to loopback status/shutdown endpoints
+using `X-Dashboard-Control-Token`, waits for the dashboard's bounded graceful
+drain and port release, starts the existing task, and verifies the loaded
+revision, `SHADOW`, and `5433/trading`. Idle keep-alive sockets and passive
+browser tabs do not count as active requests. A failed gate or shutdown
+timeout exits without terminating a process; do not work around it by killing
+Edge, Python, the collector, monitor, PostgreSQL, or another task.
+
+The startup launcher obtains the token through
+[`get_dashboard_control_token.ps1`](../../scripts/get_dashboard_control_token.ps1).
+The helper stores it only under
+`%LOCALAPPDATA%\JSE-Dashboard-Control\dashboard-control.token`, protects the
+directory and file ACLs, validates existing ACLs without resetting them, and
+never logs the token. Do not copy it to `.env.local`, a report, or Git.
+
+The 9 December first activation was a one-time bootstrap: the old dashboard
+predated these endpoints. After the approved idle checks, only its positively
+identified wrapper/listener were stopped and the existing startup task was
+invoked. Future maintenance uses the authenticated graceful path above; an
+ordinary open tab is not a permanent blocker. No scheduled task definition,
+collector session, database, or email schedule is changed by this procedure.
+
 ## Release identifiers
 
 - Operational rollback baseline: `a242c24ed34e2691d238e09270cacf2ac0e763a9`
