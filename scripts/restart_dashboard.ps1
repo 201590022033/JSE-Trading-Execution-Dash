@@ -48,7 +48,9 @@ if ($listeners.Count -eq 1) {
         throw 'Dashboard runtime identity does not match the operational checkout.'
     }
 
-    . $envLoader
+    Push-Location $dashboardRoot
+    try { . $envLoader }
+    finally { Pop-Location }
     $env:JSE_DASHBOARD_ROOT = $dashboardRoot
     $guard = @'
 import json, os, sqlite3

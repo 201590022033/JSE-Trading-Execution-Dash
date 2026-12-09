@@ -11,6 +11,11 @@ if (-not (Test-Path -LiteralPath $dashboardPython)) { throw 'Project Python envi
 Push-Location $dashboardRoot
 try { . (Join-Path $PSScriptRoot 'load_local_env.ps1') }
 finally { Pop-Location }
+$controlTokenProvider = Join-Path $PSScriptRoot 'get_dashboard_control_token.ps1'
+$env:DASHBOARD_CONTROL_TOKEN = & $controlTokenProvider
+if (-not $env:DASHBOARD_CONTROL_TOKEN -or $env:DASHBOARD_CONTROL_TOKEN.Length -lt 32) {
+    throw 'Private dashboard control token is unavailable.'
+}
 try { $databaseUri = [Uri]$env:DATABASE_URL }
 catch { throw 'Operational dashboard database identity is invalid.' }
 if ($env:APP_MODE -ne 'SHADOW' -or
