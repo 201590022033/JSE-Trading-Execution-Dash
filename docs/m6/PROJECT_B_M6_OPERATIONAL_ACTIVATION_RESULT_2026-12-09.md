@@ -1,5 +1,51 @@
 # Project B M6 controlled operational activation result
 
+## 9 December 2026, 18:00 SAST — targeted recovery release follow-up
+
+The separately authorized startup/research corrections are implemented and
+tested in the recovery branch but **not activated operationally**. The tested
+collector fallback is commit `eca60d71701c496954b726e754ede43e42713fae`;
+the read-only retained-research projection is commit
+`dedd01db7974ccbaa1d9b35f90115f4b8178fd43`. The latter reads only the
+retained swing-research ledger at
+`localhost:55432/trading_local_20261015`, with PostgreSQL read-only mode
+verified, while the operational source remains
+`localhost:5433/trading`. The live read-only projection recovered a
+30 October dataset as `HISTORICAL_NOT_CURRENT`; its current research inputs
+remain unavailable under the freshness guard. It reports no completed valid
+samples.
+
+The focused six-module run passed **41 tests**; compilation and
+`git diff --check` passed; all **54 protected artifacts** verified. A combined
+read-only exercise accessed both databases; neither database was changed.
+Operational `/health` remains HTTP 200, `SHADOW`, `5433/trading`; the
+data-freshness endpoint returned HTTP 200 with stale retained cards. Runtime
+code revision is `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`; operational
+master is `3557d1a47188b8adc5057ef1b9ba3b7395862048`, with documentation-only
+changes since the loaded revision.
+
+The dashboard had a connected local Edge client. Windows rejected the two
+targeted graceful process-group control events (Win32 errors 203 and 87), so
+no application replacement or restart was attempted. No process was
+terminated. The existing dashboard-start task, 07:50 supervisor, 08:00
+morning report and SENS task definitions were verified unchanged against
+local XML backups. Their next supervisor/report runs remain 07:50/08:00 SAST
+on 10 December. The rollback bundle of master `3557d1a` is retained locally
+with SHA-256
+`B05B0E44C8EE36250C15B567D044793DFBDDEA0055CE167709F06CB861F4FAEA`.
+
+**Current disposition:** prior M6 payload activation remains complete, but
+this targeted correction package is development-only until a safe graceful
+dashboard transition can be performed with no connected Edge client.
+Native ALSI/ALMI and equity collection, broker authentication and PB01
+snapshot retrieval remain unverified. No collector restart, login, email
+send, database write, or broker action occurred.
+
+**Single next executable task:** at a safe no-client window, gracefully stop
+only the dashboard through its verified service owner, selectively promote
+the two recovery commits, and restart through the existing dashboard task;
+then verify the read-only projection and unchanged schedules.
+
 - **Date:** 9 December 2026
 - **Operational branch:** `master`
 - **Rollback baseline:** `a242c24ed34e2691d238e09270cacf2ac0e763a9`

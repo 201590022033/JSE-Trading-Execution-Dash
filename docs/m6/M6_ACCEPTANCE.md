@@ -2,6 +2,34 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 9 December 2026, 18:00 SAST — targeted recovery follow-up
+
+The recovery branch now contains the tested OST startup fallback and the
+separate, forced-read-only reader for retained swing research on
+`55432/trading_local_20261015`. Operational `DATABASE_URL` remains on
+`5433/trading`; the two stores are not merged and no cross-database writes or
+migrations are introduced. A live read-only projection retrieved the retained
+dataset as `LOCAL_DATA_RECEIVED` / `HISTORICAL_NOT_CURRENT`, observed
+30 October 2026. Its current-input state remains `UNAVAILABLE` because the
+saved receipts are stale, and the latest run has no completed valid samples.
+Historical availability is not live collection or forecasting evidence.
+
+The six focused modules passed **41/41**; Python compilation and
+`git diff --check` passed; protected artifacts passed **54/54**. Code commit
+`dedd01db7974ccbaa1d9b35f90115f4b8178fd43` is pushed to the existing
+recovery branch. Operational code deployment is **not complete**: the
+dashboard is healthy in `SHADOW` on 5433, but an Edge client was connected
+during the release window and Windows rejected both targeted graceful
+console-group signals. No operational files, processes, databases or task
+definitions were changed. The `JSE ViewPoint Collector Supervisor` remains
+scheduled for 07:50 SAST and `JSE Dash Morning Report` for 08:00 SAST.
+
+Native futures/equity collection, current broker authentication and PB01
+retrieval remain unverified. M6 acceptance remains open pending native
+verification and formal M3/M4 evidence. See the [targeted recovery
+result](PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md) and
+[canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
 ## Current M6 status — 9 December 2026
 
 The selective integrated candidate is implemented and synthetically verified

@@ -1,5 +1,97 @@
 # Project B M6 targeted supervisor recovery result
 
+## 9 December 2026, 18:00 SAST — read-only research integration implemented
+
+**Status:** implementation, focused tests and a live read-only database
+exercise are complete on the recovery branch. The collector correction and
+research reader are **not activated on operational master**.
+
+### Implemented
+
+- The existing OST launcher correction is preserved as commit
+  `eca60d71701c496954b726e754ede43e42713fae`. It retains the 2-second
+  pointer-click bound and uses the existing focus/Enter fallback after a
+  Playwright click timeout.
+- Commit `dedd01db7974ccbaa1d9b35f90115f4b8178fd43` adds an explicit
+  `RESEARCH_READONLY_DATABASE_URL` configuration derived only from the
+  configured `.env` database identity when it is the local
+  `55432/trading_local_20261015` store. It keeps `DATABASE_URL` from
+  `.env.local` as operational `5433/trading`.
+- `ReadOnlyResearchRepository` queries only the paper account, selected
+  dataset/run records and their archive. It forces PostgreSQL
+  `default_transaction_read_only=on`, validates `SHOW transaction_read_only`,
+  limits connection and statement time, and performs no repository
+  initialization, migration or write.
+- The learning projection tags `OPERATIONAL_DATABASE` separately from
+  `RETAINED_HISTORICAL_RESEARCH`, exposes the sanitized store identity and
+  read-only status, and does not combine record counts. A historical-source
+  failure makes only research fields unavailable; operational paper/learning
+  status can still render.
+
+Changed files in the recovery candidate:
+
+- Collector fix: [`viewpoint_collector.py`](../../application/strategy_radar/viewpoint_collector.py)
+  and [`test_viewpoint_recovery.py`](../../test_viewpoint_recovery.py).
+- Research reader/config/projection: [`ai_config.py`](../../ai_config.py),
+  [`learning_overview.py`](../../application/opportunities/learning_overview.py),
+  [`retained_research_reader.py`](../../application/opportunities/retained_research_reader.py),
+  [`test_ai_config.py`](../../test_ai_config.py),
+  [`test_learning_overview.py`](../../test_learning_overview.py), and
+  [`test_retained_research_reader.py`](../../test_retained_research_reader.py).
+- Recovery records: this result, [M6 acceptance](M6_ACCEPTANCE.md),
+  [operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md),
+  and [canonical checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
+### Verification
+
+- **41 focused tests passed** across `test_viewpoint_recovery`,
+  `test_learning_overview`, `test_retained_research_reader`,
+  `test_ai_config`, `test_research_learning_api`, and
+  `test_research_learning_ui`.
+- Python compilation and `git diff --check` passed.
+- Protected-artifact verification: **54 checked, zero failures**.
+- A live combined projection used read-only sessions to 5433 and 55432.
+  The retained dataset was retrieved with state `LOCAL_DATA_RECEIVED`,
+  `data_state=HISTORICAL_NOT_CURRENT`, observed
+  `2026-10-30T05:30:03.530288+00:00`. The current-input state remains
+  `UNAVAILABLE` because the stored source receipts are stale; this is the
+  existing freshness gate, not a missing database connection. The stored
+  latest run is `AI_PROPOSAL_UNAVAILABLE_OR_REJECTED` with
+  `NO_COMPLETED_VALID_SAMPLES`. No live research or forecasting claim is
+  made.
+
+### Operational status and release boundary
+
+Operational master is still
+`3557d1a47188b8adc5057ef1b9ba3b7395862048`; the active dashboard is healthy
+in `SHADOW` on `5433/trading`, loaded code revision
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6`, with live execution disabled.
+The data-freshness endpoint returned HTTP 200 and marked retained cards stale.
+The dashboard task, collector supervisor, 08:00 morning report and SENS task
+remain unchanged; the supervisor's next run is 10 December at 07:50 SAST and
+the report remains at 08:00.
+
+Before replacement, a local rollback Git bundle of the clean `3557d1a`
+baseline and four task XML definitions were created and verified. Bundle
+SHA-256:
+`B05B0E44C8EE36250C15B567D044793DFBDDEA0055CE167709F06CB861F4FAEA`.
+All database queries were read-only, so no database backup or data change
+was required.
+
+The active dashboard had an Edge client connected. Two targeted Windows
+console-group stop attempts were rejected (Win32 errors 203 and 87); no
+control event was delivered. No process was killed and no operational source
+file was replaced. Therefore the collector fix and read-only reader are
+preserved on the development branch but not deployed. Native ALSI/ALMI,
+equity collection, normal broker authentication and PB01 retrieval remain
+unverified. No additional login, email, or broker action occurred.
+
+**Single next executable task:** when no Edge client is connected, use a
+verified graceful dashboard service transition, selectively promote only
+`eca60d7` and `dedd01d`, restart via the existing `Trading System Local PC
+Startup` task, and verify the live read-only projection and unchanged task
+schedules. No collector restart or forced process termination.
+
 ## 9 December 2026, 16:41 SAST — collector startup and research-reader follow-up
 
 **Status:** targeted startup repair and focused tests complete in development;

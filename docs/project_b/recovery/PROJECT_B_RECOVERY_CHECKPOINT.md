@@ -1,5 +1,67 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026, 18:00 SAST — retained research reader and activation boundary
+
+The recovery branch now implements a narrowly scoped reader for
+`localhost:55432/trading_local_20261015`. The dashboard's operational learning
+and paper source remains `localhost:5433/trading`; paper and historical
+research results are labelled separately and are never summed across the two
+databases. The reader validates the exact loopback database identity, enforces
+PostgreSQL `default_transaction_read_only=on` and a 3-second statement
+timeout, and exposes only the paper-ledger reads used by the existing swing
+research status. It does not initialize a repository, apply migrations, or
+write to either database. Historical-source errors are isolated to the
+research fields.
+
+The projection was exercised with read-only connections to both configured
+databases. It returned `LOCAL_DATA_RECEIVED` and
+`HISTORICAL_NOT_CURRENT` for the retained dataset observed on 30 October 2026,
+with source identity `localhost:55432/trading_local_20261015`. The current
+supplemental research-input state remains `UNAVAILABLE`: its source receipts
+are stale and the existing freshness gate correctly excludes them from
+current inputs. The latest stored run is `AI_PROPOSAL_UNAVAILABLE_OR_REJECTED`
+with `NO_COMPLETED_VALID_SAMPLES`; no current research, forecast skill, or
+live data is claimed.
+
+The reader, provenance/configuration tests, projection failure isolation, and
+the previously tested OST launcher fallback passed **41 focused tests**.
+Python compilation and `git diff --check` passed; the protected-artifact
+check reported **54 checked, zero failures**. Development code commit
+`dedd01db7974ccbaa1d9b35f90115f4b8178fd43` is pushed to
+`project-b-m6-targeted-recovery-20261209`; the collector startup fix remains
+preserved there as `eca60d71701c496954b726e754ede43e42713fae`.
+
+The operational dashboard remains healthy in `SHADOW` on port 5000 and
+`5433/trading`; loaded code revision is `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`,
+an ancestor of operational `master` `3557d1a47188b8adc5057ef1b9ba3b7395862048`
+whose intervening changes are documentation only. Its data-freshness route
+returned HTTP 200 with stale cards. An Edge client was connected during the
+controlled-transition check. Windows rejected two targeted console-group
+control events (Win32 errors 203 and 87), so no signal reached the dashboard.
+No application files were replaced, no process was terminated, and the
+dashboard, collector, report, SENS, or supervisor task definitions were
+changed.
+
+A verified rollback bundle of operational `master` is preserved under
+`%LOCALAPPDATA%\JSE-M6-activation\20261209T175754-retained-research-reader`;
+its SHA-256 is
+`B05B0E44C8EE36250C15B567D044793DFBDDEA0055CE167709F06CB861F4FAEA`.
+Four task XML exports were also hashed and retained there. No database backup
+was made because activation did not occur and all database checks were
+read-only.
+
+Native ALSI/ALMI collection, equity refresh, collector authentication and
+native PB01 retrieval remain unverified. The supervisor remains scheduled
+for 07:50 SAST on 10 December; the morning report remains scheduled for 08:00.
+No login, email, or broker action occurred. Manual-only broker execution is
+unchanged.
+
+**Single next executable task:** at a safe transition with no active Edge
+clients, perform a verified graceful stop of only the dashboard, selectively
+promote the two tested recovery commits, restart once through the existing
+dashboard task, and verify health plus the live learning projection. Do not
+force-terminate the current dashboard or restart the collector.
+
 ## 9 December 2026 — runtime ownership reconciliation follow-up
 
 Read-only process, launcher and scheduled-task tracing confirmed that the
