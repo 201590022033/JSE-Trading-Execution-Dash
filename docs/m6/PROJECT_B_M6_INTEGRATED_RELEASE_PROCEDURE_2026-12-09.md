@@ -1,7 +1,10 @@
 # Project B M6 integrated release procedure
 
-**Status:** prepared only; not executed. Operational activation requires a
-separate owner authorization and a suitable controlled transition.
+**Status:** executed on 9 December 2026 under the owner's separate GO.
+The [operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md)
+records the transition and current runtime evidence. This procedure remains
+the governing reference for its backups, safe transition and rollback steps;
+it does not authorize repeating the activation.
 
 ## Release identifiers
 
@@ -9,6 +12,8 @@ separate owner authorization and a suitable controlled transition.
 - Release payload: `15155c95cd2ab5983c00aa72da67e104805b48ec`
 - Payload commit is local and directly based on the rollback baseline. The
   accompanying documentation-only handoff update is a separate commit.
+- Activated operational HEAD: `c6057e01b1ab0ba300d7d357433836a425664e71`
+  (payload plus documentation-only handoff).
 - Candidate branch: `project-b-m6-release-candidate-20261209`
 - Full changed-file inventory: [M6 candidate result](PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md)
 - Current operational checkout:
@@ -20,7 +25,15 @@ The candidate is selective; it is not the development branch. At preparation
 time operational `master` was clean at the rollback baseline. Recheck both
 conditions at activation; stop if either differs.
 
+The authorized activation has now completed. The pre-activation and
+transition checklists below are retained as the record of the procedure
+followed; refer to the activation result for its exact receipts and observed
+runtime state.
+
 ## Required pre-activation backups
+
+Completed on 9 December 2026 before transition. Backup hashes and locations
+are recorded in the [activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
 
 Do not begin until the owner authorizes activation and a service window.
 
@@ -124,19 +137,25 @@ historical-only.
 
 If post-transition health fails, do not alter data or the collector profile.
 Gracefully stop the one dashboard process using its existing service owner.
-If operational `HEAD` is exactly the release payload and the tree is clean,
-create a normal audited revert commit for the release payload, returning the
-application files to baseline. Do not use `git reset --hard`, delete runtime
-data, restore old database files over newer data, or revert unrelated commits.
-Restart the dashboard once through the same service manager, confirm baseline
-health and unchanged collector/scheduler/profile state, then compare and
-preserve all runtime data. If `HEAD`, working-tree state, or later commits
-differ, stop and use the repository's approved recovery process instead of
-automated rollback.
+For the recorded activation, first verify `HEAD` is the recorded activation
+HEAD `c6057e01b1ab0ba300d7d357433836a425664e71` or its clean,
+documentation-only descendant, and confirm no code changes followed the
+payload. Create an audited normal revert of the Project B payload
+`15155c95cd2ab5983c00aa72da67e104805b48ec`; preserve the documentation-only
+handoff and activation records when resolving any conflicts. Verify that
+application files match the rollback baseline before restarting the dashboard
+once through its existing service owner. Confirm baseline health and
+unchanged collector/scheduler/profile state; preserve all runtime data. If
+`HEAD`, working-tree state or later commits differ, or a safe revert cannot be
+completed without losing records or unrelated work, stop and use the
+repository's approved recovery process. Do not use `git reset --hard`, delete
+runtime data, restore old database files over newer data, or revert unrelated
+commits.
 
 ## Boundary
 
-This procedure grants no activation authority. Until separate authorization,
-the release remains local and unpushed; operational master, running services,
-databases, schedules, the collector profile, broker account and email
-functionality remain untouched.
+This procedure did not itself grant activation authority; the owner's
+separate 9 December GO authorized the completed transition. No GitHub push
+was made. Native market/portfolio verification remains pending, Project B
+snapshot reading remains disabled until a validated snapshot exists, and
+manual-only broker execution remains in force.

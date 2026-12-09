@@ -6,6 +6,10 @@
 - **Baseline:** `a242c24ed34e2691d238e09270cacf2ac0e763a9`
 - **Release payload commit:** `15155c95cd2ab5983c00aa72da67e104805b48ec`
 
+**Record scope:** this is the pre-activation candidate report. The later
+owner-authorized operational transition is documented in the
+[M6 operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
 ## Status
 
 | Area | Result |

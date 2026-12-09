@@ -1,0 +1,147 @@
+# Project B M6 controlled operational activation result
+
+- **Date:** 9 December 2026
+- **Operational branch:** `master`
+- **Rollback baseline:** `a242c24ed34e2691d238e09270cacf2ac0e763a9`
+- **Activated Project B payload:** `15155c95cd2ab5983c00aa72da67e104805b48ec`
+- **Activated operational HEAD:** `c6057e01b1ab0ba300d7d357433836a425664e71`
+- **Push:** none
+
+## Outcome and status
+
+The owner-authorized controlled transition completed. The operational
+dashboard now runs the accepted selective Project B payload and its
+documentation-only follow-up. The code payload is the exact 51-file
+inventory in the [M6 release-candidate result](PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md);
+the development branch was not merged. The operational worktree was clean
+before activation. No unrelated code, schedule, broker session or account
+change was made.
+
+| Area | Verified status |
+|---|---|
+| Engineering implementation | Complete for the accepted selective payload. The complete file inventory is linked above. |
+| Integrated synthetic verification | Complete before activation: 2,483 tests passed, five skipped; 54 protected artifacts passed; the consolidated isolated headless Edge journey passed. |
+| Operational activation | Complete at `c6057e01b1ab0ba300d7d357433836a425664e71`. The dashboard is healthy in `SHADOW` mode with live execution disabled. |
+| Operational dashboard verification | Swing dashboard and Project B navigation, historical chart, controls, empty manual ledger, and the 12-row frozen matrix were read-only verified using headless Edge. No synthetic trade or position was created. |
+| Native futures verification | Not complete. Retained ALSI/ALMI history renders with its historical source labels; no current five-minute collection or live status was established. |
+| Native portfolio verification | Not complete. No validated operational PB01 snapshot was present. The Project B snapshot-read flag remains disabled; the endpoint correctly returns 403. |
+| Actual-account sizing | Not ready. Account-specific margin, commissions, fees, taxes and complete costs remain unverified. |
+| Empirical strategy performance | Not validated. The retained evaluation is diagnostic, not prospective or point-in-time performance evidence. |
+| Formal M3/M4 acceptance | Open. The original formal acceptance requirements were not recovered; no replacement gates were invented. |
+| Broker execution | Manual-only. No broker ticket, order, protective level or account was changed. |
+
+## Backups and rollback reference
+
+Fresh backups were created and verified before the transition in
+`C:\Users\Deon\AppData\Local\JSE-M6-activation\20261209T065432SAST`:
+
+- Rollback Git bundle for `a242c24ed34e2691d238e09270cacf2ac0e763a9`:
+  SHA-256 `6534302e33054f6be0524d153d3f1f08dfa3b9c9e196412f87ce0ca54fae02d6`.
+- PostgreSQL `pg_dump`: SHA-256
+  `3990d66668106efb0e08efd9ea7ebc0f9681163c9f63e072b8c0bdeb15393da6`;
+  restore catalog contained 111 objects.
+- Nine SQLite databases were backed up with SQLite's online backup API;
+  integrity checks passed. Receipt SHA-256:
+  `d1af9140079f9c27e6ad507da7851ac985f30c1b2fdb5e64325110a6613ce152`.
+- Fifteen scheduled-task definitions were exported and retained.
+
+The current rollback target is the immutable baseline commit and verified
+bundle above. The activated `c6057e01...` HEAD includes the payload plus a
+documentation-only follow-up; this activation record adds only a further
+documentation-only handoff. Therefore the procedure's original
+`HEAD == 15155c95...` shortcut no longer applies. If rollback is needed,
+gracefully stop only the dashboard, confirm that HEAD is the recorded
+activation HEAD or its clean, documented documentation-only descendant and
+that no code changes followed the payload. Then create an audited normal
+revert of the Project B payload. Preserve the activation records when
+resolving any documentation conflicts. Verify application files against the
+baseline, retain all runtime data, and restart the dashboard once through its
+existing launcher. If HEAD, tree state or intervening changes differ, stop
+and use the repository's approved recovery process. Never reset the branch
+or restore older database files over newer runtime data.
+
+## Runtime transition and health
+
+The prior dashboard processes had exited before the accepted transition. The
+dashboard was started once using `scripts/start_local_postgres.ps1` at
+07:03:50 SAST; startup recorded `COMMIT_SHA=c6057e0`. Port 5000 returned
+`/health` status 200 with database state `AVAILABLE`, mode `SHADOW`, and
+`live_execution=false`. PostgreSQL services 17 and 18 remained running.
+The existing monitor retained a lease and reported `CLOSED`; no collector,
+monitor, scheduler, PostgreSQL service or Edge profile was restarted.
+
+The existing morning report and SENS scheduled tasks remained `Ready`, with
+their normal 08:00 and 08:10 SAST schedules unchanged. No email was sent.
+
+The retained futures store was installed at
+`runtime/project-b-audit/project_b_futures.sqlite3` through SQLite's online
+backup API. Its SHA-256 is
+`49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`.
+Integrity, foreign-key checks and exact ordered-row parity passed for 2,545
+bars and 130 capture receipts. This is retained historical evidence, not
+proof of current collection. The Project B owner ledger remains absent; no
+position or trade was inserted.
+
+## Operational dashboard checks
+
+A fresh headless Microsoft Edge context accessed only the loopback dashboard.
+It verified swing-to-Project-B navigation and return, ALSI/ALMI historical
+chart rendering, instrument/hypothesis controls, chart controls, and empty
+manual-position/journal states. The matrix rendered 12 summary rows with
+source-store SHA-256
+`49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`.
+Its response explicitly states that no performance or point-in-time claim is
+made.
+
+The first cold matrix request exceeded the initial browser/HTTP wait, then
+completed successfully on the server. This is consistent with the accepted
+SQLite backup having different file bytes from its source despite exact
+ordered-row parity, causing the frozen-evidence path to recompute. A
+subsequent headless UI request used the populated result and rendered all 12
+rows. This cold-start delay is recorded as a performance limitation, not
+hidden as a pass or treated as data corruption.
+
+There were no non-loopback requests, page exceptions or unexpected request
+failures. The observed HTTP/console errors were expected: two 403 responses
+because the explicitly disabled portfolio read remains gated, and one 404
+for an unsaved position detail. No operational ledger or broker route was
+mutated.
+
+## PB01 and morning-report compatibility
+
+No validated native portfolio snapshot was available. The Project B
+read-only flag remains off, and the guarded endpoint returned 403 as
+designed. The existing PB01 dashboard/report source architecture was not
+changed.
+
+A no-send morning-report preview was generated at
+`runtime/daily-report/2026-12-08-20261209T051107119633`. It rendered with
+portfolio status **unavailable** and did not invent account value, cash,
+positions or working orders. The delivery-state hash and last-delivery
+record remained unchanged; the existing scheduled task remains intact.
+This confirms report rendering with a missing portfolio section, not native
+portfolio connectivity.
+
+## Changed files and verification
+
+The activated code payload is the exact 51-file inventory in the
+[candidate result](PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md).
+This activation record and the status updates are documentation-only. No
+code regression suite was rerun during activation because the accepted code
+payload was unchanged; the final accepted evidence remains **2,483 passed,
+five skipped**, and **54 protected artifacts passed**. Operational browser
+checks were run separately as recorded above.
+
+This report is linked from the [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md),
+[M6 acceptance record](M6_ACCEPTANCE.md), [milestone disposition](../project_b/recovery/PROJECT_B_MILESTONE_DISPOSITION.md),
+and [release procedure](PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md).
+
+## Single next executable task
+
+When the existing authorized collector and normal market session next permit,
+perform one bounded read-only native verification of fresh ALSI/ALMI
+five-minute collection and, only if the existing provider has already
+produced a validated snapshot, verify the shared PB01 snapshot fields and
+freshness. Do not start or restart a collector, request another login, enable
+Project B snapshot reads before validation, or perform broker actions. Keep
+historical data labelled as historical.

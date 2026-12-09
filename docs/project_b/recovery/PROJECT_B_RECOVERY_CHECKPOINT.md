@@ -1,5 +1,69 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026 — M6 controlled operational activation
+
+The owner-authorized controlled transition completed on operational `master`.
+The active payload is `15155c95cd2ab5983c00aa72da67e104805b48ec`, based on
+rollback baseline `a242c24ed34e2691d238e09270cacf2ac0e763a9`; operational
+HEAD at activation was documentation follow-up
+`c6057e01b1ab0ba300d7d357433836a425664e71`. This checkpoint update is
+documentation-only. No GitHub push was made. The development branch was not
+merged. The full 51-file code inventory remains
+in the [M6 candidate result](../../m6/PROJECT_B_M6_RELEASE_CANDIDATE_RESULT_2026-12-09.md).
+
+**Backups:** the immutable baseline Git bundle, consistent PostgreSQL dump,
+nine SQLite online backups and 15 scheduled-task exports were created before
+transition and verified. Receipts and hashes are in the
+[activation result](../../m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+The rollback Git bundle SHA-256 is
+`6534302e33054f6be0524d153d3f1f08dfa3b9c9e196412f87ce0ca54fae02d6`.
+
+**Runtime:** the existing dashboard was stopped at the controlled transition
+and started once through its existing launcher at 07:03:50 SAST.
+`/health` returned 200 with PostgreSQL `AVAILABLE`, mode `SHADOW` and live
+execution disabled. PostgreSQL services remained running. The monitor lease
+was present with last status `CLOSED`; the morning-report and SENS scheduled
+tasks remained `Ready` at their unchanged 08:00 and 08:10 schedules. The
+serialized ViewPoint owner/profile and collector were not restarted.
+
+The retained futures store was installed through SQLite's online backup API.
+Its SHA-256 is
+`49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`;
+integrity and foreign-key checks passed and ordered-row parity was exact for
+2,545 bars and 130 capture receipts. This is historical evidence only. No
+current ALSI/ALMI five-minute collection or live/delayed state was verified.
+
+A fresh headless operational Edge context verified swing/Project B
+navigation, historical charts and controls, empty manual-ledger states, and
+the 12-row frozen matrix. The cold matrix computation exceeded the initial
+wait but later completed; a subsequent request rendered the populated matrix
+with the operational store hash. No external requests or page exceptions
+occurred. Two expected 403s confirmed the Project B portfolio-reader gate
+remains disabled; one expected 404 was an unsaved position detail. No
+synthetic positions or trades were created.
+
+No validated native PB01 snapshot was present. A no-send morning-report
+preview rendered the portfolio as unavailable without fabricated account
+values; delivery state and the last-delivery record were unchanged. No email
+was sent. Actual-account sizing and empirical strategy performance remain
+unverified; formal M3/M4 acceptance remains open. Manual-only broker
+execution remains in force.
+
+**Disposition:** engineering and integrated synthetic verification are
+complete; controlled operational activation is complete; native futures and
+native portfolio verification are not complete. The [M6 acceptance record](../../m6/M6_ACCEPTANCE.md),
+[activation result](../../m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md),
+[release procedure](../../m6/PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md),
+and [milestone disposition](PROJECT_B_MILESTONE_DISPOSITION.md) carry the
+detailed evidence and rollback reference.
+
+**Single next executable task:** when the existing authorized collector and
+normal market session permit, perform one bounded read-only verification of
+fresh ALSI/ALMI five-minute collection and, only if already available, the
+validated shared PB01 snapshot. Keep the Project B snapshot-read flag off
+until the snapshot is validated. Do not start/restart a collector, request
+another login or perform broker actions.
+
 ## 9 December 2026 — M6 selective integrated release candidate
 
 Prepared a selective Project B candidate in

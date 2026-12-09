@@ -2,28 +2,33 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
-## Current M6 readiness — 9 December 2026
+## Current M6 status — 9 December 2026
 
 The selective integrated candidate is implemented and synthetically verified
 in an isolated staging worktree based on operational baseline
 `a242c24ed34e2691d238e09270cacf2ac0e763a9`. Its selective release payload is
 committed locally as `15155c95cd2ab5983c00aa72da67e104805b48ec` on branch
-`project-b-m6-release-candidate-20261209`. This is not formal M6 acceptance,
-native verification or operational activation. A separate documentation-only
-handoff commit records the final release identifier; no push or promotion is
-authorized.
+`project-b-m6-release-candidate-20261209`. The owner-authorized controlled
+activation completed on operational `master` at
+`c6057e01b1ab0ba300d7d357433836a425664e71`, the payload plus its
+documentation-only follow-up. No push was made. Operational activation is
+complete; overall M6 acceptance remains open pending native verification and
+the existing formal acceptance evidence. See the
+[activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
 
 | Area | Evidence | Status and remaining work |
 |---|---|---|
 | Integrated application | The actual `app.py` dashboard renders the market overview and Strategy Radar, opens the dedicated Project B terminal through its direct navigation link, preserves the legacy paper-fills link, and returns to both workspaces without losing the journal. Project B's PB01 snapshot read now requires the explicit read-only configuration flag, which defaults off. | Integrated synthetic journey passed. This does not establish native account or collector connectivity. |
 | Full regression | `scripts/run_tests.py`: **2,483 passed, five skipped**, 185.652 seconds, Python 3.12. The 54-artifact verifier reported **54 checked, zero failures**. The first run exposed one stale template-text assertion; it was corrected to the current label and the final full run passed. | Final offline verification passed; failure-injection log messages are expected test evidence, not test failures. |
-| Browser/network behavior | Fresh headless Edge, isolated SQLite and snapshot, browser requests blocked from non-loopback hosts. Zero page errors, unexpected console errors, unexpected HTTP errors, unexpected request failures or external requests. Five expected synthetic 404s and two explicit `UNAVAILABLE` 503 responses from the intentionally empty isolated swing-report summary were recorded. Fifteen `ERR_ABORTED` local requests happened only during explicit full-page navigation/refresh. | Passed with all expected fixture, unavailable-state and navigation-cancellation events classified and retained. |
-| Retained data | Candidate SQLite backup passed `PRAGMA integrity_check`; ordered columns/rows match the source across 2,545 retained bars and 130 capture receipts. Candidate file SHA-256 is `49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`; source SHA-256 remains `63b76681b4249fb382af75d9ac8d0e5148fe93a329704fdca371fd793b850dcf`. Browser journey left candidate hash unchanged. The ignored runtime database is not part of the Git commit. | Data parity verified; prepare/restore runtime data separately under the release procedure. |
-| Native broker | No native ViewPoint/OST account or operational snapshot was read. The PB01 release record still reports native portfolio collection unverified and the operational collector not portfolio-enabled/authenticated for this capability. | Pending; do not start a competing session or collector. Keep the Project B snapshot flag off until an already authorized provider yields a validated snapshot. |
-| Operational activation | Candidate branch is isolated and based on operational master at the recorded baseline. Operational master remains clean at that commit; no service, scheduler, profile, database, email or broker state was changed. | Not performed; no push, merge, or promotion. |
+| Browser/network behavior | The accepted isolated journey passed as recorded below. A fresh operational headless Edge context also verified swing/Project B navigation, historical chart and controls, empty manual states, and the 12-row matrix. Non-loopback requests were absent; there were no page exceptions or unexpected request failures. Two expected 403s came from the disabled portfolio reader and one expected 404 from an unsaved position detail. | Synthetic and read-only operational checks passed. The first cold matrix computation exceeded the initial wait, then completed; a subsequent request rendered the cached 12 rows. This delay is disclosed in the [activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md). |
+| Retained data | The operational SQLite backup passed integrity/foreign-key checks and exact ordered-row parity for 2,545 bars and 130 capture receipts. Its SHA-256 remains `49aa73f0a31680aab8383e1fbda7c002c0fd7845aa5fa7ee4698badba4dc2371`; the source byte hash differs although logical rows match. | Historical data is available and remains labelled historical; current/live collection is not verified. |
+| Native futures | The dashboard rendered retained ALSI/ALMI observations with retained-source labels. No current five-minute collection, acquisition clock or live/delayed status was verified through the existing collector. | Pending; do not start or restart the collector or request another login. |
+| Native portfolio | No validated operational PB01 snapshot was present. The explicit Project B read-only flag remains disabled and the endpoint returns 403. The no-send morning preview rendered an unavailable portfolio section without account values. | Pending; use only a validated snapshot already produced by the existing authorized provider. |
+| Morning report | The existing report rendered in a no-send preview with portfolio unavailable. Its delivery state and existing 08:00 schedule were unchanged; no email was sent. | Compatible with the missing-snapshot state; native portfolio fields remain unverified. |
+| Operational activation | The selective payload was activated on operational `master` at `c6057e01b1ab0ba300d7d357433836a425664e71` after verified backups and a controlled dashboard transition. Health returned 200 with PostgreSQL `AVAILABLE`, `SHADOW` mode and live execution disabled. PostgreSQL services remained running; the monitor lease and scheduled tasks remained present. | Complete. No push, broker action, email send, collector restart, profile change or operational promotion outside the authorized activation occurred. Rollback reference and receipts are in the [activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md). |
 | M3 foundation | Formal acceptance criteria and IT01–IT14 allocation were not recovered. | Open; no substitute criteria have been invented. Current source/entitlement, account terms and runtime verification remain distinct. |
 | M4 research | Retained-data replay, frozen evaluation and summary matrix are implemented and integrated. No adequate prospective or out-of-sample performance evidence exists. | Engineering evidence does not establish research acceptance, point-in-time accuracy, profitability or a trading edge. |
-| M5 assisted manual workflow | Informational worksheet, owner-entered fills, reconciliation, monitoring, manual closing, journal, local alerts and dated public references are implemented and synthetically exercised. | Authorized engineering scope complete; native broker verification and operational activation remain separate. |
+| M5 assisted manual workflow | Informational worksheet, owner-entered fills, reconciliation, monitoring, manual closing, journal, local alerts and dated public references are implemented and synthetically exercised. | Authorized engineering scope complete; native broker verification remains pending, while operational activation is complete. |
 
 ### Functional acceptance journey to retain for M6
 
@@ -53,7 +58,7 @@ The consolidated integrated journey and release results are in the
 the M5 work package remains recorded in the
 [M5 completion report](../project_b/recovery/PROJECT_B_M5_MANUAL_ASSISTANCE_COMPLETION_RESULT_2026-12-08.md).
 
-### Native runtime checks still required for eventual operational review
+### Native runtime checks still required for native verification
 
 These are not claimed complete and do not authorize a new login, competing
 session, collector restart, order action, email send or operational promotion:
@@ -75,15 +80,15 @@ session, collector restart, order action, email send or operational promotion:
    actual-account sizing unavailable wherever a required term remains unknown.
 5. Confirm the manual-only boundary, source freshness and discrepancy display
    in the authorized runtime. Do not send, prepare, amend, cancel or change an
-   order or protective stop. Operational activation is a separate decision
-   after this evidence and the existing governance requirements are met.
+   order or protective stop. Operational activation is complete; it does not
+   enable native snapshot reading or establish native connectivity.
 
-**Single next executable task:** after separate owner authorization, perform
-the controlled operational activation of the locally verified release
-candidate using the [release procedure](PROJECT_B_M6_INTEGRATED_RELEASE_PROCEDURE_2026-12-09.md).
-Keep native portfolio access disabled unless the existing authorized collector
-has already produced a validated snapshot; do not create a second session or
-restart a collector under this work package.
+**Single next executable task:** when the existing authorized collector and
+normal market session permit, perform one bounded read-only verification of
+fresh ALSI/ALMI five-minute collection and, only if already available, the
+validated shared PB01 snapshot. Keep Project B snapshot reading disabled until
+the snapshot is validated. Do not request another login or start/restart a
+collector. See the [operational activation result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
 
 Earlier 30 November test totals and the 8 December manual-workflow evidence
 below remain historical work-package records, not the current integrated
