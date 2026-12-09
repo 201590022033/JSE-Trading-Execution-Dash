@@ -8,19 +8,15 @@ $ErrorActionPreference = 'Stop'
 $dashboardRoot = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $dashboardRoot '.venv\Scripts\python.exe'
 $envLoader = Join-Path $PSScriptRoot 'load_local_env.ps1'
+$tokenProvider = Join-Path $PSScriptRoot 'get_dashboard_control_token.ps1'
 $taskName = 'Trading System Local PC Startup'
-$tokenFile = Join-Path $dashboardRoot '.env.local'
 
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     throw 'Project Python environment is missing.'
 }
-if (-not (Test-Path -LiteralPath $tokenFile -PathType Leaf)) {
-    throw 'Private local dashboard configuration is missing.'
-}
-
-$token = & $python -c "import sys; from dotenv import dotenv_values; print(dotenv_values(sys.argv[1]).get('DASHBOARD_CONTROL_TOKEN', ''))" $tokenFile
-if ($LASTEXITCODE -ne 0 -or -not $token -or $token.Trim().Length -lt 32) {
-    throw 'Private dashboard control token is not configured.'
+$token = & $tokenProvider
+if (-not $token -or $token.Trim().Length -lt 32) {
+    throw 'Private dashboard control token is unavailable.'
 }
 $headers = @{ 'X-Dashboard-Control-Token' = $token.Trim() }
 $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
