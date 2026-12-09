@@ -1,5 +1,77 @@
 # Project B M6 targeted supervisor recovery result
 
+## 9 December 2026, 16:41 SAST — collector startup and research-reader follow-up
+
+**Status:** targeted startup repair and focused tests complete in development;
+not activated operationally. Operational master is
+`127c156827fdceeefc1f39365141e4ad7dc88e75`; activated code remains
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6`. Development fix
+`eca60d71701c496954b726e754ede43e42713fae` is on
+`project-b-m6-targeted-recovery-20261209`.
+
+The 15:53:29–15:53:57 SAST lifecycle receipt ended with stage `OST launch`,
+`TimeoutError`, exit code 1, authentication `UNVERIFIED`; the supervisor
+receipt recorded `START_REQUIRED`, collector lock `FREE`, unrelated Edge
+present, and heartbeat missing. The startup log printed the sign-in prompt
+before the error. In `setup()`, that prompt follows a successful browser
+context launch and `page.goto(OST, wait_until='domcontentloaded')`. The
+remaining locator action in `_wait_for_ost_launch` with an explicit Playwright
+timeout was the visible, exact-name ViewPoint link's
+`click(timeout=2000, no_wait_after=True)`. Its
+timeout escaped instead of using the collector's existing keyboard fallback.
+The receipt sanitizes the exception to `["timeout"]`, so the specific UI
+actionability cause (for example, interception or instability) was not
+retained. This is not evidence of an OST navigation/network failure or
+confirmed authentication failure; the ViewPoint chart and broker
+authentication were never verified.
+
+The development fix routes that click through `_activate` with the same
+2,000 ms pointer bound, then uses its existing focus/Enter fallback on a
+Playwright click timeout. The development code changes are
+[`viewpoint_collector.py`](../../application/strategy_radar/viewpoint_collector.py)
+and [`test_viewpoint_recovery.py`](../../test_viewpoint_recovery.py); no
+operational source files changed. A focused regression reproduced the timeout
+at the launcher click before the fix and verified that keyboard activation
+exposes a synthetic ViewPoint chart afterward. `python -m unittest
+test_viewpoint_recovery -v` passed **15 tests** on Python 3.12.2; Python
+compilation and `git diff --check` passed. No full suite or protected-artifact
+check was repeated for this narrow change.
+
+At 16:41 SAST, the installed task remained `Ready`; its last run was 15:53:53,
+result `0x00000000`, and next run `10 December 2026 07:50:50 SAST`. No
+collector process or heartbeat was present. The task was not manually
+restarted. Native ALSI/ALMI collection, persistence, refresh, equity recovery,
+normal authentication, and PB01 retrieval remain unverified. The 07:30
+equity failure remains `OST_EXPORTS_EXPIRED`; no collection task was changed
+or rerun.
+
+One bounded loopback read-check at 16:41 SAST returned `/health` 200 in
+`SHADOW` on `5433/trading`; `/api/v1/learning/overview` reported runtime
+`LOCAL`, `data_state=MISSING`, `research_inputs=UNAVAILABLE`, and
+`paper_state=WORKER_NOT_STARTED`. `/api/v1/data-freshness` was `AVAILABLE`
+with no errors, and `/api/market-intelligence` was `AVAILABLE` with a
+narrative and 19 source policies. These confirm the active 5433 dashboard
+read paths, not access to 55432.
+
+The local learning projection constructs `runtime_repository()` from the
+active `DATABASE_URL`, which is 5433. No separate read-only reader to
+`55432/trading_local_20261015` was found in the operational dashboard path;
+the existing event-preparation selector does not provide that reverse
+research read. The 55432 records remain preserved but are not exposed through
+this dashboard projection. The smallest correction is a narrowly scoped,
+explicit read-only research reader for the historical projection, keeping all
+operational reads/writes on 5433 and making no cross-database writes,
+migrations, merges, or overwrites. That integration was documented, not
+implemented in this startup fix.
+
+**Single next executable action:** inspect the next naturally scheduled
+supervisor receipt once at/after 07:50:50 SAST on 10 December; do not manually
+restart or request another login. If a normal authenticated ViewPoint panel
+is verified, perform one bounded read-only check of fresh ALSI/ALMI persistence
+and, only if a validated snapshot exists, the shared dashboard/report read.
+See the [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+and [operational M6 result](PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
 - **Date:** 9 December 2026, updated 14:16 SAST
 - **Status:** implementation and focused offline verification complete; operational activation not performed
 - **Operational baseline:** `e2adb0cd0ac40afecca89890a9de6bab704ea69c`
@@ -70,11 +142,15 @@ Pre-activation backup directory:
 
 The known 07:30 equity-task result was exit code 2 with `OST_EXPORTS_EXPIRED`; Yahoo fallback was disabled. The exact `runtime/local-swing-data/ost-primary.json` input was last observed/acquired on 30 October 2026, and its five series' last bars were 29 October. The four-day freshness rule correctly rejected it. The evidence indicates expired source data, not a missing ViewPoint collector, authentication failure or a demonstrated code/configuration defect. No equity task was rerun or modified.
 
-## Limitations and next action
+## Limitations and next action at the 14:16 checkpoint (historical)
 
 Native ALSI/ALMI collection, automatic refresh, equity recovery and PB01 retrieval remain unverified. No native session was launched and no live snapshot was read. A temporary installer mock was not completed: host policy blocked direct script invocation, and inline invocation did not provide `$PSCmdlet`. No policy was changed and no task was modified. The actual installer must still be exercised twice after safe deployment. The code and this report are preserved on GitHub branch `project-b-m6-targeted-recovery-20261209`; this is separate from operational activation.
 
-**Single next executable action:** establish the authorized process owner and graceful-stop/restart command for port 5000, then transition to the documented operational launcher and database configuration. Once the service window is safe, fast-forward the exact prepared candidate, run the same-task installer twice, and invoke the supervisor once. If normal authentication is unavailable, record that dependency without retrying.
+**Action recorded at that checkpoint:** establish the authorized process owner
+and graceful-stop/restart command for port 5000, then transition to the
+documented operational launcher and database configuration. This was
+superseded by the later authorized operational activation; the 16:41 SAST
+follow-up at the top of this report records the current next action.
 
 ## Runtime ownership reconciliation follow-up — 9 December 2026
 
@@ -121,7 +197,7 @@ added to the change.
 stop/restart procedure for port 5000, then perform a controlled operational
 transition only after verifying the exact launcher and database configuration.
 
-## Operational activation follow-up — 9 December 2026
+## Operational activation follow-up — 9 December 2026, 15:53 SAST
 
 The earlier activation boundary above was resolved by the later owner GO. The
 tested installer correction is committed as
@@ -174,15 +250,16 @@ morning report share `PortfolioSnapshotStore`, the prior no-send preview
 rendered unavailable, and the 08:00 task remains unchanged. No additional/test
 email or broker action occurred.
 
-**Current status:** code implementation and focused offline verification are
+**Status at the 15:53 checkpoint:** code implementation and focused offline verification are
 complete; operational dashboard/installer activation is complete; native
 collector authentication, fresh ALSI/ALMI persistence, automatic refresh,
 equity recovery, and PB01 retrieval remain incomplete. The exact remaining
-dependency is successful OST navigation through the existing dedicated
-profile followed by normal authentication and a verified ViewPoint panel.
+dependency was not yet known at that checkpoint. The later 16:41 update at
+the top of this report identifies the timed-out ViewPoint launcher click;
+normal authentication and panel verification are still pending.
 
-**Single next executable action:** inspect the next naturally scheduled
-supervisor receipt once after its 30-minute cooldown. If the panel is verified,
-perform one bounded read-only check of fresh ALSI/ALMI and, only if already
-validated, the shared PB01 snapshot. Do not trigger another manual start,
-request a login, or perform broker actions.
+**Next action recorded at 15:53:** inspect the next naturally scheduled
+supervisor receipt after its cooldown. The later 16:41 check established that
+the next run is 07:50:50 SAST on 10 December; the current next action is at the
+top of this report. Do not trigger another manual start, request a login, or
+perform broker actions.
