@@ -90,6 +90,9 @@ and email state were untouched.
 
 The recovery branch now contains an unactivated follow-up:
 
+- Commit `4d15d3bc37f1f4d9ec8391b374e82c7e2fd1050f` was pushed normally to
+  `project-b-m6-targeted-recovery-20261209`; this is development preservation,
+  not operational activation.
 - `application/runtime_identity.py` reports sanitized checkout, listener,
   database and collector lifecycle/heartbeat state.
 - `app.py` adds those diagnostics only to loopback `/health` responses.

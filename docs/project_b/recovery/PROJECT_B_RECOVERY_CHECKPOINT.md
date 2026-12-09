@@ -25,6 +25,10 @@ copying or redirecting a runtime database.
 
 The change is not operationally activated. No database or process ownership
 was altered, and native futures/portfolio collection remains unverified.
+The tested code and documentation are preserved by commit
+`4d15d3bc37f1f4d9ec8391b374e82c7e2fd1050f`, pushed normally to
+`project-b-m6-targeted-recovery-20261209`; this does not promote or activate
+the change.
 
 **Single next executable task:** establish the authorized owner and graceful
 stop/restart procedure for port 5000; then plan a controlled activation of

@@ -24,7 +24,10 @@ operational source checkout but configured for `RESEARCH` and PostgreSQL port
 These clusters have distinct data lineages and remain untouched. The isolated
 M6 recovery branch adds loopback-only sanitized runtime diagnostics and
 fail-closed local-launcher identity checks; **this follow-up has not been
-operationally activated**. Focused health/launcher regressions passed 22/22,
+operationally activated**. It is preserved by commit
+`4d15d3bc37f1f4d9ec8391b374e82c7e2fd1050f` on the existing
+`project-b-m6-targeted-recovery-20261209` development branch. Focused
+health/launcher regressions passed 22/22,
 and Python compilation plus `git diff --check` passed. The protected frozen
 terminal check could not run because its accepted read-only futures store is
 absent from the isolated checkout; earlier 54/54 protected evidence remains
