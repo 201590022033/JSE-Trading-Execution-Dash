@@ -1,15 +1,33 @@
 """Read-only learning projection with explicit runtime ownership."""
 from datetime import datetime, timezone
 import json
+import logging
 import os
 import time
 from threading import Lock
 from flask import Blueprint, jsonify
 from ai_config import project_environment
 from .paper_host import configured_paper, paper_status
+from .retained_research_reader import (
+    DATABASE_IDENTITY, ReadOnlyResearchRepository, RetainedResearchReadError,
+)
 from .swing_research import research_status
 
 REMOTE = 'https://trading-system-complete-production.up.railway.app'
+LOGGER = logging.getLogger(__name__)
+
+
+def retained_research_repository(env):
+    database_url = env.get('RESEARCH_READONLY_DATABASE_URL')
+    if not database_url:
+        raise RetainedResearchReadError('retained research source is not configured')
+    return ReadOnlyResearchRepository(database_url)
+
+
+def unavailable_research():
+    return {'state': 'UNAVAILABLE', 'data_state': 'UNAVAILABLE',
+            'source_observed_at': None, 'research_inputs': {'state': 'UNAVAILABLE'},
+            'last_run': None}
 
 
 def public_status(path):
@@ -30,7 +48,7 @@ def count(value):
     return value
 
 
-def project(paper, research, learning, *, source, now):
+def project(paper, research, learning, *, source, now, research_provenance=None):
     """Allowlist aggregate evidence only; never return account fields."""
     technical = paper.get('swing_technical_learning') or {}
     decisions = count(technical['decision_count_in_read_window']) if technical else None
@@ -72,10 +90,14 @@ def project(paper, research, learning, *, source, now):
     input_sasol = inputs.get('sasol') or {}
     return {'schema': 'daily-learning-overview-v1', 'state': 'AVAILABLE',
         'runtime': source, 'database': 'POSTGRESQL' if source == 'RAILWAY' else learning.get('database_backend', 'LOCAL'),
+        'paper_source': 'RAILWAY_API' if source == 'RAILWAY' else 'OPERATIONAL_DATABASE',
+        'research_source': research_provenance,
         'retrieved_at': now.isoformat(), 'live_execution': False, 'automatic_promotion': False,
         'real_data_backtest_admitted': False,
         'worker': {k: worker.get(k) for k in ('status', 'last_heartbeat_at', 'next_scheduled_at')},
-        'paper_state': paper.get('state'), 'data_state': research.get('data_state'),
+        'paper_state': paper.get('state'),
+        'historical_research_state': research.get('state'),
+        'data_state': research.get('data_state'),
         'source_observed_at': research.get('source_observed_at'),
         'current_evaluation_gate': ('OST_SOURCE_SEMANTICS_UNVERIFIED' if research.get('current_evaluation_gate') == 'OST_SOURCE_SEMANTICS_UNVERIFIED' else None),
         'decision_at': paper.get('last_evaluated_at'),
@@ -101,7 +123,7 @@ def project(paper, research, learning, *, source, now):
         'limitations': 'Pending counts cover the bounded decision read window. Observed sessions are not a verified exchange calendar. Overlapping outcomes and present/absent cohorts are descriptive, not causal or independent samples. AI proposals do not train model weights.'}
 
 
-def overview(factory, env, reader=public_status):
+def overview(factory, env, reader=public_status, research_factory=None):
     source = 'RAILWAY' if env.get('SWING_LEARNING_SOURCE') == 'RAILWAY' and not env.get('RAILWAY_ENVIRONMENT_ID') else 'LOCAL'
     now = datetime.now(timezone.utc)
     try:
@@ -113,16 +135,39 @@ def overview(factory, env, reader=public_status):
             research = reader('/api/v1/swing-research/status')
             if learning.get('database_backend') != 'postgresql' or learning.get('database_state') != 'AVAILABLE':
                 raise ValueError('shared database required')
+            research_provenance = {
+                'state': 'AVAILABLE', 'store': 'RAILWAY_API',
+                'role': 'READ_ONLY_RESEARCH', 'read_only': True}
         else:
             repo = factory()
             try:
                 learning = repo.learning_status()
                 config = configured_paper()
                 paper = paper_status(repo, config) if config else {'state': 'NOT_CONFIGURED'}
-                research = research_status(repo, now)
             finally:
                 repo.close()
-        return project(paper, research, learning, source=source, now=now)
+            open_research = research_factory or (lambda: retained_research_repository(env))
+            research_repo = None
+            try:
+                research_repo = open_research()
+                research = research_status(research_repo, now)
+                research_provenance = {
+                    'state': 'AVAILABLE', 'store': DATABASE_IDENTITY,
+                    'role': 'RETAINED_HISTORICAL_RESEARCH',
+                    'account': 'swing-research-v1', 'read_only': True,
+                    'data_state': research.get('data_state')}
+            except (RetainedResearchReadError, ValueError, KeyError, TypeError, OSError) as exc:
+                LOGGER.warning('Retained research read unavailable (%s)', type(exc).__name__)
+                research = unavailable_research()
+                research_provenance = {
+                    'state': 'UNAVAILABLE', 'store': DATABASE_IDENTITY,
+                    'role': 'RETAINED_HISTORICAL_RESEARCH',
+                    'read_only': True, 'error_type': type(exc).__name__}
+            finally:
+                if research_repo is not None:
+                    research_repo.close()
+        return project(paper, research, learning, source=source, now=now,
+                       research_provenance=research_provenance)
     except Exception:
         return {'schema': 'daily-learning-overview-v1', 'state': 'UNAVAILABLE',
                 'runtime': source, 'live_execution': False, 'automatic_promotion': False}
@@ -134,7 +179,9 @@ def create_learning_overview_blueprint(factory):
     @bp.get('/api/v1/learning/overview')
     def status():
         env = project_environment()
-        key = (env.get('SWING_LEARNING_SOURCE'), env.get('SWING_RESEARCH_URL'), bool(env.get('RAILWAY_ENVIRONMENT_ID')))
+        key = (env.get('SWING_LEARNING_SOURCE'), env.get('SWING_RESEARCH_URL'),
+               bool(env.get('RAILWAY_ENVIRONMENT_ID')),
+               bool(env.get('RESEARCH_READONLY_DATABASE_URL')))
         with lock:
             if cache.get('key') != key or time.monotonic() - cache.get('at', 0) >= 60:
                 cache.update(key=key, at=time.monotonic(), result=overview(factory, env))
