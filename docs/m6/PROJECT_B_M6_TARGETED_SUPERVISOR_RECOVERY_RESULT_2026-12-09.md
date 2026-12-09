@@ -120,3 +120,69 @@ added to the change.
 **Single next executable action:** establish the authorized owner and graceful
 stop/restart procedure for port 5000, then perform a controlled operational
 transition only after verifying the exact launcher and database configuration.
+
+## Operational activation follow-up — 9 December 2026
+
+The earlier activation boundary above was resolved by the later owner GO. The
+tested installer correction is committed as
+`aae16ff0504e7f0534ac666e0b26ba74d3042280` on this recovery branch. It was
+pushed normally; remote branch `project-b-m6-targeted-recovery-20261209` now
+points to that commit. The operational counterpart
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6` was also pushed to `master`.
+
+The prior port-5000 dashboard had zero established clients. Its console group
+was verified to contain only its identified dashboard parent/child and the
+temporary control helper. One graceful control event stopped that dashboard;
+no Edge process was signalled. The existing `Trading System Local PC Startup`
+task was changed in place to invoke the operational
+`scripts/start_dashboard.ps1 -Background -JoinLocalMacroEvents`; its logon
+trigger and interactive limited-user context were preserved. The post-change
+task XML is backed up locally; no absolute user paths, credentials, or task
+exports were committed.
+
+The restarted dashboard `/health` returned 200 at 15:51 SAST with `SHADOW`,
+`localhost:5433/trading`, operational revision
+`f966eb801edcbcbf4b5b793902ce90b9dcab8af6`, and live execution disabled.
+The installed collector supervisor remains one daily task at 07:50 SAST,
+repeating `PT5M` for `PT10H`, using the operational `.venv`, dedicated Edge
+profile, interactive limited-user context, `StartWhenAvailable`, `IgnoreNew`,
+and `PT2M` execution limit. Two installer runs were idempotent and produced
+identical task XML SHA-256
+`2C3B03EC596D92F654C5E111B45136EA8F69FB303F42DC684B3F8517607D85B8`.
+
+The single supervisor invocation at 15:53 SAST returned task result 0 and
+recorded `START_REQUIRED`, owner lock `FREE`, `UNRELATED_EDGE_PRESENT`,
+heartbeat `MISSING`, and authentication `UNVERIFIED`. The collector setup
+exited with code 1 in `OST launch` with `TimeoutError` before authentication
+or the ViewPoint panel was verified. No collector, task-created dedicated
+Edge process, or heartbeat remains. The daily start limit is two with a
+30-minute cooldown; no second manual start or login was attempted.
+
+The read-only database comparison confirms per-lane authority, not a single
+replacement: 5433 is the SHADOW/calendar/SENS-bridge store and 55432 remains
+the local RESEARCH/radar history. Both have the same 27-table, six-migration
+schema but divergent paper/narrative records. Neither was modified or merged.
+The complete record counts, timestamp ranges, unique records, and database
+recommendation are in the
+[canonical recovery checkpoint](https://github.com/201590022033/JSE-Trading-Execution-Dash/blob/master/docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+and [operational activation result](https://github.com/201590022033/JSE-Trading-Execution-Dash/blob/master/docs/m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
+The 07:30 equity task's exit code 2 remains attributable to expired OST
+exports (`OST_EXPORTS_EXPIRED`), not a demonstrated collector-code defect.
+No equity task was rerun. No validated PB01 snapshot exists; the dashboard and
+morning report share `PortfolioSnapshotStore`, the prior no-send preview
+rendered unavailable, and the 08:00 task remains unchanged. No additional/test
+email or broker action occurred.
+
+**Current status:** code implementation and focused offline verification are
+complete; operational dashboard/installer activation is complete; native
+collector authentication, fresh ALSI/ALMI persistence, automatic refresh,
+equity recovery, and PB01 retrieval remain incomplete. The exact remaining
+dependency is successful OST navigation through the existing dedicated
+profile followed by normal authentication and a verified ViewPoint panel.
+
+**Single next executable action:** inspect the next naturally scheduled
+supervisor receipt once after its 30-minute cooldown. If the panel is verified,
+perform one bounded read-only check of fresh ALSI/ALMI and, only if already
+validated, the shared PB01 snapshot. Do not trigger another manual start,
+request a login, or perform broker actions.
