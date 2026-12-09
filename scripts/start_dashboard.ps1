@@ -29,6 +29,10 @@ $env:OST_LOCAL_IMPORT_ENABLED = '1'
 if ($JoinLocalMacroEvents) {
     $env:EVENT_PREPARATION_DATABASE_URL = $env:DATABASE_URL
 }
+$existingListeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+if ($existingListeners.Count -gt 0) {
+    throw "Refusing to start a second dashboard because port $Port is already in use."
+}
 if ($Background) {
     $dashboardLogs = Join-Path $dashboardRoot 'runtime'
     New-Item -ItemType Directory -Path $dashboardLogs -Force | Out-Null
