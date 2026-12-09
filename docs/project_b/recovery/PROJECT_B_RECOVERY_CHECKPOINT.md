@@ -1,5 +1,49 @@
 # Current Project B recovery checkpoint — 9 December 2026
 
+## 9 December 2026, 16:41 SAST — OST launcher timeout and retained research access
+
+The one supervisor invocation remains the only operational collector attempt.
+Its collector reached the OST sign-in prompt, then exited at `OST launch` with
+`TimeoutError` after the ViewPoint launch link's explicit 2,000 ms Playwright
+click timed out. The original sanitized receipt does not retain the pointer
+actionability detail, so it does not establish whether the link was
+intercepted or unstable. Browser launch and OST navigation completed; broker
+authentication, ViewPoint readiness and network health were not verified.
+
+The recovery branch now contains development-only fix
+`eca60d71701c496954b726e754ede43e42713fae`: reuse the existing
+focus/Enter fallback after the same bounded pointer attempt. The focused
+recovery module passed **15 tests** on Python 3.12.2; Python compilation and
+`git diff --check` passed. This fix is **not activated operationally**.
+Operational code remains `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`;
+operational master documentation is at `127c156827fdceeefc1f39365141e4ad7dc88e75`.
+
+At 16:41 SAST the installed supervisor task was `Ready`, last run at 15:53:53
+with result `0x00000000`, and next run at 07:50:50 SAST on 10 December. No
+collector process or heartbeat was present. A single bounded loopback check
+confirmed the dashboard remained `SHADOW` on 5433/trading. Its local learning
+projection reported missing research data and unavailable research inputs;
+the local Radar and data-freshness routes responded. The projection follows
+the active `DATABASE_URL` and does not expose the preserved
+55432/trading_local_20261015 history. Those records remain intact. The
+smallest correction is a narrowly scoped, explicit read-only reader for the
+historical research projection, with operational writes remaining on 5433;
+no reader or cross-database writes were added here.
+
+Native ALSI/ALMI collection, operational persistence, chart refresh,
+hypothesis consumption, equity recovery, authenticated ViewPoint access, and
+PB01 snapshot retrieval remain unverified. The 07:30 equity failure remains
+`OST_EXPORTS_EXPIRED`; no collection or email task was changed, and no email
+or broker action occurred. See the [targeted recovery result](../../m6/PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md)
+and [M6 operational result](../../m6/PROJECT_B_M6_OPERATIONAL_ACTIVATION_RESULT_2026-12-09.md).
+
+**Single next executable action:** inspect the next naturally scheduled
+supervisor receipt once at/after 07:50:50 SAST on 10 December. Do not manually
+restart the collector. If the ViewPoint panel is normally authenticated and
+verified, perform one bounded read-only check of fresh ALSI/ALMI persistence
+and, only if a validated portfolio snapshot exists, confirm its shared
+dashboard/report read.
+
 ## 9 December 2026 — Database, dashboard, and supervisor reconciliation
 
 This follow-up supersedes the earlier “single database authority remains
@@ -107,8 +151,10 @@ supervisor completed its decision. Its receipt was `START_REQUIRED`,
 once. The collector then exited with code 1, `stage=OST launch`,
 `error_type=TimeoutError`, before login or a ViewPoint panel was verified.
 There is no collector process, dedicated-profile Edge process, or heartbeat
-now. One bounded automatic retry remains possible after the 30-minute
-cooldown; no manual retry or login was attempted.
+now. The supervisor policy permits one second start after a 30-minute
+cooldown, but the 16:41 SAST task query showed no further run that day; its
+next scheduled run is 07:50:50 SAST on 10 December. No manual retry or login
+was attempted.
 
 The 07:30 equity task's prior exit code 2 is confirmed as
 `OST_EXPORTS_EXPIRED`: source data was last acquired 30 Oct and its five
@@ -136,12 +182,11 @@ M6 recovery branch `aae16ff0504e7f0534ac666e0b26ba74d3042280` were pushed
 normally and their remote references verified. No credentials, account
 values, runtime databases, logs, or broker exports were committed.
 
-**Single next executable task:** inspect the next naturally scheduled
-supervisor receipt once after its cooldown. If it verifies the ViewPoint panel,
-perform one read-only check of fresh ALSI/ALMI collection and, only if a
-validated snapshot already exists, confirm the shared PB01 dashboard/report
-read. Do not trigger another manual start, request a login, or perform broker
-actions.
+**Action recorded at the 15:53 checkpoint:** inspect the next naturally
+scheduled supervisor receipt after cooldown. The later 16:41 SAST check
+established that the next run is 07:50:50 SAST on 10 December; the current
+next action is recorded at the top of this checkpoint. Do not trigger another
+manual start, request a login, or perform broker actions.
 
 ## 9 December 2026 — M6 controlled operational activation
 

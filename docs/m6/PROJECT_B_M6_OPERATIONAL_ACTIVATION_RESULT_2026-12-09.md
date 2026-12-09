@@ -1,5 +1,66 @@
 # Project B M6 controlled operational activation result
 
+## 9 December 2026, 16:41 SAST — collector startup and research access follow-up
+
+The existing supervisor's single invocation remains the only operational
+attempt. The startup log printed the sign-in prompt, then recorded
+`Collector stopped` at stage `OST launch` with `TimeoutError`; lifecycle
+timestamps were 15:53:29–15:53:57 SAST, exit code 1, authentication
+`UNVERIFIED`. The prompt is printed only after the Edge persistent context
+launch and OST `domcontentloaded` navigation succeeded. The only locator action afterward with an explicit Playwright `timeout`
+argument is the exact visible ViewPoint link's click with a 2,000 ms limit.
+Its timeout escaped without the existing keyboard
+fallback. The sanitized receipt does not retain the specific UI actionability
+reason, so it cannot distinguish an overlay/interception from instability.
+No evidence indicates a navigation or network failure, and no broker
+authentication or ViewPoint panel was verified.
+
+Development-only fix
+`eca60d71701c496954b726e754ede43e42713fae` uses the existing
+focus/Enter fallback while preserving the explicit two-second pointer bound.
+The new test reproduced the click timeout before the fix and verified the
+keyboard path. The focused `test_viewpoint_recovery` module passed **15 tests**
+on Python 3.12.2; compilation and `git diff --check` passed. No full suite or
+protected-artifact check was repeated. This fix is preserved on
+`project-b-m6-targeted-recovery-20261209`; it is not operationally activated.
+
+At 16:41 SAST, the installed supervisor task was `Ready`, last run at
+15:53:53 with `0x00000000`, and next run at 07:50:50 SAST on 10 December.
+There was no collector process or heartbeat. No manual restart was performed.
+
+One bounded loopback read-check confirmed `/health` HTTP 200, `SHADOW`,
+`5433/trading`, revision `f966eb801edcbcbf4b5b793902ce90b9dcab8af6`, and
+collector `EXITED` / authentication `UNVERIFIED` / heartbeat `MISSING`.
+`/api/v1/learning/overview` returned `AVAILABLE` in `LOCAL` mode but
+`data_state=MISSING`, `research_inputs=UNAVAILABLE`, and
+`paper_state=WORKER_NOT_STARTED`. `/api/v1/data-freshness` was `AVAILABLE`
+with no errors (7.92 seconds); `/api/market-intelligence` was `AVAILABLE`
+with a narrative, 19 source policies, and zero active selections.
+
+The local learning projection follows `runtime_repository()` and the
+dashboard's active `DATABASE_URL` (5433); it does not read the retained
+`55432/trading_local_20261015` research history. Existing operational Radar
+and data-freshness routes responded, but this does not establish exposure to
+that separate research database. The retained 55432 records remain preserved.
+The narrow correction is an explicit read-only research reader for the
+historical projection only, with operational database writes remaining on
+5433. No new reader, migration, merge, or cross-database write was implemented.
+
+**Current status:** dashboard/installer activation remains complete; the
+targeted click-fallback fix is development-only. Native ALSI/ALMI collection
+and persistence, automatic refresh, hypothesis consumption, fresh equity
+collection, native PB01 retrieval, and the shared snapshot read remain
+unverified. The 07:30 equity exit remains `OST_EXPORTS_EXPIRED`. No additional
+email or broker action occurred.
+
+**Single next executable task:** inspect the next naturally scheduled
+supervisor receipt once at/after 07:50:50 SAST on 10 December. If a normal
+authenticated ViewPoint panel is verified, perform one bounded read-only
+check of fresh ALSI/ALMI persistence and, only if a validated PB01 snapshot
+exists, its shared dashboard/report read. Do not manually restart or request
+another login. See the [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+and [targeted recovery result](PROJECT_B_M6_TARGETED_SUPERVISOR_RECOVERY_RESULT_2026-12-09.md).
+
 - **Date:** 9 December 2026
 - **Operational branch:** `master`
 - **Rollback baseline:** `a242c24ed34e2691d238e09270cacf2ac0e763a9`
@@ -227,11 +288,9 @@ idempotence correction. Two actual installer runs produced identical task
 XML. No credentials, runtime data, account values, logs, or raw exports were
 committed.
 
-## Single next executable task
+## Next task at initial activation (superseded by 16:41 follow-up)
 
-Inspect the next naturally scheduled supervisor receipt once after its
-30-minute cooldown. If the ViewPoint panel is verified, perform one bounded
-read-only check of fresh ALSI/ALMI collection and, only if a validated snapshot
-already exists, confirm the shared PB01 dashboard/report read. Do not trigger
-another manual start, request a login, enable snapshot reading before
-validation, send email, or perform broker actions.
+The earlier checkpoint's next task was to inspect the next scheduled
+supervisor receipt after cooldown. The later 16:41 SAST task query established
+that the next run is 07:50:50 SAST on 10 December; the current next action is
+recorded at the top of this report. No manual start or login is requested.
