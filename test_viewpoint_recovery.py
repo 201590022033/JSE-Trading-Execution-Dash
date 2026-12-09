@@ -13,6 +13,7 @@ from application.strategy_radar.viewpoint_collector import (
 )
 from application.strategy_radar.viewpoint_export_coord import automatic_futures_slot
 from application.strategy_radar.viewpoint_supervisor import (
+    _browser_process_state,
     _collector_owner_state,
     run_once,
 )
@@ -92,19 +93,26 @@ class FuturesRecoveryTests(unittest.TestCase):
 
 
 class CollectorSupervisorTests(unittest.TestCase):
-    def run_supervisor(self, root, now=NOW, *, owner='FREE', edge=False, launcher=None):
+    def run_supervisor(self, root, now=NOW, *, owner='FREE',
+                       browser_state='NONE', launcher=None):
         return run_once(
             root, now=now,
             owner_probe=lambda _path: owner,
-            edge_probe=lambda: edge,
+            browser_probe=lambda _profile: browser_state,
             launcher=launcher or (lambda _root, _log: 12345),
         )
 
-    def test_starts_once_when_no_owner_or_edge_session_exists(self):
+    def test_unrelated_edge_process_does_not_block_start(self):
         with tempfile.TemporaryDirectory() as temporary:
             launches = []
+            state = _browser_process_state(
+                Path(temporary) / 'viewpoint-edge-profile',
+                [{'command_line': 'msedge.exe --profile-directory=Default'}],
+            )
+            self.assertEqual(state, 'UNRELATED_EDGE_PRESENT')
             event = self.run_supervisor(
                 Path(temporary),
+                browser_state=state,
                 launcher=lambda root, log: launches.append((root, log)) or 12345,
             )
             self.assertEqual(event['state'], 'START_REQUIRED')
@@ -115,6 +123,48 @@ class CollectorSupervisorTests(unittest.TestCase):
                  / 'viewpoint-supervisor-state.json').read_text(encoding='utf-8')
             )
             self.assertEqual(state['attempts'], 1)
+
+    def test_dedicated_profile_conflict_prevents_start(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary) / 'viewpoint-edge-profile'
+            state = _browser_process_state(
+                profile,
+                [{'command_line': f'msedge.exe --user-data-dir="{profile}"'}],
+            )
+            self.assertEqual(state, 'DEDICATED_PROFILE_IN_USE')
+            launches = []
+            event = self.run_supervisor(
+                Path(temporary), browser_state=state,
+                launcher=lambda *_: launches.append(True),
+            )
+            self.assertEqual(event['state'], 'DEDICATED_PROFILE_IN_USE')
+            self.assertEqual(launches, [])
+
+    def test_explicit_broker_launch_is_uncertain_and_never_treated_as_authenticated(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = _browser_process_state(
+                Path(temporary) / 'viewpoint-edge-profile',
+                [{'command_line': 'msedge.exe https://viewpoint.iress.co.za/st/'}],
+            )
+            self.assertEqual(state, 'BROKER_SESSION_UNCERTAIN')
+            event = self.run_supervisor(
+                Path(temporary), browser_state=state,
+                launcher=lambda *_: self.fail('broker session uncertainty must block startup'),
+            )
+            self.assertEqual(event['state'], 'BROKER_SESSION_UNCERTAIN')
+            self.assertEqual(event['broker_session_state'], 'UNVERIFIED')
+
+    def test_broker_window_title_blocks_without_blocking_unrelated_edge_title(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary) / 'viewpoint-edge-profile'
+            broker = _browser_process_state(
+                profile, [{'command_line': 'msedge.exe', 'window_title': 'Online Trading'}],
+            )
+            unrelated = _browser_process_state(
+                profile, [{'command_line': 'msedge.exe', 'window_title': 'WhatsApp - Personal'}],
+            )
+            self.assertEqual(broker, 'BROKER_SESSION_UNCERTAIN')
+            self.assertEqual(unrelated, 'UNRELATED_EDGE_PRESENT')
 
     def test_existing_owner_and_fresh_or_stale_heartbeat_never_launches_duplicate(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -139,14 +189,43 @@ class CollectorSupervisorTests(unittest.TestCase):
             self.assertEqual(stale['heartbeat'], 'STALE')
             self.assertEqual(launches, [])
 
-    def test_personal_edge_session_blocks_start_without_consuming_attempt(self):
+    def test_unavailable_browser_probe_fails_closed_without_consuming_attempt(self):
         with tempfile.TemporaryDirectory() as temporary:
-            event = self.run_supervisor(Path(temporary), edge=True)
-            self.assertEqual(event['state'], 'EDGE_SESSION_ACTIVE')
+            event = self.run_supervisor(
+                Path(temporary), browser_state='UNAVAILABLE',
+            )
+            self.assertEqual(event['state'], 'BROWSER_STATE_UNAVAILABLE')
             state_path = (Path(temporary) / 'runtime/local-swing-data/strategy-radar'
                           / 'viewpoint-supervisor-state.json')
             state = json.loads(state_path.read_text(encoding='utf-8'))
             self.assertEqual(state['attempts'], 0)
+
+    def test_unverified_viewpoint_start_is_not_retried_until_next_sast_day(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.run_supervisor(root)
+            folder = root / 'runtime/local-swing-data/strategy-radar'
+            lifecycle = folder / 'viewpoint-collector-lifecycle.json'
+            lifecycle.write_text(json.dumps({
+                'state': 'EXITED',
+                'started_at_utc': NOW.isoformat(),
+                'exit_code': 1,
+                'exit_reason': 'VIEWPOINT_PANEL_NOT_VERIFIED',
+                'broker_authentication_state': 'UNVERIFIED',
+            }), encoding='utf-8')
+            launches = []
+            same_day = self.run_supervisor(
+                root, now=NOW + timedelta(minutes=31),
+                launcher=lambda *_: launches.append(True),
+            )
+            self.assertEqual(same_day['state'], 'AUTHENTICATION_OR_PANEL_UNVERIFIED')
+            self.assertEqual(launches, [])
+            next_day = self.run_supervisor(
+                root, now=NOW + timedelta(days=1),
+                launcher=lambda *_: launches.append(True) or 23456,
+            )
+            self.assertEqual(next_day['state'], 'START_REQUIRED')
+            self.assertEqual(launches, [True])
 
     def test_bounded_retry_and_clean_exit_do_not_restart(self):
         with tempfile.TemporaryDirectory() as temporary:
