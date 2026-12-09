@@ -8,6 +8,17 @@ $ErrorActionPreference = 'Stop'
 $dashboardRoot = Split-Path -Parent $PSScriptRoot
 $dashboardPython = Join-Path $dashboardRoot '.venv/Scripts/python.exe'
 if (-not (Test-Path -LiteralPath $dashboardPython)) { throw 'Project Python environment is missing.' }
+Push-Location $dashboardRoot
+try { . (Join-Path $PSScriptRoot 'load_local_env.ps1') }
+finally { Pop-Location }
+try { $databaseUri = [Uri]$env:DATABASE_URL }
+catch { throw 'Operational dashboard database identity is invalid.' }
+if ($env:APP_MODE -ne 'SHADOW' -or
+    $databaseUri.Scheme -notin @('postgres', 'postgresql') -or
+    $databaseUri.Host -notin @('localhost', '127.0.0.1', '::1') -or
+    $databaseUri.Port -ne 5433 -or $databaseUri.AbsolutePath -ne '/trading') {
+    throw 'Operational dashboard requires the configured localhost:5433/trading SHADOW identity.'
+}
 if (-not $ReportDirectory) { $ReportDirectory = Join-Path $dashboardRoot 'runtime/local-backtest' }
 $env:LOCAL_BACKTEST_REPORT_DIR = [IO.Path]::GetFullPath($ReportDirectory)
 $env:HOST = '127.0.0.1'
@@ -16,16 +27,7 @@ $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
 $env:OST_LOCAL_IMPORT_ENABLED = '1'
 if ($JoinLocalMacroEvents) {
-    # Read the already-configured local macro database without displaying its URL.
-    $eventUrl = & $dashboardPython -c "import sys; from dotenv import dotenv_values; print(dotenv_values(sys.argv[1]).get('DATABASE_URL', ''))" (Join-Path $dashboardRoot '.env.local')
-    if ($LASTEXITCODE -ne 0 -or -not $eventUrl) { throw 'Local macro database configuration is unavailable.' }
-    $eventUri = [Uri]$eventUrl
-    if ($eventUri.Scheme -notin @('postgres','postgresql') -or
-        $eventUri.Host -notin @('localhost','127.0.0.1','::1') -or
-        $eventUri.Port -ne 5433 -or $eventUri.AbsolutePath -ne '/trading') {
-        throw 'Local macro database identity is not the expected localhost:5433/trading.'
-    }
-    $env:EVENT_PREPARATION_DATABASE_URL = $eventUrl
+    $env:EVENT_PREPARATION_DATABASE_URL = $env:DATABASE_URL
 }
 if ($Background) {
     $dashboardLogs = Join-Path $dashboardRoot 'runtime'
