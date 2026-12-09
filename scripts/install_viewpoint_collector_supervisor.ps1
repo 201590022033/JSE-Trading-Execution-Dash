@@ -70,8 +70,8 @@ if ($existing) {
         $existing.Settings.MultipleInstances -ne 'IgnoreNew' -or
         $existing.Settings.ExecutionTimeLimit -ne 'PT2M' -or
         -not $existing.Settings.StartWhenAvailable -or
-        -not $existing.Settings.AllowStartIfOnBatteries -or
-        -not $existing.Settings.DontStopIfGoingOnBatteries
+        $existing.Settings.DisallowStartIfOnBatteries -ne $false -or
+        $existing.Settings.StopIfGoingOnBatteries -ne $false
     )
 }
 
