@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from application.strategy_radar.viewpoint_collector import (
     _isolated_futures_store_path,
     _record_collector_lifecycle,
+    _wait_for_ost_launch,
 )
 from application.strategy_radar.viewpoint_export_coord import automatic_futures_slot
 from application.strategy_radar.viewpoint_supervisor import (
@@ -90,6 +91,83 @@ class FuturesRecoveryTests(unittest.TestCase):
                 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
             )
             self.assertIsInstance(receipt['process_id'], int)
+
+
+class ViewPointStartupTests(unittest.TestCase):
+    def test_ost_launcher_click_timeout_falls_back_to_keyboard(self):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+        class Locator:
+            def __init__(self, *, visible=False, on_press=None):
+                self.visible = visible
+                self.on_press = on_press
+                self.click_options = None
+                self.focused = False
+                self.pressed = None
+
+            @property
+            def first(self):
+                return self
+
+            def count(self):
+                return 1
+
+            def is_visible(self):
+                return self.visible
+
+            def click(self, **kwargs):
+                self.click_options = kwargs
+                raise PlaywrightTimeoutError('click timed out')
+
+            def focus(self):
+                self.focused = True
+
+            def press(self, key, **kwargs):
+                self.pressed = key
+                self.on_press()
+
+        class Frame:
+            url = 'https://securities.standardbank.co.za/ost/'
+
+            def __init__(self, link):
+                self.link = link
+
+            def get_by_role(self, *_args, **_kwargs):
+                return self.link
+
+        class Page:
+            def __init__(self, url, *, frames=(), visible=False):
+                self.url = url
+                self.frames = list(frames)
+                self.visible = visible
+
+            def is_closed(self):
+                return False
+
+            def get_by_role(self, *_args, **_kwargs):
+                return Locator(visible=self.visible)
+
+            def wait_for_timeout(self, _milliseconds):
+                return None
+
+        class Context:
+            pages = []
+
+        context = Context()
+        chart = Page('https://viewpoint.iress.co.za/st/', visible=True)
+        link = Locator(visible=True, on_press=lambda: context.pages.append(chart))
+        ost = Page(
+            'https://securities.standardbank.co.za/ost/',
+            frames=[Frame(link)],
+        )
+        context.pages = [ost]
+
+        result = _wait_for_ost_launch(context, ost, timeout_seconds=1)
+
+        self.assertIs(result, chart)
+        self.assertEqual(link.click_options, {'timeout': 2000, 'no_wait_after': True})
+        self.assertTrue(link.focused)
+        self.assertEqual(link.pressed, 'Enter')
 
 
 class CollectorSupervisorTests(unittest.TestCase):
