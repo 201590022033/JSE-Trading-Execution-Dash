@@ -6,6 +6,7 @@ import socket
 from flask import Flask, g, jsonify, render_template, request
 from flask_socketio import SocketIO
 from werkzeug.serving import ThreadedWSGIServer
+from application.dashboard_control import DashboardControl
 from application.runtime_identity import collector_runtime_status, runtime_identity
 from instrument_registry import instrument_list, resolve_instrument
 from market_chart_registry import market_chart_list, MARKET_CHART_INSTRUMENTS
@@ -33,6 +34,10 @@ def request_source_registry():
 portfolio_rows = []
 
 app = Flask(__name__); app.config["SECRET_KEY"] = os.environ.get("PAPER_CONTROL_TOKEN") or "local-oi2-session"
+dashboard_control = DashboardControl(os.environ.get('DASHBOARD_CONTROL_TOKEN', ''))
+app.before_request(dashboard_control.begin_request)
+app.teardown_request(dashboard_control.end_request)
+app.register_blueprint(dashboard_control.blueprint())
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                   SESSION_COOKIE_SECURE=bool(os.environ.get('RAILWAY_ENVIRONMENT_ID')))
 app.config["PROJECT_B_PORTFOLIO_SNAPSHOT_READ_ONLY_ENABLED"] = (
@@ -545,9 +550,13 @@ def run_dashboard(host, port):
     if os.name == 'nt' and socketio.server.eio.async_mode == 'threading':
         # SocketIO installed its middleware on the Flask app at construction.
         with WindowsDashboardServer(host, port, app) as server:
+            dashboard_control.set_server(server)
             server.log_startup()
             start_dashboard_workers()
-            server.serve_forever()
+            try:
+                server.serve_forever()
+            finally:
+                dashboard_control.set_server(None)
         return
     start_dashboard_workers()
     socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True)
