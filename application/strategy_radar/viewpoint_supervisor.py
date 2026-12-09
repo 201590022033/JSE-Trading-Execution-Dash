@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from zoneinfo import ZoneInfo
@@ -42,16 +43,29 @@ def _timestamp(value):
     return parsed.astimezone(timezone.utc)
 
 
-def startup_decision(*, owner_state, edge_active, heartbeat, state, lifecycle, now):
+def _same_sast_day(value, now):
+    started = _timestamp(value)
+    return bool(started and started.astimezone(SAST).date()
+                == now.astimezone(SAST).date())
+
+
+def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle, now):
     """Return a safe one-shot action; authentication is never inferred from a process."""
     if owner_state == 'RUNNING':
         return 'OWNER_RUNNING'
     if owner_state != 'FREE':
         return 'OWNER_LOCK_UNAVAILABLE'
-    if edge_active is None:
-        return 'EDGE_STATE_UNAVAILABLE'
-    if edge_active:
-        return 'EDGE_SESSION_ACTIVE'
+    if browser_state in (None, 'UNAVAILABLE'):
+        return 'BROWSER_STATE_UNAVAILABLE'
+    if browser_state == 'DEDICATED_PROFILE_IN_USE':
+        return 'DEDICATED_PROFILE_IN_USE'
+    if browser_state == 'BROKER_SESSION_UNCERTAIN':
+        return 'BROKER_SESSION_UNCERTAIN'
+
+    if (lifecycle and lifecycle.get('state') == 'EXITED'
+            and lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
+            and _same_sast_day(lifecycle.get('started_at_utc'), now)):
+        return 'AUTHENTICATION_OR_PANEL_UNVERIFIED'
 
     today = now.astimezone(SAST).date().isoformat()
     attempts = state['attempts'] if state.get('date_sast') == today else 0
@@ -83,16 +97,63 @@ def _collector_owner_state(lock_path):
         return 'UNAVAILABLE'
 
 
-def _edge_session_active():
-    """Fail closed while any Edge browser process may own the user's session."""
+def _browser_process_state(profile, processes):
+    """Classify only the collector profile and explicit broker-launched Edge windows."""
+    profile_path = os.path.normcase(os.path.normpath(str(Path(profile).resolve())))
+    broker_hosts = ('viewpoint.iress.co.za', 'securities.standardbank.co.za')
+    broker_title_markers = ('viewpoint', 'online trading', 'standard bank ost')
+    for process in processes:
+        command_line = process.get('command_line')
+        if isinstance(command_line, str):
+            for match in re.finditer(
+                    r'--user-data-dir(?:=|\s+)(?:"([^"]+)"|(\S+))',
+                    command_line, flags=re.IGNORECASE):
+                process_profile = match.group(1) or match.group(2)
+                if os.path.normcase(os.path.normpath(process_profile)) == profile_path:
+                    return 'DEDICATED_PROFILE_IN_USE'
+        title = process.get('window_title')
+        if (isinstance(command_line, str)
+                and any(host in command_line.lower() for host in broker_hosts)):
+            return 'BROKER_SESSION_UNCERTAIN'
+        if (isinstance(title, str)
+                and any(marker in title.lower() for marker in broker_title_markers)):
+            return 'BROKER_SESSION_UNCERTAIN'
+    return 'UNRELATED_EDGE_PRESENT' if processes else 'NONE'
+
+
+def _browser_process_state_for_profile(profile):
+    """Inspect Edge process identity without blocking on unrelated browser use."""
+    if os.name != 'nt':
+        return 'UNAVAILABLE'
+    powershell = shutil.which('powershell.exe')
+    if not powershell:
+        raise OSError('POWERSHELL_UNAVAILABLE')
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
+        "$titles = @{}; "
+        "Get-Process -Name msedge -ErrorAction SilentlyContinue | "
+        "ForEach-Object { if ($_.MainWindowTitle) { "
+        "$titles[[string]$_.Id] = $_.MainWindowTitle } }; "
+        "$items = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | "
+        "ForEach-Object { [pscustomobject]@{ process_id=$_.ProcessId; "
+        "command_line=$_.CommandLine; "
+        "window_title=$titles[[string]$_.ProcessId] } }); "
+        "ConvertTo-Json -InputObject $items -Compress"
+    )
     result = subprocess.run(
-        ['tasklist.exe', '/FI', 'IMAGENAME eq msedge.exe', '/FO', 'CSV', '/NH'],
+        [powershell, '-NoProfile', '-Command', script],
         stdin=subprocess.DEVNULL, capture_output=True, text=True,
         encoding='utf-8', errors='replace', timeout=10, check=False,
     )
     if result.returncode:
         raise RuntimeError('EDGE_PROCESS_PROBE_FAILED')
-    return '"msedge.exe"' in result.stdout.lower()
+    output = result.stdout.strip()
+    processes = json.loads(output) if output else []
+    if isinstance(processes, dict):
+        processes = [processes]
+    if not isinstance(processes, list):
+        raise ValueError('Edge process probe returned an invalid shape')
+    return _browser_process_state(profile, processes)
 
 
 def _read_json(path):
@@ -133,7 +194,7 @@ def _launch_setup(root, log_path):
     return process.pid
 
 
-def _supervise(root, now, owner_probe, edge_probe, launcher):
+def _supervise(root, now, owner_probe, browser_probe, launcher):
     folder = root / 'runtime' / 'local-swing-data' / 'strategy-radar'
     folder.mkdir(parents=True, exist_ok=True)
     state_path = folder / 'viewpoint-supervisor-state.json'
@@ -166,16 +227,18 @@ def _supervise(root, now, owner_probe, edge_probe, launcher):
         return event
     owner_state = owner_probe(folder / 'viewpoint-collector.lock')
     heartbeat = heartbeat_state(heartbeat_path, now)
-    edge_active = None
-    edge_error = None
+    browser_state = None
+    browser_error = None
     if owner_state == 'FREE':
         try:
-            edge_active = edge_probe()
-        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-            edge_error = type(exc).__name__
+            browser_state = browser_probe(
+                root / 'runtime' / 'local-swing-data' / 'strategy-radar'
+                / 'viewpoint-edge-profile')
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            browser_error = type(exc).__name__
 
     action = startup_decision(
-        owner_state=owner_state, edge_active=edge_active, heartbeat=heartbeat,
+        owner_state=owner_state, browser_state=browser_state, heartbeat=heartbeat,
         state=state, lifecycle=lifecycle, now=now,
     )
     event = {
@@ -187,7 +250,12 @@ def _supervise(root, now, owner_probe, edge_probe, launcher):
         'broker_authentication_state': (
             (lifecycle or {}).get('broker_authentication_state', 'UNVERIFIED')
         ),
-        'edge_probe_error_type': edge_error,
+        'edge_state': browser_state or 'UNAVAILABLE',
+        'browser_probe_error_type': browser_error,
+        'broker_session_state': (
+            'UNVERIFIED' if browser_state == 'BROKER_SESSION_UNCERTAIN'
+            else 'NOT_INFERRED'
+        ),
     }
 
     today = now.astimezone(SAST).date().isoformat()
@@ -218,7 +286,7 @@ def _supervise(root, now, owner_probe, edge_probe, launcher):
     return event
 
 
-def run_once(root=ROOT, *, now=None, owner_probe=None, edge_probe=None, launcher=None):
+def run_once(root=ROOT, *, now=None, owner_probe=None, browser_probe=None, launcher=None):
     root = Path(root).resolve()
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
@@ -229,7 +297,7 @@ def run_once(root=ROOT, *, now=None, owner_probe=None, edge_probe=None, launcher
         with process_lock(folder / 'viewpoint-supervisor.lock'):
             return _supervise(
                 root, now, owner_probe or _collector_owner_state,
-                edge_probe or _edge_session_active,
+                browser_probe or _browser_process_state_for_profile,
                 launcher or _launch_setup,
             )
     except OSError as exc:
