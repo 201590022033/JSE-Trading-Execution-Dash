@@ -1,5 +1,29 @@
 # Project B takeover result — 10 December 2026
 
+## Package 3 — collector browser-close diagnostics
+
+**Time:** 13:03 SAST.
+
+### Changed files
+
+- `application/strategy_radar/viewpoint_collector.py`: record page close, page crash, and context close events with UTC time, stage, event, process ID, sanitized allowlisted broker host, and cleanup state; preserve an original browser exception if `context.close()` also fails.
+- `test_viewpoint_collector.py`: verify browser event records omit URL path, query, fragment, username, and credentials.
+- `docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md`: record package outcome and next action.
+
+### Verification
+
+- `.venv\Scripts\python.exe -B -m unittest -v test_viewpoint_collector.py test_viewpoint_supervisor.py test_dashboard_control.py`: 42 passed.
+- Python compile check for `viewpoint_collector.py` and `git diff --check`: passed.
+- Operational `/health` at 13:03 SAST remains `ok` on `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, `SHADOW`, live execution false, database port 5433. Collector auth remains `UNVERIFIED`, heartbeat `MISSING`; candidate instrumentation is not deployed.
+
+### Limitations
+
+No new recovery was requested, so these events have not yet been observed in the live collector. If the OS terminates Edge without delivering a Playwright close/crash event, the actor may remain unknown. The `codex/p03b-mtn-recovery` worktree remains dirty and unchanged.
+
+### Single next executable task
+
+Review the six-file dirty P03B diff against current master and port only compatible, tested hunks into the takeover branch while preserving the original worktree.
+
 ## Package 2 — dashboard failed-collector recovery
 
 **Time:** 12:59 SAST.

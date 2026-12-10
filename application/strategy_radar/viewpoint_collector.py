@@ -6,6 +6,7 @@ import re
 from time import monotonic, sleep
 import json
 import sqlite3
+import sys
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
@@ -1051,6 +1052,38 @@ def _record_collector_lifecycle(folder, *, state, stage, started_at_utc,
     })
 
 
+def _safe_browser_page_host(page):
+    try:
+        host = urlsplit(page.url).hostname
+    except Exception:
+        return 'UNKNOWN'
+    if host in {'viewpoint.iress.co.za', 'securities.standardbank.co.za'}:
+        return host
+    return 'OTHER' if host else 'UNKNOWN'
+
+
+def _record_browser_event(folder, *, event, stage, page_host='UNKNOWN',
+                          cleanup_started=False):
+    if event not in {'PAGE_CLOSED', 'PAGE_CRASHED', 'CONTEXT_CLOSED'}:
+        return False
+    record = {
+        'schema': 'viewpoint-browser-event-v1',
+        'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+        'process_id': getpid(),
+        'event': event,
+        'stage': stage,
+        'page_host': page_host,
+        'cleanup_started': bool(cleanup_started),
+    }
+    path = Path(folder) / 'viewpoint-browser-events.jsonl'
+    try:
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(json.dumps(record, sort_keys=True, allow_nan=False) + '\n')
+    except OSError:
+        return False
+    return True
+
+
 def setup():
     from playwright.sync_api import Error, sync_playwright
     from .service import RadarService
@@ -1076,6 +1109,24 @@ def setup():
                     context = browser.chromium.launch_persistent_context(
                         str(collector.profile), channel='msedge', headless=False,
                         chromium_sandbox=True)
+                    cleanup_state = {'started': False}
+
+                    def record_page_event(event, page):
+                        _record_browser_event(
+                            collector.service.folder, event=event, stage=stage,
+                            page_host=_safe_browser_page_host(page),
+                            cleanup_started=cleanup_state['started'])
+
+                    def observe_page(page):
+                        page.on('close', lambda *_: record_page_event('PAGE_CLOSED', page))
+                        page.on('crash', lambda *_: record_page_event('PAGE_CRASHED', page))
+
+                    context.on('page', observe_page)
+                    context.on('close', lambda *_: _record_browser_event(
+                        collector.service.folder, event='CONTEXT_CLOSED', stage=stage,
+                        cleanup_started=cleanup_state['started']))
+                    for existing_page in context.pages:
+                        observe_page(existing_page)
                     try:
                         maintenance = read_maintenance_marker(collector.service.folder)
                         maintenance_restart = bool(
@@ -1177,7 +1228,15 @@ def setup():
                         exit_reason = 'VIEWPOINT_PANEL_NOT_VERIFIED'
                         return 1
                     finally:
-                        context.close()
+                        pending_error = sys.exc_info()[0] is not None
+                        cleanup_state['started'] = True
+                        try:
+                            context.close()
+                        except Error:
+                            # A context already closed by Edge must not mask the
+                            # original page-close error in the lifecycle record.
+                            if not pending_error:
+                                raise
             except (Error, OSError) as exc:
                 error_type = type(exc).__name__
                 exit_reason = 'COLLECTOR_ERROR'

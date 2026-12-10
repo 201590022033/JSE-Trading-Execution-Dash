@@ -1,5 +1,30 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 13:03 SAST — browser-close diagnostics
+
+The candidate instruments the existing collector context with page-close,
+page-crash and context-close events. It stores only UTC time, current
+collector stage, event type, process ID, a broker-host allowlist label, and
+whether normal cleanup had begun. URLs, page text, cookies, credentials and
+filesystem paths are not recorded. A cleanup `TargetClosedError` no longer
+masks the original collector exception. One additional sanitizer regression
+test passes; 42 focused collector, supervisor and dashboard-control tests
+pass in total, and Python compile checks pass.
+
+Operational `/health` remains `ok` on master `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`,
+`SHADOW`, live execution false, database port 5433; collector auth is
+`UNVERIFIED` and heartbeat `MISSING`. The diagnostics and recovery panel are
+not deployed and no recovery was requested. The separate `codex/p03b-mtn-recovery`
+worktree remains dirty with six files; it has not been changed.
+
+Result details: [`PROJECT_B_TAKEOVER_RESULT_2026-12-10.md`](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+
+**Single next executable task:** review the six-file dirty P03B diff against
+current master and port only compatible, tested hunks into the takeover
+branch, leaving the original worktree untouched.
+
+---
+
 ## 10 December 2026, 12:59 SAST — dashboard recovery request implemented
 
 The isolated candidate now has a local-only ViewPoint collector panel in the

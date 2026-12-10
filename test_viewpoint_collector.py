@@ -35,6 +35,25 @@ class DownloadEvent:
 
 
 class ViewPointCollectorTests(unittest.TestCase):
+    def test_browser_close_diagnostics_store_only_sanitized_host_and_stage(self):
+        with TemporaryDirectory() as folder:
+            page = SimpleNamespace(
+                url='https://user:secret@viewpoint.iress.co.za/private/path?token=secret#secret')
+            self.assertTrue(collector._record_browser_event(
+                folder, event='PAGE_CLOSED', stage='OST launch',
+                page_host=collector._safe_browser_page_host(page),
+                cleanup_started=False))
+            record = json.loads(
+                (Path(folder) / 'viewpoint-browser-events.jsonl')
+                .read_text(encoding='utf-8').splitlines()[0])
+            self.assertEqual(record['event'], 'PAGE_CLOSED')
+            self.assertEqual(record['stage'], 'OST launch')
+            self.assertEqual(record['page_host'], 'viewpoint.iress.co.za')
+            self.assertFalse(record['cleanup_started'])
+            serialized = json.dumps(record)
+            for secret in ('user', 'secret', 'private/path', 'token'):
+                self.assertNotIn(secret, serialized)
+
     def test_timeout_keeps_completed_symbol_receipt(self):
         with TemporaryDirectory() as folder:
             worker = collector.ViewPointCollector(SimpleNamespace(folder=Path(folder)))
