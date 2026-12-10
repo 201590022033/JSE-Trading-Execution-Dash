@@ -387,10 +387,17 @@
 
   function syncSourceTimeframeControl() {
     const nativeFutures = ["ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM"].includes(els.instrument.value);
+    const sourceContract = packet?.fixture?.contract_id || packet?.instrument_terms?.contract_id;
+    const sourceInterval = Number(packet?.fixture?.source_interval_minutes || 0);
+    const sourceVerifiedForSelection = nativeFutures && sourceContract === els.instrument.value && sourceInterval > 0;
     for (const option of els.timeframe.options) {
-      option.disabled = nativeFutures && option.value !== "30m";
+      const targetInterval = Number(option.value.replace("m", ""));
+      option.disabled = sourceVerifiedForSelection && targetInterval < sourceInterval;
     }
-    if (nativeFutures) els.timeframe.value = "30m";
+    if (nativeFutures) {
+      if (!sourceVerifiedForSelection) els.timeframe.value = "30m";
+      else if (els.timeframe.selectedOptions[0]?.disabled) els.timeframe.value = "30m";
+    }
   }
 
   function currentSelection() {
@@ -649,12 +656,13 @@
       const body = validateReplayPacket(await requestJson(currentUrl()));
       if (requestId !== loadRequestId) return;
       packet = body;
+      syncSourceTimeframeControl();
       await loadContractReference();
       if (requestId !== loadRequestId) return;
       if (isViewPointData(body.fixture.data_state)) {
         els.nativeRefreshState.textContent = body.fixture.data_state === "REPLAY_NATIVE_VIEWPOINT_TIMELINE"
           ? "READ-ONLY RETAINED TIMELINE · provider publication time unknown"
-          : `${body.fixture.freshness_state} · latest completed source bar ${inSast(body.fixture.latest_completed_bar_end_utc)} SAST · automatic API refresh every minute`;
+          : `${body.fixture.freshness_state} · latest completed source bar ${inSast(body.fixture.latest_completed_bar_end_utc)} SAST · retained store checked each minute; this read does not request a CSV`;
       }
       visibleCount = body.fixture.display_bars.length;
       offset = 0;
@@ -710,7 +718,7 @@
         : "ALMI and ALSI here are fixture identities, not current listed contracts. No market-price or entitlement state is inferred.";
       els.chartNote.textContent = isHistorical
         ? (isViewPointCapture
-        ? `${isRevisionTimeline ? "Each chart candle uses the selected revision returned in the read-only timeline. " : `The UTC Date is retained as the ${sourceIntervalMinutes}-minute source interval start under the operator CSV convention. `}${body.fixture.availability_semantics} The raw Volume column is shown without conversion, but its contract-count meaning is unverified. Prices remain raw futures index points.`
+        ? `${isRevisionTimeline ? "Each chart candle uses the selected revision returned in the read-only timeline. " : `The UTC Date is retained as the ${sourceIntervalMinutes}-minute source interval start under the operator CSV convention. `}${body.fixture.display_bar_basis === "NATIVE" ? "The displayed candle is native at this interval. " : `The ${body.fixture.display_timeframe} display is aggregated from native ${sourceIntervalMinutes}m bars. `}${body.fixture.availability_semantics} The raw Volume column is shown without conversion, but its contract-count meaning is unverified. Prices remain raw futures index points.`
           : `Provider timestamps default to Chicago local and are converted to SAST. The source is 1-minute OHLCV; complete ${body.fixture.display_timeframe} bars are aggregated from it. Open/high/low/close are fields of each bar, and incomplete intervals are omitted rather than filled. Prices are raw futures index points, not share cents.`)
         : body.fixture.display_timeframe === "5m"
           ? "Five-minute fixture bars are invented. Source event, availability, decision and ingestion fields are fixture timestamps, not observed market clocks."
@@ -904,6 +912,15 @@
     els.signalDetails.innerHTML = `<strong>${escapeText(packet.hypothesis.name)}</strong><p><b>Rationale:</b> ${escapeText(reasons[packet.hypothesis.id])}</p><p><b>Entry conditions:</b> ${escapeText(entryConditions[packet.hypothesis.id])}</p><dl class="facts">${valueRows || "<div><dt>Signal values</dt><dd>No breakout at this bar</dd></div>"}</dl><p class="muted">Signal bar: ${escapeText(inSast(signal.event_time))} · ${signal.input_record_ids.length} input record IDs</p>`;
     const config = packet.hypothesis.config;
     els.signalLineage.textContent = `Engine ${packet.hypothesis.version}; ${packet.hypothesis.id}; settings ${JSON.stringify(config)}. Input record IDs: ${signal.input_record_ids.join(", ") || "none"}. ${packet.hypothesis.alsi_confirmation ? "Exact-time ALSI comparison: " + packet.hypothesis.alsi_confirmation.side + "." : "No ALSI confirmation requested."}`;
+    const timeframePolicy = packet.hypothesis.timeframe_compatibility;
+    if (timeframePolicy?.evaluation_timeframe_minutes) {
+      els.signalStatus.textContent += `; rules evaluated on native ${timeframePolicy.evaluation_timeframe_minutes}m bars`;
+    } else if (timeframePolicy) {
+      els.signalStatus.textContent += "; no compatible frozen strategy timeframe";
+    }
+    if (timeframePolicy?.reason) {
+      els.signalLineage.textContent += ` Timeframe: ${timeframePolicy.reason}`;
+    }
     els.simulate.disabled = signal.side_value === 0 || !packet.lifecycle || !!persistedPosition ||
       packet.fixture.data_state !== "SYNTHETIC_REPLAY_ONLY";
     renderChart();
@@ -1868,7 +1885,7 @@
         await loadReplay();
         if (packet) renderEvaluation();
       } else {
-        els.nativeRefreshState.textContent = `${latest.fixture.freshness_state} · latest completed source bar ${inSast(latest.fixture.latest_completed_bar_end_utc)} SAST · checked ${inSast(new Date().toISOString())} SAST`;
+        els.nativeRefreshState.textContent = `${latest.fixture.freshness_state} · latest completed source bar ${inSast(latest.fixture.latest_completed_bar_end_utc)} SAST · retained store read ${inSast(new Date().toISOString())} SAST (no CSV request)`;
       }
     } catch (error) {
       // Keep the last valid chart, with a visible instrument-local refresh error.

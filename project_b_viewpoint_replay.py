@@ -419,10 +419,47 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
     if hypothesis_id == "vwap_trend_continuation":
         from dataclasses import replace
         hypothesis_inputs = tuple(replace(bar, volume=None) for bar in evaluation_bars)
-    signal = evaluate_hypothesis(
-        hypothesis_id, contract.instrument_id, hypothesis_inputs, cutoff, session,
-        HypothesisConfig(opening_range_bars=int(opening_range_bars)),
-    )
+    from project_b_hypotheses import HypothesisSignal
+    if metadata["interval_minutes"] == 5:
+        signal = evaluate_hypothesis(
+            hypothesis_id, contract.instrument_id, hypothesis_inputs, cutoff, session,
+            HypothesisConfig(opening_range_bars=int(opening_range_bars)),
+        )
+        timeframe_compatibility = {
+            "status": "FROZEN_5M_RULES_EVALUATED_ON_NATIVE_5M_BARS",
+            "evaluation_timeframe_minutes": 5,
+            "display_timeframe_minutes": target_minutes,
+            "reason": (
+                "The chart may aggregate native five-minute bars, but frozen "
+                "Project B hypothesis bar counts continue to use the native "
+                "five-minute inputs."
+            ),
+        }
+    else:
+        signal = HypothesisSignal(
+            hypothesis_id=hypothesis_id,
+            instrument_id=contract.instrument_id,
+            session_id=session.session_id,
+            session_date=session.session_date,
+            event_time=latest.event_time,
+            decision_time=cutoff,
+            side=0,
+            available=False,
+            reason="FROZEN_PROJECT_B_HYPOTHESES_REQUIRE_NATIVE_5M_INPUTS",
+            values={},
+            input_record_ids=(),
+        )
+        timeframe_compatibility = {
+            "status": "UNAVAILABLE_NO_FROZEN_NATIVE_30M_RULESET",
+            "evaluation_timeframe_minutes": None,
+            "display_timeframe_minutes": target_minutes,
+            "reason": (
+                "Frozen opening-range, VWAP, impulse, ATR and minimum-bar "
+                "parameters are five-minute bar counts. Applying them to "
+                "native 30-minute bars changes their clock duration; no "
+                "timeframe-specific 30-minute definition is approved."
+            ),
+        }
     identity = {
         "sha256": metadata["sha256"], "contract_id": contract.contract_id,
         "timeframe": timeframe, "hypothesis_id": hypothesis_id,
@@ -477,6 +514,10 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
             "signal_bar_index": len(native_bars) - 1,
             "display_timeframe": timeframe,
             "base_timeframe": source_timeframe,
+            "display_bar_basis": (
+                "NATIVE" if target_minutes == metadata["interval_minutes"]
+                else f"AGGREGATED_FROM_NATIVE_{metadata['interval_minutes']}M"
+            ),
             "bars_native": [_bar_dict(bar) for bar in native_bars],
             "bars_5m": [_bar_dict(bar) for bar in native_bars] if metadata["interval_minutes"] == 5 else [],
             "bars_30m": [_bar_dict(bar) for bar in native_bars] if metadata["interval_minutes"] == 30 else [],
@@ -498,6 +539,7 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
                 "minimum_vwap_slope_bps": 0.0,
             },
             "signal": _signal_dict(signal),
+            "timeframe_compatibility": timeframe_compatibility,
             "alsi_confirmation": None,
         },
         "instrument_terms": {

@@ -71,6 +71,25 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertIsNone(packet["instrument_terms"]["initial_margin"])
         self.assertEqual(packet["fixture"]["display_bars"][-1]["close"], 101501.0)
         self.assertEqual(packet["hypothesis"]["signal"]["instrument_id"], "ALSI-DEC26.EDM")
+        self.assertEqual(
+            packet["hypothesis"]["timeframe_compatibility"]["evaluation_timeframe_minutes"],
+            5,
+        )
+
+    def test_aggregated_thirty_minute_chart_keeps_frozen_five_minute_signal_basis(self):
+        packet = viewpoint.build_viewpoint_alsi_packet(
+            timeframe="30m", hypothesis_id="opening_range_breakout")
+
+        self.assertEqual(packet["fixture"]["source_interval_minutes"], 5)
+        self.assertEqual(packet["fixture"]["display_bar_basis"], "AGGREGATED_FROM_NATIVE_5M")
+        self.assertEqual(packet["fixture"]["display_timeframe"], "30m")
+        compatibility = packet["hypothesis"]["timeframe_compatibility"]
+        self.assertEqual(compatibility["evaluation_timeframe_minutes"], 5)
+        self.assertEqual(compatibility["display_timeframe_minutes"], 30)
+        self.assertEqual(
+            compatibility["status"],
+            "FROZEN_5M_RULES_EVALUATED_ON_NATIVE_5M_BARS",
+        )
 
     def test_native_thirty_minute_csv_is_retained_as_thirty_minute_bars(self):
         contract = viewpoint.ALMI_CAPTURE_CONTRACT
@@ -111,6 +130,15 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(len(fixture["bars_30m"]), 2)
         self.assertEqual(fixture["display_bars"], fixture["bars_30m"])
         self.assertFalse(fixture["execution_ready"])
+        self.assertEqual(fixture["display_bar_basis"], "NATIVE")
+        self.assertEqual(
+            packet["hypothesis"]["signal"]["reason"],
+            "FROZEN_PROJECT_B_HYPOTHESES_REQUIRE_NATIVE_5M_INPUTS",
+        )
+        self.assertEqual(
+            packet["hypothesis"]["timeframe_compatibility"]["status"],
+            "UNAVAILABLE_NO_FROZEN_NATIVE_30M_RULESET",
+        )
         with self.assertRaisesRegex(ValueError, "Native 30m"):
             viewpoint.build_viewpoint_contract_packet(
                 contract, timeframe="5m", hypothesis_id="opening_range_breakout",
@@ -150,14 +178,24 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
             "/api/project-b/replay?instrument=ALSIMN-DEC26.EDM&timeframe=30m"
             "&hypothesis=opening_range_breakout&replay_mode=LATEST_RETAINED")
         self.assertEqual(response.status_code, 200)
-        fixture = response.get_json()["fixture"]
+        timeline_packet = response.get_json()
+        fixture = timeline_packet["fixture"]
         self.assertEqual(fixture["source_interval_minutes"], 30)
+        self.assertEqual(fixture["display_bar_basis"], "NATIVE")
         self.assertEqual(len(fixture["bars_native"]), 2)
         self.assertEqual(len(fixture["display_bars"]), 2)
         self.assertEqual(fixture["display_bars"][0]["interval_start"],
                          "2026-12-10T06:30:00+00:00")
         self.assertEqual(fixture["display_bars"][0]["event_time"],
                          "2026-12-10T07:00:00+00:00")
+        self.assertEqual(
+            timeline_packet["hypothesis"]["signal"]["reason"],
+            "FROZEN_PROJECT_B_HYPOTHESES_REQUIRE_NATIVE_5M_INPUTS",
+        )
+        self.assertEqual(
+            timeline_packet["hypothesis"]["timeframe_compatibility"]["status"],
+            "UNAVAILABLE_NO_FROZEN_NATIVE_30M_RULESET",
+        )
         latest_capture_response = self.client.get(
             "/api/project-b/replay?instrument=ALSIMN-DEC26.EDM&timeframe=30m"
             "&hypothesis=opening_range_breakout")

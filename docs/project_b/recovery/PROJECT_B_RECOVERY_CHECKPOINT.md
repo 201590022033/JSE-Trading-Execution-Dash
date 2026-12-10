@@ -24,6 +24,60 @@ See the [native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2
 
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 17:52 SAST — interval, retry, and timeframe reconciliation
+
+The owner's ViewPoint observation places ALSI/ALMI publication on an apparent
+30-minute cycle. Retained evidence still proves only native five-minute CSVs:
+199 provenance receipts (ALSI 98, ALMI 101), each with matching raw bytes and
+hashes. The operational futures database has 91 ALSI and 46 ALMI five-minute
+capture versions and zero native 30-minute rows. Publication frequency and
+provider delay remain unverified; historical five-minute exports do not prove
+that new data was published every five minutes.
+
+The development candidate keeps native 5m and 30m intervals available per
+contract, defaults collection to 30m every 30m, serializes ALSI before ALMI,
+suppresses duplicate pending requests, and spaces failed-slot retries by five
+minutes with a three-attempt cap. The previous 30-second same-slot retry
+produced three requests per contract about 46 seconds apart. ALSI failed while
+verifying the selected security and ALMI while clearing search, both before a
+CSV event; excess retries wasted work but did not cause those selector errors.
+New receipts will measure export-start-to-download and event-to-file-complete
+durations; no new export occurred to measure them.
+
+Native five-minute bars remain intact. The terminal allows 5m/15m/30m display
+from a five-minute source, labels aggregation, preserves incomplete windows,
+and keeps frozen hypothesis evaluation on five-minute bars. If native 30m
+data is later retained, it remains native and smaller display intervals are
+disabled; frozen five-minute rules are explicitly unavailable on 30m inputs.
+No strategy parameters were changed.
+
+The focused suite passed **113 tests**. The integrated headless Edge terminal
+journey passed, including native 5m ALSI rendering and 30m aggregation; the
+read-only source-store hash was unchanged. Python compilation, JavaScript
+syntax, and `git diff --check` passed. The ALMI 8 December as-of selection was
+unavailable because its retained capture followed the requested cutoff; no
+source capability was inferred from it.
+
+The operational dashboard remains on loaded revision
+`7630fadca073c267a3ebed05fa4baaa2b0cb73c1`, `SHADOW`, live execution false,
+PostgreSQL 5433. The collector remains `EXITED` at `restore ViewPoint session`,
+authentication `UNVERIFIED`, heartbeat missing, and the dedicated Edge
+process absent. The legacy maintenance marker says
+`AUTHENTICATION_REQUIRED` / `VIEWPOINT_PANEL_NOT_VERIFIED`, which is not
+authentication proof. The one maintenance restart has already been used; no
+additional recovery or login was attempted. Native 30m, current equity, and
+PB01 captures remain unverified. The 08:00 report task is enabled/Ready; no
+email or broker action occurred. The 55432 research database was not written.
+
+Details: [interval/cadence result](../../m6/PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md),
+[native interval history](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md),
+and [ADR 0108](../../adr/0108-futures-source-interval-and-acquisition-cadence.md).
+
+**Single next executable task:** selectively release the reviewed candidate
+through the existing fast-forward and guarded dashboard restart, then use the
+next eligible supervisor startup for one controlled native 30m ALSI receipt
+and end-to-end verification before attempting ALMI.
+
 ## 10 December 2026, 15:22 SAST — native futures interval corrected to 30 minutes
 
 The owner clarified that ALSI/ALMI candles are published in ViewPoint at

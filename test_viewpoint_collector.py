@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from hashlib import sha256
 from types import SimpleNamespace
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import json
 import sqlite3
 import unittest
@@ -122,7 +123,7 @@ class ViewPointCollectorTests(unittest.TestCase):
             self.assertTrue(browser.chromium.launch_persistent_context.call_args.kwargs['chromium_sandbox'])
             context.close.assert_called_once_with()
 
-    def test_maintenance_restart_does_not_open_an_unauthenticated_broker_session(self):
+    def test_maintenance_chart_failure_is_not_misreported_as_authentication(self):
         with TemporaryDirectory() as folder:
             service = SimpleNamespace(folder=Path(folder))
             collector.write_maintenance_marker(Path(folder), {
@@ -146,11 +147,116 @@ class ViewPointCollectorTests(unittest.TestCase):
                 collector.VIEWPOINT,
             )
             launch.assert_not_called()
-            self.assertEqual(
-                collector.read_maintenance_marker(Path(folder))['phase'],
-                'AUTHENTICATION_REQUIRED',
-            )
+            marker = collector.read_maintenance_marker(Path(folder))
+            self.assertEqual(marker['phase'], 'START_FAILED')
+            self.assertEqual(marker['state'], 'VIEWPOINT_PANEL_NOT_VERIFIED')
+            self.assertEqual(marker['failure_class'], 'WORKSHEET_NOT_DISCOVERED')
+            diagnostic = json.loads(
+                (Path(folder) / 'viewpoint-startup-diagnostic.json')
+                .read_text(encoding='utf-8'))
+            self.assertFalse(diagnostic['authentication_form_visible'])
+            lifecycle = json.loads(
+                (Path(folder) / 'viewpoint-collector-lifecycle.json')
+                .read_text(encoding='utf-8'))
+            self.assertEqual(lifecycle['broker_authentication_state'], 'UNVERIFIED')
             context.close.assert_called_once_with()
+
+    def test_maintenance_waits_only_when_a_normal_broker_login_form_is_visible(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            collector.write_maintenance_marker(Path(folder), {
+                'schema': 'viewpoint-maintenance-v1',
+                'phase': 'RESTARTING',
+                'state': 'RESTARTING',
+            })
+            playwright = MagicMock()
+            browser = playwright.__enter__.return_value
+            context = browser.chromium.launch_persistent_context.return_value
+            page = MagicMock()
+            page.url = 'https://securities.standardbank.co.za/ost/login'
+            tabs = MagicMock()
+            tabs.count.return_value = 0
+            password = MagicMock()
+            password.count.return_value = 1
+            page.locator.side_effect = lambda selector: (
+                tabs if selector == '#worksheetTabs' else password
+            )
+            context.pages = [page]
+            with patch('application.strategy_radar.service.RadarService', return_value=service), \
+                    patch('playwright.sync_api.sync_playwright', return_value=playwright), \
+                    patch.object(collector, 'process_lock'), \
+                    patch.object(collector, '_wait_for_ost_launch', return_value=False) as wait, \
+                    patch('builtins.print'):
+                self.assertEqual(collector.setup(), 1)
+            marker = collector.read_maintenance_marker(Path(folder))
+            self.assertEqual(marker['phase'], 'AUTHENTICATION_REQUIRED')
+            self.assertEqual(marker['state'], 'OWNER_SIGN_IN_PENDING')
+            wait.assert_called_once_with(context, page, timeout_seconds=1800)
+            context.close.assert_called_once_with()
+
+    def test_maintenance_preserves_visible_viewpoint_authentication_form(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            collector.write_maintenance_marker(Path(folder), {
+                'schema': 'viewpoint-maintenance-v1',
+                'phase': 'RESTARTING',
+                'state': 'RESTARTING',
+            })
+            playwright = MagicMock()
+            browser = playwright.__enter__.return_value
+            context = browser.chromium.launch_persistent_context.return_value
+            page = MagicMock()
+            page.url = 'https://viewpoint.iress.co.za/login'
+            tabs, password = MagicMock(), MagicMock()
+            tabs.count.return_value = 0
+            password.count.return_value = 1
+            page.locator.side_effect = lambda selector: (
+                tabs if selector == '#worksheetTabs' else password
+            )
+            context.pages = [page]
+            with patch('application.strategy_radar.service.RadarService', return_value=service), \
+                    patch('playwright.sync_api.sync_playwright', return_value=playwright), \
+                    patch.object(collector, 'process_lock'), \
+                    patch.object(collector, '_wait_for_ost_launch', return_value=False) as wait, \
+                    patch('builtins.print'):
+                self.assertEqual(collector.setup(), 1)
+
+            page.goto.assert_not_called()
+            wait.assert_called_once_with(context, page, timeout_seconds=1800)
+            diagnostic = json.loads(
+                (Path(folder) / 'viewpoint-startup-diagnostic.json')
+                .read_text(encoding='utf-8'))
+            self.assertEqual(diagnostic['page_host'], 'viewpoint.iress.co.za')
+            self.assertTrue(diagnostic['authentication_form_visible'])
+
+    def test_maintenance_reuses_existing_ost_tab_without_navigating_away(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            collector.write_maintenance_marker(Path(folder), {
+                'schema': 'viewpoint-maintenance-v1',
+                'phase': 'RESTARTING',
+                'state': 'RESTARTING',
+            })
+            playwright = MagicMock()
+            browser = playwright.__enter__.return_value
+            context = browser.chromium.launch_persistent_context.return_value
+            page = MagicMock()
+            page.url = 'https://securities.standardbank.co.za/ost/home'
+            password = MagicMock()
+            password.count.return_value = 0
+            page.locator.return_value = password
+            context.pages = [page]
+            with patch('application.strategy_radar.service.RadarService', return_value=service), \
+                    patch('playwright.sync_api.sync_playwright', return_value=playwright), \
+                    patch.object(collector, 'process_lock'), \
+                    patch.object(collector, '_wait_for_ost_launch', return_value=None) as wait, \
+                    patch('builtins.print'):
+                self.assertEqual(collector.setup(), 1)
+            page.goto.assert_not_called()
+            wait.assert_called_once_with(context, page, timeout_seconds=30)
+            marker = collector.read_maintenance_marker(Path(folder))
+            self.assertEqual(marker['phase'], 'START_FAILED')
+            self.assertEqual(marker['failure_class'], 'OST_LAUNCHER_NOT_VERIFIED')
 
     def test_maintenance_blocks_new_equity_and_futures_requests(self):
         with TemporaryDirectory() as folder:
@@ -198,6 +304,195 @@ class ViewPointCollectorTests(unittest.TestCase):
             self.assertEqual(submitted['kind'], 'futures')
             self.assertEqual(submitted['contract_id'], 'ALSIMN-DEC26.EDM')
             self.assertEqual(submitted['interval_minutes'], 30)
+
+    def test_manual_futures_request_can_select_retained_native_five_minute_interval(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            worker = collector.ViewPointCollector(SimpleNamespace(folder=root))
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            (queue / 'heartbeat').write_text(str(collector.monotonic()))
+            submitted = {}
+
+            def reject_after_capture(_queue, _request, command):
+                submitted.update(command)
+                return {'state': 'TEST_CAPTURED'}
+
+            with patch.object(worker, '_enqueue_request', side_effect=reject_after_capture):
+                result = worker.collect_futures('ALSIMN-DEC26.EDM', interval_minutes=5)
+
+            self.assertEqual(result['state'], 'TEST_CAPTURED')
+            self.assertEqual(submitted['interval_minutes'], 5)
+
+    def test_duplicate_pending_futures_requests_are_suppressed(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            service = SimpleNamespace(folder=root)
+            worker = collector.ViewPointCollector(service)
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            first = queue / ('a' * 32 + '.json')
+            first.write_text(json.dumps({
+                'kind': 'futures', 'contract_id': 'ALSI-DEC26.EDM',
+                'interval_minutes': 30,
+            }), encoding='utf-8')
+            second = queue / ('b' * 32 + '.json')
+
+            result = worker._enqueue_request(queue, second, {
+                'kind': 'futures', 'contract_id': 'ALSI-DEC26.EDM',
+                'interval_minutes': 30,
+            })
+
+            self.assertEqual(result['state'], 'DUPLICATE_FUTURES_REQUEST_SUPPRESSED')
+            self.assertEqual(result['existing_request_id'], first.stem)
+            self.assertFalse(second.exists())
+
+    def test_auto_scheduler_waits_for_any_pending_futures_request(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            worker = collector.ViewPointCollector(SimpleNamespace(folder=root))
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            pending = queue / ('d' * 32 + '.json')
+            pending.write_text(json.dumps({
+                'kind': 'futures', 'contract_id': 'ALSIMN-DEC26.EDM',
+                'interval_minutes': 5,
+            }), encoding='utf-8')
+            (root / 'viewpoint-chart-targets.json').write_text(json.dumps({
+                'futures': {
+                    'auto_futures_contracts': ['ALSI-DEC26.EDM', 'ALSIMN-DEC26.EDM'],
+                    'isolated_store_path': str(root / 'isolated.sqlite3'),
+                },
+            }), encoding='utf-8')
+
+            with patch.object(collector, '_isolated_futures_store_path',
+                              return_value=root / 'isolated.sqlite3'):
+                worker._schedule_futures(
+                    queue, datetime(2026, 12, 10, 7, 0, 20, tzinfo=timezone.utc))
+
+            self.assertEqual(
+                [path.name for path in queue.glob('*.json')], [pending.name])
+
+    def test_failed_auto_futures_retries_are_spaced_and_bounded_per_source_slot(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            service = SimpleNamespace(folder=root)
+            worker = collector.ViewPointCollector(service)
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            (root / 'viewpoint-chart-targets.json').write_text(json.dumps({
+                'futures': {
+                    'auto_futures_contracts': ['ALSI-DEC26.EDM', 'ALSIMN-DEC26.EDM'],
+                    'isolated_store_path': str(root / 'isolated.sqlite3'),
+                },
+            }), encoding='utf-8')
+            now = datetime(2026, 12, 10, 7, 0, 20, tzinfo=timezone.utc)
+
+            def requests():
+                return [path for path in queue.glob('*.json')
+                        if len(path.stem) == 32 and path.stem != 'futures-auto-status']
+
+            with patch.object(collector, '_isolated_futures_store_path',
+                              return_value=root / 'isolated.sqlite3'):
+                for attempt in range(3):
+                    attempt_time = now + timedelta(minutes=5 * attempt)
+                    worker._schedule_futures(queue, attempt_time)
+                    pending = requests()
+                    self.assertEqual(len(pending), 1)
+                    command = json.loads(pending[0].read_text(encoding='utf-8'))
+                    self.assertEqual(command['contract_id'], 'ALSI-DEC26.EDM')
+                    self.assertEqual(command['interval_minutes'], 30)
+                    self.assertEqual(command['acquisition_cadence_minutes'], 30)
+                    worker._record_auto_futures(
+                        queue, command,
+                        {'state': 'REQUEST_UNAVAILABLE', 'error': 'selector failure'},
+                        pending[0])
+                    pending[0].unlink()
+                    status_path = queue / 'futures-auto-status.json'
+                    status = json.loads(status_path.read_text(encoding='utf-8'))
+                    status['contracts']['ALSI-DEC26.EDM']['checked_at_utc'] = (
+                        attempt_time.isoformat())
+                    status_path.write_text(json.dumps(status), encoding='utf-8')
+                    if attempt < 2:
+                        worker._schedule_futures(
+                            queue, attempt_time + timedelta(seconds=299))
+                        self.assertFalse(requests())
+                worker._schedule_futures(queue, now + timedelta(minutes=15))
+                pending = requests()
+                self.assertEqual(len(pending), 1)
+                self.assertEqual(
+                    json.loads(pending[0].read_text(encoding='utf-8'))['contract_id'],
+                    'ALSIMN-DEC26.EDM',
+                )
+
+    def test_auto_futures_consecutive_bar_count_uses_native_interval(self):
+        with TemporaryDirectory() as folder:
+            queue = Path(folder) / 'viewpoint-requests'
+            queue.mkdir()
+            status_path = queue / 'futures-auto-status.json'
+            status_path.write_text(json.dumps({
+                'contracts': {
+                    'ALSI-DEC26.EDM': {
+                        'history': [{
+                            'last_slot': 'bar:30m:2026-12-10T06:30:00+00:00',
+                            'state': 'INGESTED_HISTORICAL',
+                            'latest_completed_start_utc': '2026-12-10T06:30:00+00:00',
+                            'interval_minutes': 30,
+                        }],
+                    },
+                },
+            }), encoding='utf-8')
+            command = {
+                'contract_id': 'ALSI-DEC26.EDM',
+                'interval_minutes': 30,
+                'auto_slot': 'bar:30m:2026-12-10T07:00:00+00:00',
+            }
+            collector.ViewPointCollector._record_auto_futures(
+                queue, command,
+                {'state': 'INGESTED_HISTORICAL',
+                 'latest_completed_start_utc': '2026-12-10T07:00:00+00:00'},
+                queue / ('c' * 32 + '.json'))
+            status = json.loads(status_path.read_text(encoding='utf-8'))
+            self.assertEqual(
+                status['contracts']['ALSI-DEC26.EDM']['consecutive_completed_bars_observed'],
+                2,
+            )
+
+    def test_automatic_futures_requests_are_serialized_alsi_before_almi(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            service = SimpleNamespace(folder=root)
+            worker = collector.ViewPointCollector(service)
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            (root / 'viewpoint-chart-targets.json').write_text(json.dumps({
+                'futures': {
+                    'auto_futures_contracts': ['ALSIMN-DEC26.EDM', 'ALSI-DEC26.EDM'],
+                    'isolated_store_path': str(root / 'isolated.sqlite3'),
+                },
+            }), encoding='utf-8')
+            now = datetime(2026, 12, 9, 7, 0, 20, tzinfo=timezone.utc)
+            with patch.object(collector, '_isolated_futures_store_path',
+                              return_value=root / 'isolated.sqlite3'):
+                worker._schedule_futures(queue, now)
+                requests = list(queue.glob('*.json'))
+                self.assertEqual(len(requests), 1)
+                first = json.loads(requests[0].read_text(encoding='utf-8'))
+                self.assertEqual(first['contract_id'], 'ALSI-DEC26.EDM')
+                self.assertEqual(first['interval_minutes'], 30)
+                self.assertEqual(first['acquisition_cadence_minutes'], 30)
+                worker._record_auto_futures(queue, first, {
+                    'state': 'INGESTED_HISTORICAL',
+                    'latest_completed_start_utc': '2026-12-09T06:30:00+00:00',
+                }, requests[0])
+                requests[0].unlink()
+                worker._schedule_futures(queue, now)
+            requests = [path for path in queue.glob('*.json')
+                        if len(path.stem) == 32 and all(
+                            character in '0123456789abcdef' for character in path.stem)]
+            self.assertEqual(len(requests), 1)
+            second = json.loads(requests[0].read_text(encoding='utf-8'))
+            self.assertEqual(second['contract_id'], 'ALSIMN-DEC26.EDM')
 
     def test_maintenance_drains_previously_admitted_request(self):
         with TemporaryDirectory() as folder:
@@ -295,6 +590,24 @@ class ViewPointCollectorTests(unittest.TestCase):
                 name, retained = collector._export(self.export_page(), 'MTN.JSE')
             self.assertEqual(name, download.suggested_filename)
             self.assertEqual(retained, raw)
+
+    def test_export_receipt_measures_click_to_download_and_file_completion(self):
+        with TemporaryDirectory() as folder:
+            page = self.export_page()
+            dialog = page.get_by_role('dialog', name='Data Table')
+            dialog.get_by_role.return_value.is_visible.return_value = True
+            artifact = Path(folder) / 'export.csv'
+            artifact.write_bytes(b'Date,Open,High,Low,Close,Volume\n')
+            download = MagicMock(suggested_filename='capture.csv')
+            download.path.return_value = artifact
+            with patch.object(collector, '_download_table', return_value=download), \
+                    patch.object(collector, 'monotonic', side_effect=[10.0, 12.0, 15.0]):
+                _, _, clocks = collector._export(
+                    page, 'ALSI-DEC26.EDM', futures=True, capture_clocks=True)
+
+            self.assertEqual(clocks['export_to_download_event_seconds'], 2.0)
+            self.assertEqual(clocks['download_event_to_file_complete_seconds'], 3.0)
+            self.assertIn('export_action_started_at_utc', clocks)
 
     def test_export_rejects_another_symbols_native_filename(self):
         download = MagicMock()

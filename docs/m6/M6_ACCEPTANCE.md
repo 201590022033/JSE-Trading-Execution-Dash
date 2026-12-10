@@ -1,5 +1,43 @@
 # Project B M6 acceptance review
 
+## 10 December 2026 — source interval and acquisition cadence follow-up
+
+This entry supersedes the earlier interval-only description below. The owner
+observes ALSI/ALMI candles on an apparent 30-minute ViewPoint publication
+cycle. Retained native CSV evidence is five-minute only; publication time,
+native 30-minute support, and provider delay are still unverified. The
+candidate now defaults to native 30-minute futures requests and a 30-minute
+acquisition cycle per instrument while retaining selectable native five-minute
+requests. It does not infer publication frequency from repeated acquisitions.
+
+The terminal preserves native five-minute data and allows 5m/15m/30m displays
+from that source. Five-minute and aggregated displays keep the existing frozen
+five-minute evaluation basis. Native 30-minute captures display as 30m, while
+the five-minute frozen rules are marked unavailable on that input. Smaller
+timeframes are disabled only when a verified native 30m source is loaded. No
+strategy setting changed.
+
+The legacy scheduler issued three same-slot attempts about 46 seconds apart.
+The corrected centralized collector serializes ALSI then ALMI, suppresses
+duplicate pending requests, uses 30-minute acquisition slots, and limits
+same-slot failure retry spacing to five minutes. The prior requests failed in
+security selection/search before any CSV download: the extra work did not cause
+the selector failures. Click-to-download and download-to-file durations are
+now recorded separately from source publication delay.
+
+The current focused suite passed **113 tests**; the isolated integrated
+headless Edge journey passed with the retained source-store hash unchanged.
+Python compilation, JavaScript syntax, and `git diff --check` passed. The
+current operational collector remains exited at session restoration with
+authentication unverified and no heartbeat; no new native 30m receipt was
+collected. Current equity continuity and PB01 native retrieval remain
+unverified. `SHADOW`, PostgreSQL 5433, historical research separation, and
+manual-only broker submission remain in force. Overall M6 remains open.
+
+See the [interval/cadence result](PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md),
+[canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md),
+and [ADR 0108](../adr/0108-futures-source-interval-and-acquisition-cadence.md).
+
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
 ## 10 December 2026 — native ALSI/ALMI interval correction

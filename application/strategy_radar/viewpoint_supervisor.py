@@ -100,9 +100,13 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
         return 'START_REQUIRED'
 
     if (lifecycle and lifecycle.get('state') == 'EXITED'
-            and lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
             and _same_sast_day(lifecycle.get('started_at_utc'), now)):
-        return 'AUTHENTICATION_OR_PANEL_UNVERIFIED'
+        if (lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
+                or lifecycle.get('exit_reason') == 'AUTHENTICATION_PENDING_WINDOW_ENDED'):
+            return 'AUTHENTICATION_REQUIRED'
+        if lifecycle.get('exit_reason') in {
+                'VIEWPOINT_PANEL_NOT_VERIFIED', 'MAINTENANCE_AUTHENTICATION_REQUIRED'}:
+            return 'VIEWPOINT_PANEL_NOT_VERIFIED'
 
     if (lifecycle and lifecycle.get('state') == 'EXITED'
             and lifecycle.get('exit_reason') == 'SETUP_INCOMPLETE'
@@ -482,7 +486,8 @@ def supervisor_exit_code(result):
         'BROWSER_STATE_UNAVAILABLE',
         'DEDICATED_PROFILE_IN_USE',
         'BROKER_SESSION_UNCERTAIN',
-        'AUTHENTICATION_OR_PANEL_UNVERIFIED',
+        'AUTHENTICATION_REQUIRED',
+        'VIEWPOINT_PANEL_NOT_VERIFIED',
         'MAINTENANCE_RELEASE_UNCONFIRMED',
         'DAILY_ATTEMPT_LIMIT',
         'DAILY_MAINTENANCE_RESTART_LIMIT',

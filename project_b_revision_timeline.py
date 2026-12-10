@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from intraday_data import IntradayBar, SourcePolicy
 from intraday_instruments import DataGrade
 from intraday_sessions import SessionWindow, aggregate
-from project_b_hypotheses import HypothesisConfig, evaluate_hypothesis
+from project_b_hypotheses import HypothesisConfig, HypothesisSignal, evaluate_hypothesis
 
 
 UTC = timezone.utc
@@ -687,14 +687,50 @@ def build_revision_aware_packet(
     if hypothesis_id == "vwap_trend_continuation":
         from dataclasses import replace
         hypothesis_inputs = tuple(replace(bar, volume=None) for bar in evaluation_bars)
-    signal = evaluate_hypothesis(
-        hypothesis_id,
-        contract.instrument_id,
-        hypothesis_inputs,
-        cutoff,
-        session,
-        HypothesisConfig(opening_range_bars=int(opening_range_bars)),
-    )
+    if source_interval_minutes == 5:
+        signal = evaluate_hypothesis(
+            hypothesis_id,
+            contract.instrument_id,
+            hypothesis_inputs,
+            cutoff,
+            session,
+            HypothesisConfig(opening_range_bars=int(opening_range_bars)),
+        )
+        timeframe_compatibility = {
+            "status": "FROZEN_5M_RULES_EVALUATED_ON_NATIVE_5M_BARS",
+            "evaluation_timeframe_minutes": 5,
+            "display_timeframe_minutes": target_minutes,
+            "reason": (
+                "The chart may aggregate native five-minute bars, but frozen "
+                "Project B hypothesis bar counts continue to use the native "
+                "five-minute inputs."
+            ),
+        }
+    else:
+        signal = HypothesisSignal(
+            hypothesis_id=hypothesis_id,
+            instrument_id=contract.instrument_id,
+            session_id=session.session_id,
+            session_date=session.session_date,
+            event_time=latest.event_time,
+            decision_time=cutoff,
+            side=0,
+            available=False,
+            reason="FROZEN_PROJECT_B_HYPOTHESES_REQUIRE_NATIVE_5M_INPUTS",
+            values={},
+            input_record_ids=(),
+        )
+        timeframe_compatibility = {
+            "status": "UNAVAILABLE_NO_FROZEN_NATIVE_30M_RULESET",
+            "evaluation_timeframe_minutes": None,
+            "display_timeframe_minutes": target_minutes,
+            "reason": (
+                "Frozen opening-range, VWAP, impulse, ATR and minimum-bar "
+                "parameters are five-minute bar counts. Applying them to "
+                "native 30-minute bars changes their clock duration; no "
+                "timeframe-specific 30-minute definition is approved."
+            ),
+        }
 
     selected_by_record_id = {
         bar.record_id: item for bar, item in zip(native_bars, selected)
@@ -802,6 +838,10 @@ def build_revision_aware_packet(
             "signal_bar_index": len(native_bars) - 1,
             "display_timeframe": timeframe,
             "base_timeframe": f"{source_interval_minutes}m",
+            "display_bar_basis": (
+                "NATIVE" if target_minutes == source_interval_minutes
+                else f"AGGREGATED_FROM_NATIVE_{source_interval_minutes}M"
+            ),
             "bars_native": bars_payload,
             "bars_5m": bars_payload if source_interval_minutes == 5 else [],
             "bars_30m": bars_payload if source_interval_minutes == 30 else [],
@@ -824,6 +864,7 @@ def build_revision_aware_packet(
                 "minimum_vwap_slope_bps": 0.0,
             },
             "signal": _signal_dict(signal),
+            "timeframe_compatibility": timeframe_compatibility,
             "alsi_confirmation": None,
         },
         "instrument_terms": {

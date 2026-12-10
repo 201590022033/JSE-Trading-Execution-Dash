@@ -19,7 +19,9 @@ from .intraday_store import IntradayCache
 from .viewpoint_inbox import _EXPORT, _MAX_BYTES
 from .viewpoint_export_coord import (automatic_futures_slot, export_lock, next_request,
                                      request_kind, validate_futures_download, FUTURES_IDS,
-                                     FUTURES_SOURCE_INTERVAL_MINUTES)
+                                     AUTO_FUTURES_ORDER,
+                                     futures_acquisition_cadence,
+                                     futures_source_interval)
 from .viewpoint_maintenance import (
     read_maintenance_marker,
     request_admission_lock,
@@ -327,7 +329,7 @@ def _scoped_dialog(page, root, name):
 def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
             capture_clocks=False):
     root = root or page
-    interval_minutes = (int(interval_minutes or FUTURES_SOURCE_INTERVAL_MINUTES)
+    interval_minutes = (int(interval_minutes or futures_source_interval(symbol))
                         if futures else 5)
     interval_label = f'{interval_minutes} minute'
     dialog = _scoped_dialog(page, root, 'Data Table')
@@ -375,22 +377,31 @@ def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
         else:
             _step('enable volume', lambda: _activate(columns, key='Space'))
     _step('verify volume', lambda: volume.wait_for(state='visible', timeout=5000))
+    export_started_at = datetime.now(timezone.utc).isoformat()
+    export_started_clock = monotonic()
     download = _step('download table', lambda: _download_table(page, dialog))
     event_observed_at = datetime.now(timezone.utc).isoformat()
+    event_observed_clock = monotonic()
     name = download.suggested_filename
     match = _EXPORT.fullmatch(name)
     if not futures and (not match or match[1].upper() + '.JSE' != symbol):
         raise ExportFailure('verify native filename', ValueError('Unexpected export instrument'))
     path = _step('finish download', download.path)
     completed_at = datetime.now(timezone.utc).isoformat()
+    download_completed_clock = monotonic()
     with path.open('rb') as stream:
         raw = stream.read(_MAX_BYTES + 1)
     read_at = datetime.now(timezone.utc).isoformat()
     if capture_clocks:
         return name, raw, {
+            'export_action_started_at_utc': export_started_at,
             'download_event_observed_at_utc': event_observed_at,
             'download_completed_at_utc': completed_at,
             'raw_read_at_utc': read_at,
+            'export_to_download_event_seconds': max(
+                0.0, event_observed_clock - export_started_clock),
+            'download_event_to_file_complete_seconds': max(
+                0.0, download_completed_clock - event_observed_clock),
         }
     return name, raw
 
@@ -410,6 +421,25 @@ class ViewPointCollector:
                         'maintenance_phase': maintenance['phase'],
                         'instruments': {},
                     }
+                if command.get('kind') == 'futures':
+                    for existing in queue.glob('*.json'):
+                        if (existing == request
+                                or existing.with_suffix('.result').exists()):
+                            continue
+                        try:
+                            queued = json.loads(existing.read_text(encoding='utf-8'))
+                        except (OSError, ValueError):
+                            continue
+                        if (queued.get('kind') == 'futures'
+                                and queued.get('contract_id') == command.get('contract_id')
+                                and queued.get('interval_minutes') == command.get('interval_minutes')):
+                            return {
+                                'state': 'DUPLICATE_FUTURES_REQUEST_SUPPRESSED',
+                                'contract_id': command['contract_id'],
+                                'interval_minutes': command['interval_minutes'],
+                                'existing_request_id': existing.stem,
+                                'instruments': {},
+                            }
                 atomic_json(request, command)
         except TimeoutError:
             return {'state': 'COLLECTOR_ADMISSION_BUSY', 'instruments': {}}
@@ -500,11 +530,21 @@ class ViewPointCollector:
                     break
         return result
 
-    def collect_futures(self, contract_id, *, timeout_seconds=150):
+    def collect_futures(self, contract_id, *, interval_minutes=None,
+                        timeout_seconds=150):
         """Ask the existing browser owner; never launch another Edge session."""
         from .viewpoint_export_coord import FUTURES_IDS
         if contract_id not in FUTURES_IDS:
             return {'state': 'CONTRACT_ID_UNVERIFIED', 'contract_id': contract_id}
+        interval_minutes = (futures_source_interval(contract_id)
+                            if interval_minutes is None else interval_minutes)
+        try:
+            request_kind({'kind': 'futures', 'contract_id': contract_id,
+                          'interval_minutes': interval_minutes})
+        except ValueError:
+            return {'state': 'FUTURES_INTERVAL_UNVERIFIED',
+                    'contract_id': contract_id,
+                    'interval_minutes': interval_minutes}
         queue = self.service.folder / 'viewpoint-requests'
         try:
             if not 0 <= monotonic() - float((queue / 'heartbeat').read_text()) <= 120:
@@ -515,7 +555,7 @@ class ViewPointCollector:
         response = request.with_suffix('.result')
         rejected = self._enqueue_request(
             queue, request, {'kind': 'futures', 'contract_id': contract_id,
-                             'interval_minutes': FUTURES_SOURCE_INTERVAL_MINUTES})
+                             'interval_minutes': interval_minutes})
         if rejected:
             return {**rejected, 'contract_id': contract_id}
         try:
@@ -822,10 +862,13 @@ class ViewPointCollector:
         return {'state': 'CHECKED', 'instruments': result, 'errors': errors, 'evidence': evidence}
 
     def _schedule_futures(self, queue, now_utc):
-        """Enqueue only observed contracts, at most once per completed bar.
+        """Enqueue one futures export at a time on its configured cadence.
 
         The existing browser owner processes these in its fair request queue;
-        this method never opens another browser or touches the equity widget.
+        ALSI is attempted first when both contracts are configured. A second
+        contract waits for the first contract's current slot to complete or
+        exhaust its bounded retries. This method never opens another browser
+        or touches the equity widget.
         """
         manifest = self.service.folder / 'viewpoint-chart-targets.json'
         if not manifest.is_file():
@@ -837,9 +880,6 @@ class ViewPointCollector:
             return
         if _isolated_futures_store_path(
                 self.service.folder, target.get('isolated_store_path')) is None:
-            return
-        slot = automatic_futures_slot(now_utc)
-        if slot is None:
             return
         status_path = queue / 'futures-auto-status.json'
         try:
@@ -854,10 +894,16 @@ class ViewPointCollector:
                 command = json.loads(path.read_text(encoding='utf-8'))
             except (OSError, ValueError):
                 continue
-            if command.get('auto'):
+            if command.get('kind') == 'futures':
                 pending.add(command.get('contract_id'))
-        for contract_id in contracts:
-            if contract_id in pending:
+        if pending:
+            return
+        configured = set(contracts)
+        for contract_id in AUTO_FUTURES_ORDER:
+            if contract_id not in configured:
+                continue
+            slot = automatic_futures_slot(now_utc, contract_id)
+            if slot is None:
                 continue
             previous = status.get('contracts', {}).get(contract_id, {})
             if previous.get('last_slot') == slot:
@@ -867,13 +913,16 @@ class ViewPointCollector:
                 if previous.get('attempts_for_slot', 1) >= 3:
                     continue
                 checked = previous.get('checked_at_utc')
-                if checked and (now_utc - datetime.fromisoformat(checked)).total_seconds() < 30:
-                    continue
+                if checked and (now_utc - datetime.fromisoformat(checked)).total_seconds() < 300:
+                    return
             request = queue / f'{uuid4().hex}.json'
+            interval_minutes = futures_source_interval(contract_id)
             atomic_json(request, {'kind': 'futures', 'contract_id': contract_id,
-                                  'interval_minutes': FUTURES_SOURCE_INTERVAL_MINUTES,
+                                  'interval_minutes': interval_minutes,
+                                  'acquisition_cadence_minutes': futures_acquisition_cadence(contract_id),
                                   'auto': True,
                                   'auto_slot': slot})
+            return
 
     @staticmethod
     def _record_auto_futures(queue, command, result, request):
@@ -888,18 +937,25 @@ class ViewPointCollector:
             'last_slot': command['auto_slot'],
             'request_id': request.stem,
             'checked_at_utc': datetime.now(timezone.utc).isoformat(),
+            'interval_minutes': command['interval_minutes'],
+            'acquisition_cadence_minutes': command.get(
+                'acquisition_cadence_minutes',
+                futures_acquisition_cadence(command['contract_id'])),
             **{key: result[key] for key in (
                 'state', 'source_sha256', 'latest_source_start_utc',
                 'latest_completed_start_utc',
                 'acquired_at_utc', 'ingested_at_utc', 'capture_path',
                 'download_event_observed_at_utc', 'download_completed_at_utc',
-                'raw_read_at_utc', 'request_started_at_utc',
+                'raw_read_at_utc', 'export_action_started_at_utc',
+                'export_to_download_event_seconds',
+                'download_event_to_file_complete_seconds', 'request_started_at_utc',
                 'request_finished_at_utc', 'duration_seconds') if key in result},
             'error': result.get('error'),
         }
         history = (current.get('history') or [])[-29:] + [
             {key: entry[key] for key in ('last_slot', 'state',
-                'latest_completed_start_utc', 'checked_at_utc', 'duration_seconds')
+                'latest_completed_start_utc', 'source_sha256', 'interval_minutes',
+                'checked_at_utc', 'duration_seconds')
              if key in entry}]
         entry['history'] = history
         entry['attempts_for_slot'] = sum(
@@ -912,10 +968,11 @@ class ViewPointCollector:
             stamp = item.get('latest_completed_start_utc')
             if stamp and stamp not in completed:
                 completed.append(stamp)
+        source_step_seconds = int(command.get('interval_minutes', 5)) * 60
         sequence = 0
         for stamp in completed:
             if sequence and (datetime.fromisoformat(completed[sequence - 1])
-                             - datetime.fromisoformat(stamp)).total_seconds() != 300:
+                             - datetime.fromisoformat(stamp)).total_seconds() != source_step_seconds:
                 break
             sequence += 1
         entry['consecutive_completed_bars_observed'] = sequence
@@ -1086,9 +1143,54 @@ def _safe_browser_page_host(page):
         host = urlsplit(page.url).hostname
     except Exception:
         return 'UNKNOWN'
-    if host in {'viewpoint.iress.co.za', 'securities.standardbank.co.za'}:
+    if (host == 'viewpoint.iress.co.za'
+            or host == 'standardbank.co.za'
+            or isinstance(host, str) and host.endswith('.standardbank.co.za')):
         return host
     return 'OTHER' if host else 'UNKNOWN'
+
+
+def _is_standardbank_host(host):
+    return (isinstance(host, str)
+            and (host == 'standardbank.co.za'
+                 or host.endswith('.standardbank.co.za')))
+
+
+def _visible_broker_auth_form(page):
+    """Only call authentication required for a visible form on a broker host."""
+    host = _safe_browser_page_host(page)
+    if host != 'viewpoint.iress.co.za' and not _is_standardbank_host(host):
+        return False
+    try:
+        return page.locator("input[type='password']:visible").count() > 0
+    except Exception:
+        return False
+
+
+def _visible_viewpoint_panel(page):
+    """Require the actual ViewPoint worksheet panel, not a hidden shell node."""
+    if _safe_browser_page_host(page) != 'viewpoint.iress.co.za':
+        return False
+    try:
+        tabs = page.locator('#worksheetTabs')
+        return tabs.count() == 1 and tabs.is_visible()
+    except Exception:
+        return False
+
+
+def _record_startup_diagnostic(folder, *, stage, failure_class, page_host,
+                               authentication_form_visible, worksheet_visible):
+    """Write safe startup evidence without URL paths, page text or credentials."""
+    atomic_json(Path(folder) / 'viewpoint-startup-diagnostic.json', {
+        'schema': 'viewpoint-startup-diagnostic-v1',
+        'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+        'process_id': getpid(),
+        'stage': stage,
+        'failure_class': failure_class,
+        'page_host': page_host,
+        'authentication_form_visible': bool(authentication_form_visible),
+        'worksheet_visible': bool(worksheet_visible),
+    })
 
 
 def _record_browser_event(folder, *, event, stage, page_host='UNKNOWN',
@@ -1167,9 +1269,8 @@ def setup():
                             print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
                             exit_reason = 'AMBIGUOUS_VIEWPOINT_TABS'
                             return 1
-                        if (existing and existing[0].locator('#worksheetTabs').count() == 1
-                                and (not maintenance_restart
-                                     or not existing[0].locator("input[type='password']").count())):
+                        if (existing and _visible_viewpoint_panel(existing[0])
+                                and not _visible_broker_auth_form(existing[0])):
                             print('Existing ViewPoint tab found. Reusing the signed-in browser context.', flush=True)
                             broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                             if maintenance_restart:
@@ -1191,15 +1292,44 @@ def setup():
                             exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
                                            else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
-                        page = context.pages[0] if context.pages else context.new_page()
+                        page = (existing[0] if existing else
+                                context.pages[0] if context.pages else context.new_page())
                         stage = 'restore ViewPoint session'
+                        restore_error_type = None
+                        restore_error_class = 'WORKSHEET_NOT_DISCOVERED'
+                        tabs = None
                         try:
-                            page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
-                            tabs = page.locator('#worksheetTabs')
-                            tabs.wait_for(state='visible', timeout=8000)
-                            if (tabs.count() == 1
+                            page_host = _safe_browser_page_host(page)
+                            if page_host == 'viewpoint.iress.co.za':
+                                if _visible_broker_auth_form(page):
+                                    restore_error_class = 'AUTHENTICATION_FORM_VISIBLE'
+                                else:
+                                    tabs = page.locator('#worksheetTabs')
+                                    tabs.wait_for(state='visible', timeout=8000)
+                            elif _is_standardbank_host(page_host):
+                                if maintenance_restart and not _visible_broker_auth_form(page):
+                                    chart = _wait_for_ost_launch(
+                                        context, page, timeout_seconds=30)
+                                    if chart:
+                                        page = chart
+                                        tabs = page.locator('#worksheetTabs')
+                                        tabs.wait_for(state='visible', timeout=8000)
+                                    else:
+                                        restore_error_type = 'ViewPointLaunchNotObserved'
+                                        restore_error_class = 'OST_LAUNCHER_NOT_VERIFIED'
+                                else:
+                                    restore_error_class = (
+                                        'AUTHENTICATION_FORM_VISIBLE'
+                                        if _visible_broker_auth_form(page)
+                                        else 'OST_LAUNCHER_NOT_VERIFIED'
+                                    )
+                            else:
+                                page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
+                                tabs = page.locator('#worksheetTabs')
+                                tabs.wait_for(state='visible', timeout=8000)
+                            if (tabs is not None and tabs.count() == 1
                                     and (not maintenance_restart
-                                         or not page.locator("input[type='password']").count())):
+                                         or not _visible_broker_auth_form(page))):
                                 print('ViewPoint session restored from the existing Edge profile.', flush=True)
                                 broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                                 if maintenance_restart:
@@ -1221,24 +1351,95 @@ def setup():
                                 exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
                                                else 'COLLECTOR_STOPPED_CLEANLY')
                                 return 0
-                        except Error:
-                            # No usable retained ViewPoint session; use the normal OST
-                            # launcher and require the owner's normal sign-in if needed.
-                            pass
-                        if maintenance_restart:
-                            exit_reason = 'MAINTENANCE_AUTHENTICATION_REQUIRED'
-                            maintenance.update(
-                                phase='AUTHENTICATION_REQUIRED',
-                                state='VIEWPOINT_PANEL_NOT_VERIFIED',
-                                failed_at_utc=datetime.now(timezone.utc).isoformat(),
+                        except Error as exc:
+                            restore_error_type = type(exc).__name__
+                            error_type = restore_error_type
+                            restore_error_class = (
+                                'NAVIGATION_OR_CHART_TIMEOUT'
+                                if 'Timeout' in restore_error_type
+                                else 'BROWSER_RESTORE_ERROR'
                             )
-                            write_maintenance_marker(collector.service.folder, maintenance)
+                        if maintenance_restart:
+                            auth_form_visible = _visible_broker_auth_form(page)
+                            worksheet_visible = False
+                            try:
+                                worksheet_visible = bool(
+                                    tabs and tabs.count() == 1 and tabs.is_visible())
+                            except Error:
+                                pass
+                            _record_startup_diagnostic(
+                                collector.service.folder,
+                                stage='restore ViewPoint session',
+                                failure_class=(
+                                    'AUTHENTICATION_FORM_VISIBLE' if auth_form_visible
+                                    else restore_error_class
+                                ),
+                                page_host=_safe_browser_page_host(page),
+                                authentication_form_visible=auth_form_visible,
+                                worksheet_visible=worksheet_visible,
+                            )
+                            if auth_form_visible:
+                                broker_authentication_state = 'AUTHENTICATION_REQUIRED'
+                                exit_reason = 'AUTHENTICATION_PENDING_WINDOW_ENDED'
+                                stage = 'waiting for normal OST authentication'
+                                maintenance.update(
+                                    phase='AUTHENTICATION_REQUIRED',
+                                    state='OWNER_SIGN_IN_PENDING',
+                                    failure_stage='restore ViewPoint session',
+                                    failure_class='AUTHENTICATION_FORM_VISIBLE',
+                                    failed_at_utc=datetime.now(timezone.utc).isoformat(),
+                                )
+                                write_maintenance_marker(collector.service.folder, maintenance)
+                                _record_collector_lifecycle(
+                                    collector.service.folder,
+                                    state='AUTHENTICATION_REQUIRED', stage=stage,
+                                    started_at_utc=started_at_utc,
+                                    broker_authentication_state=broker_authentication_state,
+                                )
+                                print(
+                                    'The normal OST sign-in form is visible in the dedicated Edge window. '
+                                    'Complete the usual sign-in in that window if required.',
+                                    flush=True,
+                                )
+                                chart = _wait_for_ost_launch(
+                                    context, page, timeout_seconds=1800)
+                                if chart:
+                                    broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                                    maintenance.update(
+                                        phase='COMPLETED', state='PANEL_VERIFIED',
+                                        completed_at_utc=datetime.now(timezone.utc).isoformat(),
+                                    )
+                                    write_maintenance_marker(collector.service.folder, maintenance)
+                                    _record_collector_lifecycle(
+                                        collector.service.folder, state='PANEL_VERIFIED',
+                                        stage='serve restored ViewPoint chart requests',
+                                        started_at_utc=started_at_utc,
+                                        broker_authentication_state=broker_authentication_state,
+                                    )
+                                    stage = 'serve restored ViewPoint chart requests'
+                                    result = collector.serve(context)
+                                    exit_code = 0
+                                    exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                                                   else 'COLLECTOR_STOPPED_CLEANLY')
+                                    return 0
+                            else:
+                                exit_reason = 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                                maintenance.update(
+                                    phase='START_FAILED',
+                                    state='VIEWPOINT_PANEL_NOT_VERIFIED',
+                                    failure_stage='restore ViewPoint session',
+                                    failure_class=restore_error_class,
+                                    failure_error_type=restore_error_type,
+                                    failed_at_utc=datetime.now(timezone.utc).isoformat(),
+                                )
+                                write_maintenance_marker(collector.service.folder, maintenance)
                             return 1
                         stage = 'OST launch'
-                        _open_ost_login_page(page)
-                        password_count = page.locator("input[type='password']").count()
-                        authentication_required = (
-                            type(password_count) is int and password_count > 0)
+                        page_host = _safe_browser_page_host(page)
+                        if (not _is_standardbank_host(page_host)
+                                and page_host != 'viewpoint.iress.co.za'):
+                            _open_ost_login_page(page)
+                        authentication_required = _visible_broker_auth_form(page)
                         authentication_state = (
                             'AUTHENTICATION_REQUIRED' if authentication_required
                             else 'AUTHENTICATION_PENDING')

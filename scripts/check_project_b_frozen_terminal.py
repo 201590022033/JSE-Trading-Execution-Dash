@@ -675,12 +675,29 @@ def main():
                 ]
 
                 page.locator("#instrument").select_option("ALSI-DEC26.EDM")
+                page.wait_for_function(
+                    "() => document.querySelector('#chart-note').textContent.includes('aggregated from native 5m bars')"
+                    " || document.querySelector('#chart-note').textContent.includes('displayed candle is native at this interval')"
+                )
                 if page.locator("#timeframe").input_value() != "30m":
-                    raise AssertionError("Native ALSI did not select its available 30-minute source interval.")
-                if (not page.locator('#timeframe option[value="5m"]').is_disabled()
-                        or not page.locator('#timeframe option[value="15m"]').is_disabled()
-                        or page.locator('#timeframe option[value="30m"]').is_disabled()):
-                    raise AssertionError("Native ALSI interval controls allow an unsupported source interval.")
+                    raise AssertionError("Native ALSI did not retain the 30-minute display default.")
+                alsi_note = page.locator("#chart-note").inner_text()
+                if "aggregated from native 5m bars" in alsi_note:
+                    if any(page.locator(f'#timeframe option[value="{value}"]').is_disabled()
+                           for value in ("5m", "15m", "30m")):
+                        raise AssertionError("Native five-minute ALSI source disabled a supported display interval.")
+                    page.locator("#timeframe").select_option("5m")
+                    page.wait_for_function(
+                        "() => document.querySelector('#chart-note').textContent.includes('displayed candle is native at this interval')"
+                    )
+                    page.locator("#timeframe").select_option("30m")
+                    page.wait_for_function(
+                        "() => document.querySelector('#chart-note').textContent.includes('aggregated from native 5m bars')"
+                    )
+                elif (not page.locator('#timeframe option[value="5m"]').is_disabled()
+                      or not page.locator('#timeframe option[value="15m"]').is_disabled()
+                      or page.locator('#timeframe option[value="30m"]').is_disabled()):
+                    raise AssertionError("Native thirty-minute ALSI source left smaller display intervals enabled.")
                 page.wait_for_function(
                     "() => document.querySelector('#contract-reference').textContent.includes('PUBLIC REFERENCES ONLY')"
                 )
@@ -756,15 +773,27 @@ def main():
 
                 page.locator("#instrument").select_option("ALSIMN-DEC26.EDM")
                 if page.locator("#timeframe").input_value() != "30m":
-                    raise AssertionError("Native ALMI did not select its available 30-minute source interval.")
-                if (not page.locator('#timeframe option[value="5m"]').is_disabled()
-                        or not page.locator('#timeframe option[value="15m"]').is_disabled()
-                        or page.locator('#timeframe option[value="30m"]').is_disabled()):
-                    raise AssertionError("Native ALMI interval controls allow an unsupported source interval.")
+                    raise AssertionError("Native ALMI did not retain the 30-minute display default.")
                 page.wait_for_function(
                     "() => document.querySelector('#data-state').textContent.includes('LEGACY_RECOVERY_AS_OF')"
                     " || document.querySelector('#data-state').textContent.includes('UNAVAILABLE')"
                 )
+                if "UNAVAILABLE" in page.locator("#data-state").inner_text():
+                    pass
+                else:
+                    page.wait_for_function(
+                        "() => document.querySelector('#chart-note').textContent.includes('aggregated from native 5m bars')"
+                        " || document.querySelector('#chart-note').textContent.includes('displayed candle is native at this interval')"
+                    )
+                    almi_note = page.locator("#chart-note").inner_text()
+                    if "aggregated from native 5m bars" in almi_note:
+                        if any(page.locator(f'#timeframe option[value="{value}"]').is_disabled()
+                               for value in ("5m", "15m", "30m")):
+                            raise AssertionError("Native five-minute ALMI source disabled a supported display interval.")
+                    elif (not page.locator('#timeframe option[value="5m"]').is_disabled()
+                          or not page.locator('#timeframe option[value="15m"]').is_disabled()
+                          or page.locator('#timeframe option[value="30m"]').is_disabled()):
+                        raise AssertionError("Native thirty-minute ALMI source left smaller display intervals enabled.")
                 if "ALSI" in page.locator("#signal-lineage").inner_text():
                     raise AssertionError("The ALMI view displayed cross-instrument signal inputs.")
                 evidence["native_modes"].append({

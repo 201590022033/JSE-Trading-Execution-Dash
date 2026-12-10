@@ -1,5 +1,13 @@
 # Project B native 30-minute futures interval — 10 December 2026
 
+> **Reconciled:** the current interval, cadence, collector, and timeframe
+> conclusions are recorded in
+> [PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md](PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md)
+> and ADR 0108. This earlier record remains as the 15:22–16:17 operational
+> transition history; its original UI lock to 30m was superseded by the
+> multi-timeframe correction. Five-minute and native 30-minute source claims
+> must be read according to their evidence state in the newer result.
+
 ## Outcome
 
 The owner was right: the development collector explicitly requested `5 Min`,

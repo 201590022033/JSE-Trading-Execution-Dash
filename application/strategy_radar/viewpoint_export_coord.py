@@ -15,9 +15,37 @@ from time import monotonic, sleep
 
 from scripts.local_runtime import process_lock
 
-FUTURES_IDS = {"ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM"}  # Exact observed chart codes.
-FUTURES_SOURCE_INTERVAL_MINUTES = 30
-SUPPORTED_FUTURES_INTERVALS = frozenset({5, FUTURES_SOURCE_INTERVAL_MINUTES})
+# Keep chart-bar resolution separate from how often the collector asks for a
+# fresh export. Five-minute CSVs are retained native evidence. Thirty minutes
+# is the owner's current ViewPoint observation and is the configured default
+# export/cycle while a native 30-minute receipt is pending.
+FUTURES_INSTRUMENT_POLICIES = {
+    "ALSI-DEC26.EDM": {
+        "allowed_native_intervals": frozenset({5, 30}),
+        "interval_evidence": {
+            5: "RETAINED_NATIVE_CSV",
+            30: "OWNER_OBSERVED_PENDING_NATIVE_RECEIPT",
+        },
+        "source_interval_minutes": 30,
+        "acquisition_cadence_minutes": 30,
+    },
+    "ALSIMN-DEC26.EDM": {
+        "allowed_native_intervals": frozenset({5, 30}),
+        "interval_evidence": {
+            5: "RETAINED_NATIVE_CSV",
+            30: "OWNER_OBSERVED_PENDING_NATIVE_RECEIPT",
+        },
+        "source_interval_minutes": 30,
+        "acquisition_cadence_minutes": 30,
+    },
+}
+FUTURES_IDS = set(FUTURES_INSTRUMENT_POLICIES)  # Exact observed chart codes.
+FUTURES_SOURCE_INTERVAL_MINUTES = 30  # Backward-compatible configured default.
+SUPPORTED_FUTURES_INTERVALS = frozenset().union(*(
+    policy["allowed_native_intervals"]
+    for policy in FUTURES_INSTRUMENT_POLICIES.values()
+))
+AUTO_FUTURES_ORDER = ("ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM")
 KINDS = {"equity", "futures", "portfolio"}
 REQUEST_ORDER = ("equity", "futures", "portfolio")
 MAX_EXPORT_BYTES = 8 * 1024 * 1024
@@ -25,8 +53,24 @@ FUTURES_HEADERS = ["Date", "Open", "High", "Low", "Close", "% Change",
                    "% Change vs Average", "Volume"]
 
 
-def automatic_futures_slot(now_utc):
-    """One pre-open catch-up export, then each completed derivatives bar.
+def futures_source_interval(contract_id):
+    """Return the configured native CSV interval for one exact contract."""
+    policy = FUTURES_INSTRUMENT_POLICIES.get(contract_id)
+    if policy is None:
+        raise ValueError("Unverified futures contract")
+    return policy["source_interval_minutes"]
+
+
+def futures_acquisition_cadence(contract_id):
+    """Return export cadence, independent of the native bar interval."""
+    policy = FUTURES_INSTRUMENT_POLICIES.get(contract_id)
+    if policy is None:
+        raise ValueError("Unverified futures contract")
+    return policy["acquisition_cadence_minutes"]
+
+
+def automatic_futures_slot(now_utc, contract_id=None):
+    """One pre-open catch-up export, then one request per acquisition cycle.
 
     The 20-second grace avoids requesting a bar at its exact close. Unknown
     market calendars do not create an automatic export schedule.
@@ -44,7 +88,9 @@ def automatic_futures_slot(now_utc):
         return None
     completed_start = (now - timedelta(seconds=20)).replace(
         second=0, microsecond=0)
-    interval_minutes = FUTURES_SOURCE_INTERVAL_MINUTES
+    interval_minutes = (futures_acquisition_cadence(contract_id)
+                        if contract_id is not None
+                        else FUTURES_SOURCE_INTERVAL_MINUTES)
     completed_start -= timedelta(
         minutes=completed_start.minute % interval_minutes + interval_minutes)
     local_start = completed_start.astimezone(SAST)
@@ -63,8 +109,11 @@ def request_kind(command):
     if kind not in KINDS:
         raise ValueError("Unknown ViewPoint request kind")
     if kind == "futures":
-        if (command.get("contract_id") not in FUTURES_IDS
-                or command.get("interval_minutes") not in SUPPORTED_FUTURES_INTERVALS):
+        contract_id = command.get("contract_id")
+        policy = FUTURES_INSTRUMENT_POLICIES.get(contract_id)
+        interval = command.get("interval_minutes")
+        if (policy is None or type(interval) is not int
+                or interval not in policy["allowed_native_intervals"]):
             raise ValueError("Unverified futures contract or interval")
         if "watches" in command:
             raise ValueError("Mixed equity and futures request")

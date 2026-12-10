@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -20,6 +21,9 @@ from application.strategy_radar.viewpoint_maintenance import (
 )
 from application.strategy_radar.viewpoint_export_coord import (
     FUTURES_SOURCE_INTERVAL_MINUTES,
+    FUTURES_INSTRUMENT_POLICIES,
+    futures_acquisition_cadence,
+    futures_source_interval,
     automatic_futures_slot,
     request_kind,
     validate_futures_download,
@@ -87,6 +91,58 @@ class FuturesRecoveryTests(unittest.TestCase):
                 raw.replace(b'06:30:00Z', b'06:35:00Z'),
                 contract_id='ALSI-DEC26.EDM', table_symbol='ALSI-DEC26.EDM',
                 acquisition_time_utc='2026-12-10T07:31:00Z', interval_minutes=30)
+
+    def test_native_five_minute_remains_allowed_and_interval_is_per_contract(self):
+        for contract in ('ALSI-DEC26.EDM', 'ALSIMN-DEC26.EDM'):
+            self.assertIn(5, FUTURES_INSTRUMENT_POLICIES[contract]['allowed_native_intervals'])
+            self.assertEqual(futures_source_interval(contract), 30)
+            self.assertEqual(futures_acquisition_cadence(contract), 30)
+            self.assertEqual(request_kind({
+                'kind': 'futures', 'contract_id': contract, 'interval_minutes': 5,
+            }), 'futures')
+
+        raw = (
+            b'Date,Open,High,Low,Close,% Change,% Change vs Average,Volume\n'
+            b'2026-12-10T07:00:00Z,100,102,99,101,1,0,10\n'
+            b'2026-12-10T07:05:00Z,101,103,100,102,1,0,11\n'
+        )
+        checked = validate_futures_download(
+            raw, contract_id='ALSI-DEC26.EDM', table_symbol='ALSI-DEC26.EDM',
+            acquisition_time_utc='2026-12-10T07:11:00Z', interval_minutes=5)
+        self.assertEqual(checked['interval_minutes'], 5)
+        self.assertEqual(checked['source_rows'], 2)
+
+    def test_late_five_minute_acquisition_keeps_source_clock_without_inferred_delay(self):
+        raw = (
+            b'Date,Open,High,Low,Close,% Change,% Change vs Average,Volume\n'
+            b'2026-12-10T06:00:00Z,100,102,99,101,1,0,10\n'
+            b'2026-12-10T06:05:00Z,101,103,100,102,1,0,11\n'
+        )
+        checked = validate_futures_download(
+            raw, contract_id='ALSIMN-DEC26.EDM', table_symbol='ALSIMN-DEC26.EDM',
+            acquisition_time_utc='2026-12-10T07:31:00Z', interval_minutes=5)
+
+        self.assertEqual(checked['interval_minutes'], 5)
+        self.assertEqual(checked['latest_source_start_utc'], '2026-12-10T06:05:00+00:00')
+        self.assertEqual(checked['latest_completed_start_utc'], '2026-12-10T06:05:00+00:00')
+        self.assertEqual(checked['acquired_at_utc'], '2026-12-10T07:31:00+00:00')
+        self.assertNotIn('publication_delay_seconds', checked)
+
+    def test_source_resolution_and_request_cadence_are_independent(self):
+        from application.strategy_radar import viewpoint_export_coord as coord
+
+        contract = 'ALSI-DEC26.EDM'
+        policy = dict(coord.FUTURES_INSTRUMENT_POLICIES[contract])
+        policy['source_interval_minutes'] = 5
+        policy['acquisition_cadence_minutes'] = 30
+        with patch.dict(coord.FUTURES_INSTRUMENT_POLICIES,
+                        {contract: policy}):
+            self.assertEqual(futures_source_interval(contract), 5)
+            self.assertEqual(futures_acquisition_cadence(contract), 30)
+            self.assertEqual(
+                automatic_futures_slot(sast_time(9, 0, 20), contract),
+                'bar:30m:2026-12-09T06:30:00+00:00',
+            )
 
     def test_futures_store_must_not_point_into_another_checkout(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -767,7 +823,7 @@ class CollectorSupervisorTests(unittest.TestCase):
                 root, now=NOW + timedelta(minutes=31),
                 launcher=lambda *_: launches.append(True),
             )
-            self.assertEqual(same_day['state'], 'AUTHENTICATION_OR_PANEL_UNVERIFIED')
+            self.assertEqual(same_day['state'], 'VIEWPOINT_PANEL_NOT_VERIFIED')
             self.assertEqual(launches, [])
             next_day = self.run_supervisor(
                 root, now=NOW + timedelta(days=1),
@@ -775,6 +831,25 @@ class CollectorSupervisorTests(unittest.TestCase):
             )
             self.assertEqual(next_day['state'], 'START_REQUIRED')
             self.assertEqual(launches, [True])
+
+    def test_supervisor_reports_authentication_only_for_confirmed_login_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.run_supervisor(root)
+            folder = root / 'runtime/local-swing-data/strategy-radar'
+            lifecycle = folder / 'viewpoint-collector-lifecycle.json'
+            lifecycle.write_text(json.dumps({
+                'state': 'EXITED',
+                'started_at_utc': NOW.isoformat(),
+                'exit_code': 1,
+                'exit_reason': 'AUTHENTICATION_PENDING_WINDOW_ENDED',
+                'broker_authentication_state': 'AUTHENTICATION_REQUIRED',
+            }), encoding='utf-8')
+            event = self.run_supervisor(
+                root, now=NOW + timedelta(minutes=31),
+                launcher=lambda *_: self.fail('confirmed authentication state must not relaunch'),
+            )
+            self.assertEqual(event['state'], 'AUTHENTICATION_REQUIRED')
 
     def test_bounded_retry_and_clean_exit_do_not_restart(self):
         with tempfile.TemporaryDirectory() as temporary:
