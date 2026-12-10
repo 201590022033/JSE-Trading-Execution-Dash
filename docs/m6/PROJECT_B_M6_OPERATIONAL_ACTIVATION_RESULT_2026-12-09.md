@@ -1,5 +1,35 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 11:03 SAST — supervisor healthy; native requests unavailable
+
+The published operational revision is
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; published recovery evidence is
+`0efbcbfdf583ac35c57326621be945cd4576d2a1`. The 11:00 supervisor receipt
+reports `OWNER_RUNNING`, `PANEL_VERIFIED`, PID 6472 and a fresh heartbeat.
+The 11:03:40 SAST probe found zero unresolved UUID requests. The process was
+not restarted and still has the prior `20a7390` code in memory.
+
+The latest automatic futures results for `ALSI-DEC26.EDM` and
+`ALSIMN-DEC26.EDM` are both `REQUEST_UNAVAILABLE` at `verify five minute
+symbol` with `TimeoutError`; no completed bars were observed. The latest
+portfolio snapshot attempt at 10:59:43 SAST is `UNAVAILABLE` with
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; no labelled account values are
+validated. Research remains unavailable after `OST_EXPORTS_EXPIRED`, and
+30 October data remains historical. M6 remains open.
+
+The approved Computer Use path rejected access to the dedicated collector
+console. No input, process control or restart was attempted.
+
+**Single next executable action:** at a fresh idle boundary, the owner should
+press **Ctrl+C once** in the dedicated PowerShell console for PID 14968 after
+confirming no queued UUID request. Verify the lifecycle shows the expected
+graceful legacy exit, PID/heartbeat are absent and the lock is free; then run
+once from the operational checkout:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
 ## 10 December 2026, 10:58 SAST — selective collector payload promoted
 
 The reviewed selective payload was fast-forwarded on operational `master`

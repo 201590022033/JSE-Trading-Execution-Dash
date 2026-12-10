@@ -1,5 +1,40 @@
 # Project B M6 collector recovery result — 10 December 2026
 
+## 11:03 SAST — scheduled cycle confirms candidate is not loaded
+
+Operational master is published at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; recovery evidence is published
+at `0efbcbfdf583ac35c57326621be945cd4576d2a1`. The 11:00 supervisor event
+still reports `OWNER_RUNNING`, fresh heartbeat and `PANEL_VERIFIED` for PID
+6472. At 11:03:40 SAST, heartbeat age was 0.5 seconds and no unresolved
+UUID-named request remained. PID 6472 was not restarted, so it is still
+running pre-promotion `20a7390` code in memory.
+
+The latest automatic futures receipt reports both
+`ALSI-DEC26.EDM` and `ALSIMN-DEC26.EDM` as `REQUEST_UNAVAILABLE` at
+`verify five minute symbol` (`TimeoutError`); no completed bars or verified
+source-delay classification resulted. The latest PB01 snapshot attempt,
+10:59:43 SAST, is `UNAVAILABLE` with
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; no account values are validated.
+Current research remains unavailable after `OST_EXPORTS_EXPIRED`; retained
+30 October data is historical. M6 remains open.
+
+The approved Computer Use path rejected the collector console. No console
+input, process control, browser interaction or restart was attempted.
+
+**Single next executable action:** at a fresh idle boundary, the owner should
+focus PowerShell PID 14968 (`setup_viewpoint_collector.ps1`, parent of PID
+6472) and press **Ctrl+C once**, but only when the unresolved UUID queue is
+empty. Confirm the lifecycle, PID, heartbeat and lock indicate a verified
+graceful legacy exit, then run once from operational master:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+Stop on a failed gate. Do not retry authentication, log in, or create another
+broker session.
+
 ## 10:58 SAST — selective payload promoted; runtime transition pending
 
 Operational `master` was fast-forwarded from

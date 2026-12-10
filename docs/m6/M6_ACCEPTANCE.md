@@ -2,6 +2,38 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026, 11:03 SAST — native cycle remains blocked by old process
+
+The release is published on operational master at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; the recovery checkpoint is
+published at `0efbcbfdf583ac35c57326621be945cd4576d2a1`. The live collector
+was not restarted and is still PID 6472 with pre-promotion `20a7390` code in
+memory. At 11:00 the scheduled supervisor reported `OWNER_RUNNING`; at
+11:03:40 the heartbeat was fresh and the unresolved UUID queue was empty.
+
+| Requirement | Status |
+|---|---|
+| Reviewed collector implementation and isolated tests | Complete; 45 focused tests and 54/54 protected artifacts accepted. |
+| Selective release on operational disk and GitHub | Complete at `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. |
+| Collector runtime activation | Pending the owner-controlled graceful exit and existing maintenance command. |
+| Native futures | Incomplete; both ALSI/ALMI auto receipts failed at `verify five minute symbol` with `TimeoutError`; no completed bars. |
+| Native portfolio | Incomplete; latest attempt `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`, with no validated account fields. |
+| Research inputs | Unavailable after `OST_EXPORTS_EXPIRED`; 30 October data remains historical. |
+| Overall M6 acceptance | Open; runtime activation and native evidence remain outstanding. |
+
+The approved Computer Use path blocks the dedicated PowerShell console. No
+input or process control was sent. See the [recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+and [collector recovery result](PROJECT_B_M6_COLLECTOR_RECOVERY_RESULT_2026-12-10.md).
+
+**Single next executable action:** at a fresh idle boundary, the owner should
+press **Ctrl+C once** in the dedicated PowerShell console for PID 14968,
+after confirming no unresolved UUID request. Verify the graceful legacy
+exit, absent collector PID/heartbeat, and free owner lock, then run once:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
 ## 10 December 2026, 10:58 SAST — release on disk; runtime activation pending
 
 The selective collector payload is promoted to operational `master` at

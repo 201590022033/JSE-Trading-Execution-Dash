@@ -1,5 +1,49 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 11:03 SAST — scheduled native cycle still fails on old process
+
+The selective release is on operational master and published at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; the recovery evidence is
+published at `0efbcbfdf583ac35c57326621be945cd4576d2a1`. The verified
+`20a7390` rollback bundle and SHA-256 are recorded below. No process or
+database transition occurred.
+
+The 11:00 SAST supervisor event reports `OWNER_RUNNING`, owner `RUNNING`,
+heartbeat `FRESH`, lifecycle `PANEL_VERIFIED`, PID 6472, and authentication
+verified at startup only. The bounded 11:03:40 probe found a 0.5-second
+heartbeat and zero unresolved UUID requests. The automatic futures receipt
+for `ALSI-DEC26.EDM` and `ALSIMN-DEC26.EDM` reports
+`REQUEST_UNAVAILABLE` for both at `verify five minute symbol` with
+`TimeoutError`; no completed bars were reported and source-delay status
+remains `UNVERIFIED`. The maintenance release remains only on disk: PID 6472
+is still running the pre-promotion `20a7390` code in memory.
+
+The latest portfolio snapshot attempt is 10:59:43 SAST:
+`UNAVAILABLE`, reason `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`, freshness
+`UNAVAILABLE`; no account values were validated. The Task Scheduler result
+was 0 at 11:00, with the next run at 11:05:05; the supervisor event, not the
+exit code, is the ownership evidence. Current research remains unavailable
+after `OST_EXPORTS_EXPIRED`; 30 October data remains historical. M6 remains
+open.
+
+The approved Computer Use path rejects access to the dedicated PowerShell
+console. No key, process control, browser interaction, or restart was sent.
+
+**Single next executable action:** at a fresh idle boundary, the owner should
+focus the dedicated PowerShell console for PID 14968 (running
+`scripts\setup_viewpoint_collector.ps1`, parent of collector PID 6472) and
+press **Ctrl+C once**. First confirm no UUID-named request is pending. Proceed
+only after lifecycle `EXITED` / `SETUP_INCOMPLETE`, exit code 1, null error,
+serving stage, startup-authentication evidence, absent PID and heartbeat,
+and a free owner lock. Then run once from operational master:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+Stop on any failed gate; do not log in or create another broker session. See
+the [collector recovery result](../../m6/PROJECT_B_M6_COLLECTOR_RECOVERY_RESULT_2026-12-10.md).
+
 ## 10 December 2026, 10:58 SAST — release promoted; legacy transition awaits owner
 
 The reviewed selective payload was fast-forwarded into the operational
