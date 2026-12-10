@@ -25,18 +25,34 @@ security selection/search before any CSV download: the extra work did not cause
 the selector failures. Click-to-download and download-to-file durations are
 now recorded separately from source publication delay.
 
-The current focused suite passed **113 tests**; the isolated integrated
-headless Edge journey passed with the retained source-store hash unchanged.
-Python compilation, JavaScript syntax, and `git diff --check` passed. The
-current operational collector remains exited at session restoration with
-authentication unverified and no heartbeat; no new native 30m receipt was
-collected. Current equity continuity and PB01 native retrieval remain
-unverified. `SHADOW`, PostgreSQL 5433, historical research separation, and
-manual-only broker submission remain in force. Overall M6 remains open.
+The focused suite passed **113 tests**; the isolated integrated headless Edge
+journey passed with the retained source-store hash unchanged. Python
+compilation, JavaScript syntax, and `git diff --check` passed. Commit
+`d61d0c1b239ed7413df304f1d847666bbad3096d` is pushed on the Project B branch
+and operational `master`. The guarded dashboard restart returned
+`RESTARTED`; loaded `/health` reports this revision, `SHADOW`, live execution
+false, one listener, and PostgreSQL `localhost:5433/trading`.
+
+Read-only operational replay GETs show stale native five-minute sources
+aggregated to 30m (ALSI: 304 source bars/48 display bars; ALMI: 493/13), with
+the frozen rules still evaluated on 5m. There is no native 30m receipt. The
+collector remains exited at session restoration with authentication
+unverified, heartbeat missing, and no dedicated Edge process. The spent
+maintenance quota was not bypassed. Current equity continuity is unverified;
+PB01 native retrieval remains disabled and its route returns 403. The morning
+report task remains Ready; no email or broker action occurred. `SHADOW`,
+PostgreSQL 5433, historical research separation, and manual-only broker
+submission remain in force. Overall M6 remains open.
 
 See the [interval/cadence result](PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md),
 [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md),
 and [ADR 0108](../adr/0108-futures-source-interval-and-acquisition-cadence.md).
+
+**Single next executable task:** at the next scheduled supervisor run on
+11 December 2026 at 07:50:50 SAST, inspect the corrected startup diagnostic
+and allow one native-30m ALSI request only if the collector reaches
+`PANEL_VERIFIED`; validate the receipt through provenance, storage, API, and
+chart, then proceed to ALMI only after ALSI completes.
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 

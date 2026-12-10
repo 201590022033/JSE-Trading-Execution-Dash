@@ -24,6 +24,48 @@ See the [native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2
 
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 18:10 SAST — released interval/cadence correction
+
+Commit `d61d0c1b239ed7413df304f1d847666bbad3096d` is pushed on the Project B
+branch and operational `master`. The restart preflight passed; the dashboard
+was gracefully stopped through its authenticated loopback control, port 5000
+reached zero listeners, and the existing `Trading System Local PC Startup`
+task was started once. It returned `RESTARTED`. `/health` confirms the loaded
+revision, `SHADOW`, live execution false, one port-5000 listener, and
+`localhost:5433/trading`.
+
+Post-release read-only API GETs show historical stale five-minute sources
+aggregated to 30m: ALSI 304 source bars/48 display bars and ALMI 493/13. Both
+keep five-minute frozen evaluation; neither has a native 30m receipt. The
+operational futures-store SHA-256 remains
+`926477da5cbbfdf931c01e65866f94e23fe1a5dc146cab2472d1f04a71ca8435`.
+
+The collector is still `EXITED` at `restore ViewPoint session`, auth
+`UNVERIFIED`, heartbeat missing, dedicated Edge process absent. The old
+maintenance marker remains `AUTHENTICATION_REQUIRED` /
+`VIEWPOINT_PANEL_NOT_VERIFIED`; no startup diagnostic exists because the
+corrected collector has not started. Counters remain automatic attempts 2,
+failed recovery 1, planned maintenance 1. No retry or login was attempted.
+PB01's explicit reader flag is unset and its endpoint returns 403. Fresh equity
+continuity remains unverified. The supervisor and morning-report tasks are
+Ready; no email, order, or 55432 write occurred.
+
+The 113-test focused suite and integrated headless terminal journey passed;
+the isolated source-store hash remained unchanged. Python compilation, JS
+syntax, and `git diff --check` passed. The broader 2,559-test suite was not
+repeated. M3/M4 and overall M6 remain open.
+
+Details: [interval/cadence result](../../m6/PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md),
+[native interval history](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md),
+[M6 acceptance](../../m6/M6_ACCEPTANCE.md), and
+[ADR 0108](../../adr/0108-futures-source-interval-and-acquisition-cadence.md).
+
+**Single next executable task:** at the scheduled supervisor run on 11
+December 2026 at 07:50:50 SAST, inspect the corrected startup diagnostic and
+allow one ALSI native-30m request only if the collector reaches
+`PANEL_VERIFIED`; verify raw provenance, storage, API, and chart, then proceed
+to ALMI only after ALSI completes.
+
 ## 10 December 2026, 17:52 SAST — interval, retry, and timeframe reconciliation
 
 The owner's ViewPoint observation places ALSI/ALMI publication on an apparent

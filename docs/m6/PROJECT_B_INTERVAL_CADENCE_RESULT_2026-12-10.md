@@ -63,17 +63,37 @@ successful or already-retained result. Acquisition advances on the configured
 
 ## Collector and operational state
 
-At the 10 December operational check, `/health` reported revision
-`7630fadca073c267a3ebed05fa4baaa2b0cb73c1`, `SHADOW`, live execution false,
-and PostgreSQL available on `localhost:5433/trading`. The collector lifecycle
-was `EXITED` at `restore ViewPoint session`, broker authentication
-`UNVERIFIED`, heartbeat missing, and no dedicated-profile Edge process was
-running. The existing maintenance marker's phase was
-`AUTHENTICATION_REQUIRED` but its state was `VIEWPOINT_PANEL_NOT_VERIFIED`;
-the lifecycle itself did not verify authentication, and the old runtime had no
-startup diagnostic. No fresh native collection was possible. The maintenance
-restart quota had already been used once today; no second restart was
-attempted. This package does not request another login.
+The candidate committed as `d61d0c1b239ed7413df304f1d847666bbad3096d` was
+pushed to `codex/project-b-native-30m-20261210`, fast-forwarded to operational
+`master`, and pushed. The guarded restart preflight passed. The dashboard was
+gracefully stopped through its authenticated loopback control, its listener
+reached zero, then the existing startup task was started once. It returned
+`RESTARTED`; current `/health` reports loaded revision
+`d61d0c1b239ed7413df304f1d847666bbad3096d`, `SHADOW`, live execution false,
+one port-5000 listener, and PostgreSQL `localhost:5433/trading`.
+
+Read-only operational replay GETs now show the new semantics: ALSI has 304
+retained native five-minute bars and 48 displayed 30-minute aggregates; ALMI
+has 493 native five-minute bars and 13 displayed 30-minute aggregates. Both
+are `STALE`, both identify `AGGREGATED_FROM_NATIVE_5M`, and both keep frozen
+five-minute hypothesis evaluation. Neither has a native 30-minute receipt.
+The operational store remains SHA-256
+`926477da5cbbfdf931c01e65866f94e23fe1a5dc146cab2472d1f04a71ca8435`.
+
+The collector remains `EXITED` at `restore ViewPoint session`, broker
+authentication `UNVERIFIED`, heartbeat missing, and no dedicated-profile Edge
+process running. Its old maintenance marker remains
+`AUTHENTICATION_REQUIRED` / `VIEWPOINT_PANEL_NOT_VERIFIED`; no startup
+diagnostic exists because the corrected collector has not yet started. Today’s
+counters remain automatic attempts 2, failed recovery 1, maintenance restart
+1. The scheduled supervisor is Ready with its next run at 11 December 2026
+07:50:50 SAST; no further collector restart or login was attempted.
+
+Current equity freshness is unverified because the shared collector is
+stopped. The PB01 portfolio-reconciliation GET returned 403 with the explicit
+reader flag unset. The morning-report and supervisor tasks remain Ready; no
+email or broker action occurred. This package did not write or merge the
+historical research database on port 55432.
 
 The isolated candidate now reuses an existing OST or ViewPoint tab instead of navigating
 away, including an existing ViewPoint authentication page. It inspects only a
@@ -103,6 +123,7 @@ merged. Broker submission remains manual-only; no order was placed.
 - `test_viewpoint_recovery.py`
 - `test_project_b_viewpoint_replay.py`
 - `docs/adr/0108-futures-source-interval-and-acquisition-cadence.md`
+- `docs/m6/PROJECT_B_INTERVAL_CADENCE_RESULT_2026-12-10.md`
 - `docs/m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md`
 - `docs/m6/M6_ACCEPTANCE.md`
 - `docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md`
@@ -121,19 +142,22 @@ merged. Broker submission remains manual-only; no order was placed.
 - Python compilation, `node --check static/js/project-b-terminal.js`, and
   `git diff --check`: passed. The broader 2,559-test suite was not repeated;
   it passed before these narrow interval/cadence refinements.
+- Post-release operational read-only API checks returned stale five-minute
+  ALSI/ALMI sources aggregated to 30m with five-minute evaluation; the
+  collector remains stopped and no native 30m receipt exists.
 - No new native 30m receipt, fresh equity receipt, native PB01 read, or
   post-correction operational collector start was verified.
 
 ## Status and next action
 
 Project B's 30m default and separated 5m/30m source semantics are implemented
-in the isolated candidate. M3 formal acceptance, M4 empirical acceptance,
+and loaded in operational `master`. M3 formal acceptance, M4 empirical acceptance,
 PB01 native verification, dependable current collection, and overall M6
 remain open. Historical research, `SHADOW`, PostgreSQL 5433, and manual-only
 submission remain distinct and unchanged.
 
-**Single next executable task:** selectively release this reviewed candidate
-through the existing fast-forward and guarded dashboard restart procedure;
-then let the next eligible supervisor startup provide one controlled native
-30m ALSI receipt, validate it through raw provenance/storage/API/chart, and
-proceed to ALMI only after ALSI completes.
+**Single next executable task:** at the next scheduled supervisor run on
+11 December 2026 at 07:50:50 SAST, inspect the corrected startup diagnostic and
+allow one automatic ALSI native-30m request only if the collector reaches
+`PANEL_VERIFIED`; validate that receipt through raw provenance, storage, API,
+and chart, then proceed to ALMI only after ALSI completes.
