@@ -33,7 +33,9 @@ consumption, and native PB01 remain unverified. The last recorded portfolio
 attempt is `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. Current
 research remains unavailable after `OST_EXPORTS_EXPIRED`; retained 30 October
 research is historical. No order action, email send, login, database change,
-or schedule change occurred. **M6 remains open.**
+or schedule change occurred. The dedicated collector console could not be
+accessed through the approved computer-use path; no console input, control
+event, or process termination was attempted. **M6 remains open.**
 
 **Single next executable action:** after confirming an idle boundary, perform
 one graceful exit of the legacy collector from its dedicated console, then

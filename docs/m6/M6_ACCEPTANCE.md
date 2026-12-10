@@ -19,7 +19,11 @@ fresh heartbeat and zero unresolved requests. Its authentication state was
 verified at startup, not re-read during this check. No operational activation
 or restart occurred. Native futures/equity observations and validated PB01
 fields remain unavailable; current research remains missing after
-`OST_EXPORTS_EXPIRED`. **M6 remains open.**
+`OST_EXPORTS_EXPIRED`. The dedicated collector console was not available
+through the approved computer-use path, so no console input or process
+control was sent. Fresh native futures/equity observations and validated PB01
+fields remain unverified; the retained delayed/unknown ALSIMN capture is not
+live evidence. **M6 remains open.**
 
 | Requirement | Status |
 |---|---|

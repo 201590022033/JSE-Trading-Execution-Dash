@@ -9,6 +9,9 @@ requests. No operational file, process, Edge session, database, or schedule
 was changed. The 10:29 portfolio result remains
 `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; no native values were
 validated.
+The dedicated collector console was not accessible through the approved
+computer-use path, so no console keystroke, control event, or process
+termination was attempted.
 
 The collector predates the maintenance marker and cannot release itself when
 that marker is written. The bootstrap now allows one supervisor restart only
