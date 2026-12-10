@@ -1,5 +1,37 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 12:59 SAST — dashboard recovery request implemented
+
+The isolated candidate now has a local-only ViewPoint collector panel in the
+System tab and a CSRF-protected one-shot failed-collector request. It queues a
+request for the existing five-minute supervisor; it never starts a second
+supervisor, clears a request, or changes the automatic attempt counter. Before
+acceptance and again before launch it requires an exited collector error, a
+free owner lock, a missing or stale heartbeat, an available dedicated profile,
+no pending UUID export request, a passed cooldown, and an unused daily
+operator-recovery allowance. The dashboard displays collector lifecycle,
+authentication and heartbeat state, and queued request count, with no
+portfolio values.
+
+Forty-one focused tests passed, including owner/profile/heartbeat/queue/cooldown
+guards, one-shot counter preservation, loopback/host validation, and
+same-origin CSRF. The dashboard template rendered with the new panel and
+script; the new JavaScript passed `node --check`. Playwright is unavailable in
+the checkout and the computer-use browser host is unavailable, so no visual
+browser journey was completed. Operational runtime remains on
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`: health `ok`, `SHADOW`, live
+execution false, database `localhost:5433/trading`; collector auth is
+`UNVERIFIED` and heartbeat `MISSING`. No operational changes were made.
+
+Result details are in [`PROJECT_B_TAKEOVER_RESULT_2026-12-10.md`](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+
+**Single next executable task:** add sanitised Edge/page-close and browser
+crash events to the collector lifecycle record, then use the one authorized
+recovery request in the operational runtime to determine whether the error
+repeats and verify the post-restart owner/auth/heartbeat state.
+
+---
+
 ## 10 December 2026, 12:41 SAST — isolated supervisor diagnostics package
 
 On `codex/project-b-takeover-20261210`, the first isolated recovery package

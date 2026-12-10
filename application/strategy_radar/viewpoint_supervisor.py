@@ -25,6 +25,7 @@ HEARTBEAT_STALE_SECONDS = 180
 STARTUP_GRACE_SECONDS = 600
 RESTART_COOLDOWN_SECONDS = 1800
 MAX_START_ATTEMPTS_PER_DAY = 2
+MAX_FAILED_RECOVERIES_PER_DAY = 1
 SAST = ZoneInfo('Africa/Johannesburg')
 
 
@@ -56,7 +57,8 @@ def _same_sast_day(value, now):
 
 
 def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle, now,
-                     maintenance_phase=None, maintenance_release_confirmed=False):
+                     maintenance_phase=None, maintenance_release_confirmed=False,
+                     failed_recovery_requested=False):
     """Return a safe one-shot action; authentication is never inferred from a process."""
     if owner_state == 'RUNNING':
         return 'OWNER_RUNNING'
@@ -90,6 +92,9 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
             == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
             and not maintenance_released):
         return 'LEGACY_OWNER_RELEASE_REQUIRES_MAINTENANCE'
+
+    if failed_recovery_requested:
+        return 'FAILED_RECOVERY_START_REQUIRED'
 
     today = now.astimezone(SAST).date().isoformat()
     attempts = state['attempts'] if state.get('date_sast') == today else 0
@@ -236,6 +241,163 @@ def _write_event(folder, event):
         handle.write(json.dumps(event, sort_keys=True, allow_nan=False) + '\n')
 
 
+def _pending_request_count(folder):
+    queue = Path(folder) / 'viewpoint-requests'
+    if not queue.is_dir():
+        return 0
+    return sum(
+        1 for path in queue.glob('*.json')
+        if re.fullmatch(r'[0-9a-f]{32}', path.stem)
+        and not path.with_suffix('.result').exists()
+    )
+
+
+def failed_collector_recovery_status(root=ROOT, *, now=None):
+    """Return a local, value-free status for the dashboard maintenance panel."""
+    root = Path(root).resolve()
+    now = now or datetime.now(timezone.utc)
+    folder = root / 'runtime' / 'local-swing-data' / 'strategy-radar'
+    try:
+        state = _read_json(folder / 'viewpoint-supervisor-state.json') or {}
+        lifecycle = _read_json(folder / 'viewpoint-collector-lifecycle.json') or {}
+        marker = read_maintenance_marker(folder)
+        today = now.astimezone(SAST).date().isoformat()
+        attempts = state.get('attempts', 0) if state.get('date_sast') == today else 0
+        recoveries = (state.get('failed_recovery_attempts', 0)
+                      if state.get('date_sast') == today else 0)
+        return {
+            'state': lifecycle.get('state', 'UNKNOWN'),
+            'exit_reason': lifecycle.get('exit_reason'),
+            'error_type': lifecycle.get('error_type'),
+            'broker_authentication_state': lifecycle.get(
+                'broker_authentication_state', 'UNVERIFIED'),
+            'heartbeat': heartbeat_state(
+                folder / 'viewpoint-requests' / 'heartbeat', now),
+            'last_supervisor_state': state.get('last_state', 'UNKNOWN'),
+            'automatic_attempts_today': attempts,
+            'failed_recovery_attempts_today': recoveries,
+            'pending_requests': _pending_request_count(folder),
+            'maintenance_phase': marker.get('phase') if marker else None,
+            'recovery_request_state': marker.get('state') if marker and str(
+                marker.get('phase', '')).startswith('FAILED_RECOVERY_') else None,
+            'live_execution': False,
+        }
+    except (OSError, TypeError, ValueError):
+        return {'state': 'STATUS_UNAVAILABLE', 'live_execution': False}
+
+
+def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
+                                      browser_probe=None):
+    """Queue one bounded recovery for a failed owner; the supervisor does the launch."""
+    root = Path(root).resolve()
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError('Recovery clock must be timezone-aware')
+    now = now.astimezone(timezone.utc)
+    folder = root / 'runtime' / 'local-swing-data' / 'strategy-radar'
+    folder.mkdir(parents=True, exist_ok=True)
+    queue = folder / 'viewpoint-requests'
+    queue.mkdir(parents=True, exist_ok=True)
+    owner_probe = owner_probe or _collector_owner_state
+    browser_probe = browser_probe or _browser_process_state_for_profile
+    try:
+        with process_lock(folder / 'viewpoint-supervisor.lock'):
+            with request_admission_lock(folder):
+                state = _read_json(folder / 'viewpoint-supervisor-state.json') or {}
+                lifecycle = _read_json(folder / 'viewpoint-collector-lifecycle.json')
+                marker = read_maintenance_marker(folder)
+                if (not isinstance(state, dict)
+                        or type(state.get('attempts', 0)) is not int
+                        or state.get('attempts', 0) < 0):
+                    return {'state': 'SUPERVISOR_STATE_INVALID'}
+                if not lifecycle:
+                    return {'state': 'FAILED_COLLECTOR_NOT_FOUND'}
+                if (marker and marker.get('phase') in {
+                        'REQUESTED', 'RESTARTING', 'FAILED_RECOVERY_REQUESTED',
+                        'FAILED_RECOVERY_STARTED'}):
+                    return {'state': 'RECOVERY_ALREADY_ACTIVE'}
+                if (lifecycle.get('state') != 'EXITED'
+                        or lifecycle.get('exit_reason') != 'COLLECTOR_ERROR'
+                        or not isinstance(lifecycle.get('error_type'), str)
+                        or not lifecycle.get('error_type')
+                        or type(lifecycle.get('process_id')) is not int
+                        or lifecycle.get('process_id') <= 0):
+                    return {'state': 'FAILED_COLLECTOR_NOT_RECOVERABLE'}
+                owner_state = owner_probe(folder / 'viewpoint-collector.lock')
+                if owner_state != 'FREE':
+                    return {'state': ('COLLECTOR_OWNER_RUNNING' if owner_state == 'RUNNING'
+                                      else 'COLLECTOR_OWNER_UNAVAILABLE')}
+                heartbeat = heartbeat_state(
+                    queue / 'heartbeat', now)
+                if heartbeat not in {'MISSING', 'STALE'}:
+                    return {'state': 'COLLECTOR_HEARTBEAT_PRESENT',
+                            'heartbeat': heartbeat}
+                profile = folder / 'viewpoint-edge-profile'
+                if not profile.is_dir():
+                    return {'state': 'COLLECTOR_PROFILE_MISSING'}
+                try:
+                    browser_state = browser_probe(profile)
+                except (OSError, RuntimeError, ValueError,
+                        subprocess.SubprocessError) as exc:
+                    return {'state': 'COLLECTOR_BROWSER_UNAVAILABLE',
+                            'browser_state': 'UNAVAILABLE',
+                            'error_type': type(exc).__name__}
+                if browser_state not in {'NONE', 'UNRELATED_EDGE_PRESENT'}:
+                    return {'state': 'COLLECTOR_BROWSER_UNAVAILABLE',
+                            'browser_state': browser_state}
+                pending = _pending_request_count(folder)
+                if pending:
+                    return {'state': 'PENDING_VIEWPOINT_REQUESTS',
+                            'pending_requests': pending}
+                today = now.astimezone(SAST).date().isoformat()
+                attempts = (state.get('failed_recovery_attempts', 0)
+                            if state.get('date_sast') == today else 0)
+                if type(attempts) is not int or attempts < 0:
+                    return {'state': 'SUPERVISOR_STATE_INVALID'}
+                if attempts >= MAX_FAILED_RECOVERIES_PER_DAY:
+                    return {'state': 'DAILY_FAILED_RECOVERY_LIMIT'}
+                last_start = _timestamp(state.get('last_start_at_utc'))
+                if (last_start and
+                        (now - last_start).total_seconds() < RESTART_COOLDOWN_SECONDS):
+                    return {'state': 'RESTART_COOLDOWN'}
+                marker = {
+                    'schema': 'viewpoint-maintenance-v1',
+                    'phase': 'FAILED_RECOVERY_REQUESTED',
+                    'state': 'REQUESTED',
+                    'requested_at_utc': now.isoformat(),
+                    'failed_process_id': lifecycle.get('process_id'),
+                    'failed_error_type': lifecycle.get('error_type'),
+                    'failed_exit_reason': lifecycle.get('exit_reason'),
+                    'request_id': os.urandom(16).hex(),
+                }
+                write_maintenance_marker(folder, marker)
+                return {'state': 'FAILED_RECOVERY_REQUESTED',
+                        'request_id': marker['request_id']}
+    except TimeoutError:
+        return {'state': 'RECOVERY_ADMISSION_LOCK_TIMEOUT'}
+    except (OSError, ValueError, TypeError) as exc:
+        return {'state': 'RECOVERY_STATE_UNAVAILABLE',
+                'error_type': type(exc).__name__}
+
+
+def _failed_recovery_request_valid(marker, lifecycle, state, now):
+    if (not marker or marker.get('phase') != 'FAILED_RECOVERY_REQUESTED'
+            or marker.get('state') != 'REQUESTED' or not lifecycle
+            or lifecycle.get('state') != 'EXITED'
+            or lifecycle.get('exit_reason') != 'COLLECTOR_ERROR'
+            or not lifecycle.get('error_type')
+            or type(lifecycle.get('process_id')) is not int
+            or lifecycle.get('process_id') <= 0
+            or marker.get('failed_process_id') != lifecycle.get('process_id')
+            or marker.get('failed_error_type') != lifecycle.get('error_type')):
+        return False
+    if not _same_sast_day(marker.get('requested_at_utc'), now):
+        return False
+    today = now.astimezone(SAST).date().isoformat()
+    recoveries = state.get('failed_recovery_attempts', 0) if state.get('date_sast') == today else 0
+    return type(recoveries) is int and 0 <= recoveries < MAX_FAILED_RECOVERIES_PER_DAY
+
+
 def _launch_setup(root, log_path):
     powershell = shutil.which('powershell.exe')
     if not powershell:
@@ -278,6 +440,12 @@ def supervisor_exit_code(result):
         'AUTHENTICATION_OR_PANEL_UNVERIFIED',
         'MAINTENANCE_RELEASE_UNCONFIRMED',
         'DAILY_ATTEMPT_LIMIT',
+        'FAILED_RECOVERY_BLOCKED_PENDING_REQUESTS',
+        'FAILED_RECOVERY_REQUEST_INVALID',
+        'FAILED_RECOVERY_STATE_UNAVAILABLE',
+        'COLLECTOR_OWNER_UNAVAILABLE',
+        'COLLECTOR_BROWSER_UNAVAILABLE',
+        'COLLECTOR_HEARTBEAT_PRESENT',
     }
     return 2 if state in failed_states else 0
 
@@ -316,6 +484,7 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         return event
     owner_state = owner_probe(folder / 'viewpoint-collector.lock')
     heartbeat = heartbeat_state(heartbeat_path, now)
+    pending_requests = _pending_request_count(folder)
     browser_state = None
     browser_error = None
     if owner_state == 'FREE':
@@ -326,10 +495,16 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             browser_error = type(exc).__name__
 
+    failed_recovery_requested = bool(
+        owner_state == 'FREE' and heartbeat in {'MISSING', 'STALE'}
+        and pending_requests == 0
+        and _failed_recovery_request_valid(maintenance, lifecycle, state, now)
+    )
     action = startup_decision(
         owner_state=owner_state, browser_state=browser_state, heartbeat=heartbeat,
         state=state, lifecycle=lifecycle, now=now,
         maintenance_phase=maintenance.get('phase') if maintenance else None,
+        failed_recovery_requested=failed_recovery_requested,
         maintenance_release_confirmed=bool(
             maintenance and maintenance.get('state') == 'LEGACY_OWNER_RELEASED'
             and lifecycle and type(lifecycle.get('process_id')) is int
@@ -344,6 +519,9 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
             == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
         ),
     )
+    if (_failed_recovery_request_valid(maintenance, lifecycle, state, now)
+            and pending_requests > 0):
+        action = 'FAILED_RECOVERY_BLOCKED_PENDING_REQUESTS'
     event = {
         'schema': 'viewpoint-supervisor-event-v1',
         'checked_at_utc': now.astimezone(timezone.utc).isoformat(),
@@ -360,6 +538,7 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
             else 'NOT_INFERRED'
         ),
         'maintenance_phase': maintenance.get('phase') if maintenance else None,
+        'pending_requests': pending_requests,
     }
 
     today = now.astimezone(SAST).date().isoformat()
@@ -368,6 +547,68 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
                  'date_sast': today, 'attempts': 0}
     state['last_checked_at_utc'] = event['checked_at_utc']
     state['last_state'] = action
+
+    if action == 'FAILED_RECOVERY_START_REQUIRED':
+        try:
+            with request_admission_lock(folder):
+                maintenance = read_maintenance_marker(folder)
+                owner_state = owner_probe(folder / 'viewpoint-collector.lock')
+                heartbeat = heartbeat_state(heartbeat_path, now)
+                browser_state = browser_probe(
+                    folder / 'viewpoint-edge-profile') if owner_state == 'FREE' else None
+                if not _failed_recovery_request_valid(maintenance, lifecycle, state, now):
+                    event['state'] = 'FAILED_RECOVERY_REQUEST_INVALID'
+                elif owner_state != 'FREE':
+                    event['state'] = ('COLLECTOR_OWNER_RUNNING' if owner_state == 'RUNNING'
+                                      else 'COLLECTOR_OWNER_UNAVAILABLE')
+                elif heartbeat not in {'MISSING', 'STALE'}:
+                    event['state'] = 'COLLECTOR_HEARTBEAT_PRESENT'
+                elif browser_state not in {'NONE', 'UNRELATED_EDGE_PRESENT'}:
+                    event['state'] = 'COLLECTOR_BROWSER_UNAVAILABLE'
+                    event['edge_state'] = browser_state or 'UNAVAILABLE'
+                elif _pending_request_count(folder):
+                    event['state'] = 'FAILED_RECOVERY_BLOCKED_PENDING_REQUESTS'
+                    event['pending_requests'] = _pending_request_count(folder)
+                else:
+                    state['failed_recovery_attempts'] = (
+                        state.get('failed_recovery_attempts', 0) + 1)
+                    state['last_start_at_utc'] = event['checked_at_utc']
+                    state['last_start_process_id'] = None
+                    maintenance.update(
+                        phase='FAILED_RECOVERY_STARTED', state='STARTING',
+                        started_at_utc=event['checked_at_utc'])
+                    write_maintenance_marker(folder, maintenance)
+                    atomic_json(state_path, state)
+                    try:
+                        process_id = launcher(root, folder / 'viewpoint-collector-startup.log')
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        maintenance.update(
+                            phase='FAILED_RECOVERY_FAILED', state='SUPERVISOR_LAUNCH_FAILED',
+                            failed_at_utc=event['checked_at_utc'],
+                            error_type=type(exc).__name__)
+                        write_maintenance_marker(folder, maintenance)
+                        state['last_state'] = 'START_FAILED'
+                        event['state'] = 'START_FAILED'
+                        event['error_type'] = type(exc).__name__
+                    else:
+                        state['last_start_process_id'] = process_id
+                        maintenance.update(
+                            state='LAUNCHED', launch_process_id=process_id,
+                            launched_at_utc=event['checked_at_utc'])
+                        write_maintenance_marker(folder, maintenance)
+                        event['state'] = 'FAILED_RECOVERY_LAUNCHED'
+                        event['operator_recovery'] = True
+                        event['launched_process_id'] = process_id
+                    state['last_state'] = event['state']
+                atomic_json(state_path, state)
+                _write_event(folder, event)
+                return event
+        except (OSError, RuntimeError, ValueError, TypeError,
+                subprocess.SubprocessError, TimeoutError) as exc:
+            event['state'] = 'FAILED_RECOVERY_STATE_UNAVAILABLE'
+            event['error_type'] = type(exc).__name__
+            _write_event(folder, event)
+            return event
 
     if action == 'START_REQUIRED':
         maintenance_restart = bool(

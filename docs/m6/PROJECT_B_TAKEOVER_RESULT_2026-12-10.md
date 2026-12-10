@@ -1,5 +1,34 @@
 # Project B takeover result — 10 December 2026
 
+## Package 2 — dashboard failed-collector recovery
+
+**Time:** 12:59 SAST.
+
+### Changed files
+
+- `application/dashboard_control.py`: loopback-only status and recovery routes with host validation, same-origin checks, and a short-lived HttpOnly/SameSite CSRF cookie.
+- `application/strategy_radar/viewpoint_supervisor.py`: sanitized collector status, one per-day operator recovery request, repeated safety checks at launch, request-queue preservation, and automatic-attempt count preservation.
+- `application/strategy_radar/viewpoint_maintenance.py`: add bounded failed-recovery marker phases.
+- `templates/dashboard.html` and `static/js/viewpoint-collector-control.js`: add the dashboard System-tab panel and its one-click request flow.
+- `test_dashboard_control.py` and `test_viewpoint_supervisor.py`: route, CSRF, owner/profile/heartbeat/queue/cooldown, one-shot and counter-preservation checks.
+- `docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md`: update the current recovery status and next executable action.
+
+### Verification
+
+- `.venv\Scripts\python.exe -B -m unittest -v test_viewpoint_supervisor.py test_dashboard_control.py test_viewpoint_collector.py`: 41 passed.
+- `node --check static\js\viewpoint-collector-control.js`: passed.
+- Flask rendered `templates/dashboard.html` with HTTP 200 and included the new panel and script.
+- `git diff --check` and Python compile checks: passed.
+- Operational health at 12:59 SAST remains `ok`, master revision `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, `SHADOW`, live execution false, database `localhost:5433/trading`. Collector auth is `UNVERIFIED`; heartbeat is `MISSING`. The candidate is not deployed.
+
+### Limitations
+
+Playwright is not installed in this checkout. The computer-use browser host returned unavailable; no browser tab was opened and no visual browser journey was completed. The dashboard and recovery API are covered by template and automated route tests only. No live recovery was requested, so native OST/ViewPoint authentication, collector ownership, fresh ALSI/ALMI/equity receipts, and PB01 remain unverified.
+
+### Single next executable task
+
+Add sanitized Edge/page-close and browser crash events to the collector lifecycle record, then promote the tested recovery path in a controlled release and use one authorized recovery request to verify whether the error repeats and prove owner/authentication/heartbeat state.
+
 ## Package 1 — supervisor diagnostics
 
 **Time:** 12:41 SAST.

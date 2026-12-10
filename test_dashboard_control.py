@@ -1,4 +1,9 @@
 import unittest
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zoneinfo import ZoneInfo
 from threading import Event, Thread
 from urllib.request import Request, urlopen
 
@@ -97,3 +102,78 @@ class DashboardControlTests(unittest.TestCase):
                 server.shutdown()
                 serving.join(timeout=2)
             server.server_close()
+
+    def recovery_fixture(self, root):
+        folder = Path(root) / 'runtime' / 'local-swing-data' / 'strategy-radar'
+        folder.mkdir(parents=True)
+        (folder / 'viewpoint-edge-profile').mkdir()
+        (folder / 'viewpoint-requests').mkdir()
+        now = datetime.now(timezone.utc)
+        today = now.astimezone(ZoneInfo('Africa/Johannesburg')).date().isoformat()
+        (folder / 'viewpoint-supervisor-state.json').write_text(json.dumps({
+            'schema': 'viewpoint-supervisor-state-v1',
+            'date_sast': today,
+            'attempts': 2,
+            'last_start_at_utc': (now - timedelta(hours=2)).isoformat(),
+        }), encoding='utf-8')
+        (folder / 'viewpoint-collector-lifecycle.json').write_text(json.dumps({
+            'state': 'EXITED',
+            'exit_reason': 'COLLECTOR_ERROR',
+            'error_type': 'TargetClosedError',
+            'process_id': 6160,
+            'broker_authentication_state': 'UNVERIFIED',
+        }), encoding='utf-8')
+
+    def test_viewpoint_recovery_requires_local_same_origin_csrf(self):
+        with TemporaryDirectory() as root:
+            self.recovery_fixture(root)
+            control = DashboardControl(
+                root=root, owner_probe=lambda _path: 'FREE',
+                browser_probe=lambda _path: 'NONE')
+            client = create_client(control)
+            status = client.get('/api/system/control/viewpoint')
+            self.assertEqual(status.status_code, 200)
+            token = status.get_json()['csrf_token']
+            cookie = status.headers['Set-Cookie']
+            self.assertIn('HttpOnly', cookie)
+            self.assertIn('SameSite=Strict', cookie)
+
+            missing = client.post(
+                '/api/system/control/viewpoint/recover',
+                headers={'Origin': 'http://localhost',
+                         'Content-Type': 'application/json'},
+                json={'action': 'recover_failed_collector'})
+            self.assertEqual(missing.status_code, 403)
+
+            cross_origin = client.post(
+                '/api/system/control/viewpoint/recover',
+                headers={'Origin': 'https://attacker.example',
+                         'X-ViewPoint-Recovery-CSRF': token},
+                json={'action': 'recover_failed_collector'})
+            self.assertEqual(cross_origin.status_code, 403)
+
+            accepted = client.post(
+                '/api/system/control/viewpoint/recover',
+                headers={'Origin': 'http://localhost',
+                         'Sec-Fetch-Site': 'same-origin',
+                         'X-ViewPoint-Recovery-CSRF': token},
+                json={'action': 'recover_failed_collector'})
+            self.assertEqual(accepted.status_code, 202)
+            self.assertEqual(accepted.get_json()['state'], 'FAILED_RECOVERY_REQUESTED')
+            self.assertEqual(len(accepted.get_json()['request_id']), 32)
+
+    def test_viewpoint_recovery_status_rejects_nonlocal_clients(self):
+        control = DashboardControl(root='.')
+        client = create_client(control)
+        response = client.get(
+            '/api/system/control/viewpoint',
+            environ_base={'REMOTE_ADDR': '192.0.2.1'})
+        self.assertEqual(response.status_code, 403)
+
+    def test_viewpoint_recovery_status_rejects_host_header_rebinding(self):
+        control = DashboardControl(root='.')
+        client = create_client(control)
+        response = client.get(
+            '/api/system/control/viewpoint',
+            headers={'Host': 'attacker.example'})
+        self.assertEqual(response.status_code, 403)
