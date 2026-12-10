@@ -149,22 +149,64 @@ The task action is `collect_swing_data.py` without `--upload`. Its deliberate
 
 | Milestone | Status |
 |---|---|
-| M3 — foundation | Formal acceptance and IT01–IT14 allocation remain open. Native collector continuity and current source/entitlement evidence are not established. |
+| M3 — foundation | Formal acceptance and IT01–IT14 allocation remain open. One authenticated collector startup and heartbeat are now verified; sustained continuity and current source/entitlement evidence remain unestablished. |
 | M4 — research | Retained replay and frozen comparisons are implemented. Empirical, point-in-time, adequately powered out-of-sample acceptance remains open. No profitability claim is made. |
 | M5 — assisted manual workflow | Implementation and synthetic workflow are verified. Native broker/account verification remains unavailable. Order submission remains manual-only. |
-| M6 — regression/integration | Engineering, synthetic browser journey, and deployment are verified in this takeover. M6 remains open pending fresh native equity/futures evidence, current PB01 snapshot verification, and the existing formal M3/M4 acceptance gates. |
+| M6 — regression/integration | Engineering, synthetic browser journey, and operational deployment are verified. One native collector reached `PANEL_VERIFIED` and `serve chart requests` with a fresh heartbeat. M6 remains open pending a validated current equity/futures capture, current PB01 snapshot verification, and the existing formal M3/M4 acceptance gates. |
 | Project A M7 | Not started. It remains the next major programme after Project B reaches its existing acceptance gates; no preparation milestone is added. |
 
 ## Operational activation and continuation
 
-This section is updated after the reviewed candidate is promoted through the
-existing restart controller. It records the operational code commit, loaded
-revision, rollback reference, post-restart task/collector state, and the result
-of the single audited recovery request. Native verification is reported
-separately from implementation, tests, and deployment.
+### Controlled promotion
 
-**Single next executable task:** after operational activation, use the one
-audited failed-collector recovery request. If the collector reports
-`AUTHENTICATION_REQUIRED`, identify its dedicated Edge window once and request
-one normal owner sign-in. Then verify one serialized native cycle and PB01 only
-if the same collector produces a validated snapshot.
+- The operational checkout was clean at `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`
+  and matched `origin/master`. The candidate was an exact fast-forward to
+  `ca12be520e68e5b8ba7eef4e0e009cba52db5181`, pushed normally to development
+  and `master`. The remote rollback tag
+  `codex/pre-takeover-master-20261210` points to the old base. No force push,
+  database migration, or runtime-data edit occurred.
+- `scripts/restart_dashboard.ps1 -WhatIf` completed its full preflight against
+  the current services. Windows PowerShell's default `Restricted` policy
+  blocked direct invocation; the controller then ran in a child process with a
+  process-only execution-policy setting, leaving persistent policy scopes
+  unchanged.
+- The supported graceful restart returned `RESTARTED`. Post-restart `/health`
+  reports `ok`, revision
+  `ca12be520e68e5b8ba7eef4e0e009cba52db5181`, `SHADOW`, live execution false,
+  checkout `JSE-Trading-Execution-Dash`, and `localhost:5433/trading`. Exactly
+  one listener remained on port 5000.
+- The supervisor, dashboard startup, swing-data, and morning-report tasks use
+  the current interactive user's SID and interactive logon. At 14:10:10 SAST,
+  the supervisor task result was `0`, its state was ready, and its next run was
+  14:15:15. Dashboard startup returned `0`. The 07:30 swing task remains `2`
+  for the documented stale OST export refusal. The morning report remains on
+  its normal schedule; no email was sent.
+
+### Single failed-collector recovery
+
+- Before the request, the dashboard's CSRF-protected local control showed
+  `EXITED` / `COLLECTOR_ERROR`, two automatic starts, zero operator recoveries,
+  missing heartbeat, zero queued requests, and no recovery marker. Exactly one
+  same-origin recovery request was accepted with HTTP `202`; no automatic
+  counter was reset.
+- At the 14:05:05 SAST supervisor run, the event recorded
+  `FAILED_RECOVERY_LAUNCHED`. It used the existing dedicated profile after
+  checking owner, heartbeat, Edge, and queue gates. The automatic attempt
+  count remained 2; the operator recovery count became 1.
+- The launched Python collector process was verified. Its lifecycle advanced
+  from `AUTHENTICATION_REQUIRED` to `PANEL_VERIFIED`, stage `serve chart
+  requests`, with `VIEWPOINT_PANEL_VERIFIED_AT_STARTUP` and a fresh heartbeat.
+  The 14:10:10 scheduled supervisor check reported `OWNER_RUNNING`, with zero
+  pending requests and no second launch. No credentials were entered during
+  this run.
+- The dashboard still has no validated current PB01 snapshot; the shared
+  snapshot remains `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`, and its
+  consumer remains disabled. No current ALSI/ALMI bar capture was verified.
+  Retained historical data is not labelled live. No account values, orders,
+  email, or broker mutations were involved.
+
+**Single next executable task:** use the already authenticated collector for
+one bounded read-only current ALSI/ALMI capture, preserving provider and source
+clocks; validate the saved receipt and visible chart path, then verify PB01
+only if that same collector produces a validated snapshot. Do not issue
+another recovery request or label retained history as live.

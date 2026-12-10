@@ -1,5 +1,53 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 14:10 SAST — controlled release and recovery verified
+
+The reviewed `codex/project-b-takeover-20261210` candidate was fast-forwarded
+to operational `master` and pushed at
+`ca12be520e68e5b8ba7eef4e0e009cba52db5181`. The pre-release commit
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7` is retained remotely as
+`codex/pre-takeover-master-20261210`. `scripts/restart_dashboard.ps1 -WhatIf`
+passed its full preflight; the supported graceful restart returned
+`RESTARTED`. The running dashboard reports the new revision, `SHADOW`, live
+execution disabled, operational PostgreSQL `localhost:5433/trading`, and one
+port-5000 listener.
+
+The existing dashboard recovery control accepted exactly one CSRF-protected
+recovery request after showing an exited `COLLECTOR_ERROR`, two automatic
+starts, no operator recovery, no heartbeat, no queued requests, and no active
+marker. The scheduled 14:05:05 supervisor launched the verified collector
+under its dedicated Edge profile. Its lifecycle moved from
+`AUTHENTICATION_REQUIRED` to `PANEL_VERIFIED`, reached `serve chart requests`,
+and produced a fresh heartbeat. The 14:10:10 scheduled supervisor check
+reported `OWNER_RUNNING`, with no pending requests or second launch. Automatic
+starts remained at 2 and the operator recovery count is 1. No credentials
+were entered.
+
+All four key scheduled tasks still use the same interactive user SID. The
+07:30 swing-data task returned `2` through its existing stale OST export
+refusal; the normal morning report schedule remains intact and no email was
+sent. `/health` confirms the new executable revision. The retained research
+database remains isolated and read-only on port 55432.
+
+No current ALSI/ALMI bar capture or validated PB01 snapshot was produced in
+this bounded verification. The snapshot remains unavailable with
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`, and its consumer stays disabled. M3 formal
+acceptance and IT01–IT14 allocation, M4 empirical acceptance, native M5
+account/fill verification, and overall M6 acceptance remain open. Historical
+data is not presented as live. No order, broker mutation, email, database
+migration, or database write occurred.
+
+Detailed results are in [the takeover report](../../m6/CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md)
+and [the package results](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+
+**Single next executable task:** use the already authenticated collector for
+one bounded read-only current ALSI/ALMI capture; preserve source clocks and
+validate its saved receipt and visible chart path. Verify PB01 only if that
+same collector produces a validated snapshot. Do not issue another recovery
+request or label retained history as live.
+
+---
+
 ## 10 December 2026, 13:50 SAST — final recovery candidate verified
 
 The isolated `codex/project-b-takeover-20261210` candidate remains based on

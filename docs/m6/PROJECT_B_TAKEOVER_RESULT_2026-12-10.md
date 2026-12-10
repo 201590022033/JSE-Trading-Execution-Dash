@@ -1,5 +1,52 @@
 # Project B takeover result — 10 December 2026
 
+## Package 6 — controlled operational release and one recovery
+
+**Time:** 14:10 SAST.
+
+### Changed files
+
+- No application code changed in this package. Updated the canonical recovery
+  checkpoint, this concise result, the integrated takeover report, and M6
+  acceptance status with the controlled release and live supervisor evidence.
+
+### Verification
+
+- Fast-forwarded operational `master` from clean `9b4e3df` to
+  `ca12be520e68e5b8ba7eef4e0e009cba52db5181` after a successful restart
+  preflight. Pushed normally. Rollback tag
+  `codex/pre-takeover-master-20261210` is pushed at the old base.
+- The supported restart returned `RESTARTED`. `/health` reports the expected
+  revision, operational checkout, `SHADOW`, live execution false, and
+  `localhost:5433/trading`; one port-5000 listener remains.
+- The dashboard recovery control accepted one CSRF-protected request. The
+  14:05:05 supervisor cycle launched the verified collector. By 14:10:10 it
+  had reached `PANEL_VERIFIED`, stage `serve chart requests`, with a fresh
+  heartbeat. The scheduled supervisor returned `OWNER_RUNNING`; automatic
+  starts remained 2, operator recoveries are 1, and there was no second
+  launch. No credentials were entered.
+- Scheduled tasks retain the same interactive user SID. The daily swing task
+  still reports `2` for stale OST export refusal; the morning email task is
+  scheduled normally and no email was sent.
+
+### Limitations and milestone disposition
+
+Collector authentication and heartbeat are verified for this one process and
+cycle, but no current ALSI/ALMI bar capture or validated PB01 snapshot was
+produced. PB01 remains unavailable and the snapshot consumer remains disabled.
+M3 formal acceptance and IT01–IT14 allocation remain open; M4 empirical
+acceptance remains open; M5 native account/fill verification remains open with
+manual-only submission; M6 remains open pending current native capture, PB01,
+and formal gates. Retained history remains historical. No order, email,
+account-value read, broker mutation, or database write was performed.
+
+### Single next executable task
+
+Use the already authenticated collector for one bounded read-only current
+ALSI/ALMI capture, validate its source clocks and visible chart path, and verify
+PB01 only if the same collector produces a validated snapshot. Do not request
+a second recovery or treat historical data as live.
+
 ## Package 5 — final collector recovery and integration verification
 
 **Time:** 13:50 SAST; operational promotion was still pending.
