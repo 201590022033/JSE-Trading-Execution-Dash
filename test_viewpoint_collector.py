@@ -166,6 +166,53 @@ class ViewPointCollectorTests(unittest.TestCase):
         self.assertEqual(raised.exception.detail['stage'], 'verify native filename')
         download.path.assert_not_called()
 
+    def test_futures_export_selects_five_minute_interval(self):
+        with TemporaryDirectory() as folder:
+            page = MagicMock()
+            data_dialog, search, chart = MagicMock(), MagicMock(), MagicMock()
+            data_dialog.is_visible.return_value = False
+            search.is_visible.return_value = False
+            chart.is_visible.return_value = False
+            field, results, result_item = MagicMock(), MagicMock(), MagicMock()
+            search.get_by_role.side_effect = lambda role, **kwargs: {
+                'combobox': field, 'list': results,
+            }[role]
+            results.get_by_text.return_value = result_item
+            periodicity, five_minutes, security_search, table_view = (
+                MagicMock(), MagicMock(), MagicMock(), MagicMock())
+            controls = {
+                ('img', None): chart,
+                ('button', 'Security Search'): security_search,
+                ('button', 'Periodicity'): periodicity,
+                ('menuitem', '5 Min'): five_minutes,
+                ('button', 'Table View'): table_view,
+            }
+
+            def get_by_role(role, **kwargs):
+                if role == 'img':
+                    return chart
+                return controls.get((role, kwargs.get('name')), MagicMock())
+
+            page.get_by_role.side_effect = get_by_role
+            volume = MagicMock()
+            volume.is_visible.return_value = True
+            heading = MagicMock()
+            data_dialog.get_by_role.side_effect = lambda role, **kwargs: {
+                'heading': heading, 'columnheader': volume,
+            }[role]
+            capture = Path(folder) / 'capture.csv'
+            capture.write_bytes(b'Date,Open,High,Low,Close,Volume\n')
+            download = MagicMock(suggested_filename='capture.csv')
+            download.path.return_value = capture
+
+            with patch.object(collector, '_scoped_dialog', side_effect=[data_dialog, search]), \
+                    patch.object(collector, '_download_table', return_value=download):
+                collector._export(page, 'ALSIMN-DEC26.EDM', futures=True)
+
+            periodicity.click.assert_called_once_with(no_wait_after=True)
+            five_minutes.click.assert_called_once_with(no_wait_after=True)
+            chart.wait_for.assert_called_once_with(state='visible', timeout=15000)
+
     def test_delayed_volume_header_does_not_toggle_enabled_columns(self):
         page = self.export_page()
         dialog = page.get_by_role('dialog', name='Data Table')

@@ -260,6 +260,11 @@ def _export(page, symbol, *, root=None, futures=False, capture_clocks=False):
         _step('clear security search', lambda: field.fill(''))
         _step('type security symbol', lambda: field.press_sequentially(symbol))
         _step('select exact security', lambda: _activate(search.get_by_role('list', name='Results').get_by_text(symbol, exact=True)))
+        if futures:
+            _step('open periodicity menu', lambda: _activate(
+                root.get_by_role('button', name='Periodicity', exact=True)))
+            _step('select five minute interval', lambda: _activate(
+                root.get_by_role('menuitem', name='5 Min', exact=True)))
     elif search.is_visible():
         _step('close Search for security dialog', lambda: _dismiss(search))
     _step('verify five minute symbol', lambda: chart.wait_for(state='visible', timeout=15000))

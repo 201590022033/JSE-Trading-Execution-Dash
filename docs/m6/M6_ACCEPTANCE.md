@@ -2,6 +2,37 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026 — native collector recovery status
+
+The existing collector is still the single live owner: supervisor `OWNER_RUNNING`,
+heartbeat `FRESH`, lifecycle `PANEL_VERIFIED`. The latest request receipt reports
+both ALSI and ALSIMN unavailable. One ALSIMN five-minute capture was persisted
+today, but its source interval ended 14m46s before acquisition and its receipt
+labels live-versus-delayed status unknown and `execution_ready=false`. There is
+no current-day ALSI capture or equity cache row; subsequent futures requests
+failed. The shared PB01 snapshot is `UNAVAILABLE` because worksheet selection
+is unknown. No native account fields are validated.
+
+A targeted futures correction now selects five-minute periodicity before
+verification when the requested chart is not visible; the collector test module
+passes 19/19. It is not deployed because the supervisor correctly refuses to
+start over the current owner and provides no stop/reload action. Current research
+remains unavailable: the daily producer returned `OST_EXPORTS_EXPIRED`, while
+the 30 October retained dataset remains historical.
+
+| Requirement | Status |
+|---|---|
+| Daily local research handoff | Implemented and previously activated; no fresh eligible input has reached it. |
+| Futures interval correction | Implemented and 19 focused tests pass on the recovery branch; operational activation pending owner-lock release. |
+| Current ALSI/ALMI collection | Incomplete; one delayed/unknown-status ALSIMN research capture only; current ALSI and subsequent collections absent. |
+| Equity collection continuity | Incomplete; no current-day rows in the local intraday cache. |
+| Dashboard chart refresh / hypothesis consumption | Not verified from current persisted observations. |
+| Native PB01 / actual account sizing | Incomplete; shared snapshot unavailable due unknown worksheet state. |
+| Current research inputs | Unavailable; 30 October history remains explicitly historical. |
+| Overall M6 acceptance | Open; native operation and formal existing acceptance requirements remain incomplete. |
+
+**Single next executable action:** once the current dedicated collector owner lock clears without interrupting its session, selectively deploy the tested recovery revision and use the existing supervisor once, then verify one bounded request cycle.
+
 ## 10 December 2026 — local research handoff status
 
 The 07:30 local data producer is now wired, via an opt-in bounded loopback

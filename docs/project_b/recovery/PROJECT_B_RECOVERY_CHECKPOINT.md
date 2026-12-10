@@ -1,5 +1,57 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 09:39 SAST — native collector request failures
+
+The latest supervisor receipt (09:35:01 SAST) reports `OWNER_RUNNING` with a
+fresh heartbeat. Lifecycle remains `PANEL_VERIFIED`, process 6472, with the
+ViewPoint panel verified at startup. This is not a startup or authentication
+failure, and no restart, login, competing browser, or broker action was made.
+
+The latest automatic futures receipt (09:37:14 SAST) reports
+`REQUEST_UNAVAILABLE` for both configured contracts. `ALSI-DEC26.EDM` times
+out at `clear security search`; `ALSIMN-DEC26.EDM` times out while verifying
+the exact five-minute symbol. The latter is consistent with the last
+read-only chart observation showing a 30-minute ALSIMN chart. The existing
+futures exporter verified a five-minute chart but did not select that
+periodicity after selecting a symbol. A focused correction now selects `5
+Min` for a futures export when the requested five-minute chart is not
+visible. All 19 tests in `test_viewpoint_collector.py` pass.
+
+This correction exists only on the recovery branch and is not loaded by the
+operational collector. The existing supervisor returns `OWNER_RUNNING` for
+the live owner and has no stop/reload action; changing or closing its
+dedicated authenticated browser would risk the current session. Therefore
+the correction was not selectively deployed or activated.
+
+Read-only inspection of the isolated futures store found one 10 December
+capture for `ALSIMN-DEC26.EDM`, expiry 17 December, five-minute interval:
+13 source rows, 11 replay-eligible. Its latest source interval is
+08:50-08:55 SAST and acquisition was 09:09:46 SAST, 14m46s after interval
+completion. The receipt explicitly labels it a historical capture with
+live-versus-delayed status unknown and `execution_ready=false`; it is not
+claimed as fresh/live. No 10 December ALSI capture exists; its latest
+successful status is from 8 December. The current-day equity intraday cache
+contains no rows. Subsequent futures requests failed, so sustained
+collection, dashboard chart refresh, and hypothesis consumption are
+unverified.
+
+The 09:34:38 SAST portfolio attempt is `UNAVAILABLE` with
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; the shared snapshot has no validated
+account, position, order, or balance data. The 08:00 report was already sent;
+no duplicate email or preview was generated. The 07:30:30 daily producer
+returned `OST_EXPORTS_EXPIRED`; the retained 30 October research remains
+historical, not current.
+
+**Disposition:** the five-minute interval correction is implemented and
+focused-tested in recovery; operational activation, fresh native collection,
+current research, and PB01 remain incomplete. M6 remains open.
+
+**Single next executable action:** after the dedicated collector releases
+its owner lock without interrupting the authenticated session, selectively
+deploy the tested recovery revision, start it once through the existing
+supervisor, and inspect one bounded futures/portfolio request cycle. Do not
+start a competing collector or infer current data from the retained capture.
+
 ## 10 December 2026, 09:20 SAST — local daily research handoff activated
 
 The existing 07:30:30 daily refresh ran before activation and returned result

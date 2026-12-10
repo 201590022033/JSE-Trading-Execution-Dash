@@ -1,5 +1,50 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 09:39 SAST — collector correction prepared, not activated
+
+The live operational collector remains process 6472, `PANEL_VERIFIED`, with a
+fresh heartbeat and a verified ViewPoint panel at startup. The supervisor's
+latest receipt is `OWNER_RUNNING`; it will not start a second owner. No
+collector, Edge, dashboard, or scheduled task was restarted or changed.
+
+Latest requests failed at two distinct stages: ALSI at `clear security search`
+and ALSIMN at `verify five minute symbol`. The latter exposed a code gap: the
+futures exporter did not select the required five-minute interval after
+selecting a symbol. That correction is implemented in the recovery branch and
+the collector module passes **19 tests**. The `clear security search` timeout
+remains unresolved because the current dialog/input DOM was not observed while
+that request was active; no selector guess was made.
+
+The correction is **not deployed**. The existing supervisor only starts when
+the owner is free and has no safe stop/reload command; closing the dedicated
+authenticated browser to force a reload would violate the single-owner
+boundary. Operational code remains at the previously verified revision
+`20a7390` pending a safe owner-lock release and selective deployment.
+
+Read-only storage inspection found one 10 December `ALSIMN-DEC26.EDM`
+five-minute capture (13 rows, 11 eligible), acquired 09:09:46 SAST. Its last
+source interval ended 08:55 SAST; the provenance says historical capture,
+live-versus-delayed unknown, and not execution-ready. No current-day ALSI
+capture or equity-cache row exists, and later futures requests failed. This
+does not verify fresh/live bars, chart refresh, hypothesis consumption, or
+continued equity collection.
+
+PB01's 09:34:38 SAST attempt returned `UNAVAILABLE` /
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; no account values are validated. The
+08:00 email was already delivered and is not repeated. The 07:30:30 producer
+returned `OST_EXPORTS_EXPIRED`; 30 October research remains historical and
+not current. The dashboard/report shared-store wiring and previously accepted
+handoff checks remain unchanged.
+
+**Disposition:** implementation of the bounded five-minute correction is
+complete in recovery; its operational deployment and native verification are
+incomplete. M6 remains open.
+
+**Single next executable action:** after the existing collector releases its
+owner lock naturally, deploy the reviewed recovery revision selectively,
+start it once through the existing supervisor, and inspect one bounded
+futures/portfolio request cycle.
+
 ## 10 December 2026, 09:20 SAST — local producer handoff
 
 The existing daily producer's validated dataset now has an opt-in local path
