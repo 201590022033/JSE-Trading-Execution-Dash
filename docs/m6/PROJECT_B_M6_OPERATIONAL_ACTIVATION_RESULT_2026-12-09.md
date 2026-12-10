@@ -1,5 +1,45 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 10:58 SAST — selective collector payload promoted
+
+The reviewed selective payload was fast-forwarded on operational `master`
+from `20a7390400f1abb7a364fbfc366d3ef45aa81b6c` to
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. Before promotion, a
+complete-history Git bundle of the prior master was verified at
+`%LOCALAPPDATA%\JSE-M6-activation\20261210T1053SAST-collector-release\operational-master-20a7390.bundle`;
+SHA-256:
+`79A60A53020652A56CBF1380C9959DEA09367480ABAD5B61D029DFBBAD9246E8`.
+The release changed only the reviewed collector/supervisor/maintenance code,
+tests, and release records. No runtime database, dashboard process, task,
+browser profile, or broker state changed.
+
+**On-disk promotion is complete; runtime activation is not.** PID 6472 remains
+the active pre-promotion collector, with PID 32032 as its venv-Python parent
+and PowerShell PID 14968 running `setup_viewpoint_collector.ps1`. The latest
+persisted supervisor event at 10:55:08 SAST is `OWNER_RUNNING` with fresh
+heartbeat; the final bounded probe found no unresolved UUID request files.
+Authentication is only verified at startup. Task Scheduler reported Ready,
+last result 0, next run 11:00 SAST; result 0 alone does not establish collector
+startup. The approved Computer Use path rejected the console, so no input or
+process control was sent.
+
+Accepted implementation evidence remains 45 focused tests and 54/54
+protected artifacts; unchanged suites were not rerun. Native ALSI/ALMI,
+equity continuity, chart refresh, hypothesis consumption, and a validated
+PB01 snapshot remain unverified. Current research remains unavailable after
+`OST_EXPORTS_EXPIRED`; 30 October data remains historical. M6 remains open.
+
+**Single next executable action:** the owner should focus the dedicated
+PowerShell console for PID 14968 and press **Ctrl+C once** at a confirmed idle
+boundary. Confirm lifecycle `EXITED` with `SETUP_INCOMPLETE`, expected
+serving-stage and startup-authentication fields, absent PID and heartbeat,
+free owner lock, and no unresolved UUID request; then run once from the
+operational checkout:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
 ## 10 December 2026, 10:40 SAST — legacy owner bootstrap added
 
 The operational collector was checked once without interacting with its

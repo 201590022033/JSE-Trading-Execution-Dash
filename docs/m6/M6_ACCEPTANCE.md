@@ -2,6 +2,42 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026, 10:58 SAST — release on disk; runtime activation pending
+
+The selective collector payload is promoted to operational `master` at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; the exact prior `20a7390`
+revision is preserved in a verified private Git bundle (SHA-256
+`79A60A53020652A56CBF1380C9959DEA09367480ABAD5B61D029DFBBAD9246E8`).
+The current collector PID 6472 was not restarted and still has the old
+`20a7390` code in memory. Its process chain and idle state were rechecked:
+supervisor `OWNER_RUNNING`, fresh heartbeat, owner lock held by the existing
+collector, and zero unresolved UUID requests. Authentication remains
+verified-at-startup only.
+
+| Requirement | Status |
+|---|---|
+| Reviewed collector implementation and isolated tests | Complete; 45 focused tests and 54/54 protected artifacts accepted. |
+| Selective release on operational disk | Complete at `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. |
+| Collector runtime activation | Pending one graceful legacy exit and the existing maintenance command; no forced termination. |
+| Native ALSI/ALMI, equity, chart/hypothesis refresh, PB01 | Incomplete; no fresh verified native observations or validated account snapshot. |
+| Current research inputs | Unavailable after `OST_EXPORTS_EXPIRED`; 30 October data remains historical. |
+| Overall M6 acceptance | Open; runtime activation and native evidence remain outstanding. |
+
+The approved Computer Use path rejected the PowerShell console under its
+built-in safety policy. No process, browser, schedule, database, or broker
+action was taken. See the [recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+and [collector recovery result](PROJECT_B_M6_COLLECTOR_RECOVERY_RESULT_2026-12-10.md).
+
+**Single next executable action:** the owner should focus the dedicated
+PowerShell console for PID 14968 (`setup_viewpoint_collector.ps1`) and press
+**Ctrl+C once** at the confirmed idle boundary. After verifying the
+`SETUP_INCOMPLETE` legacy-exit lifecycle, absent collector PID and heartbeat,
+free lock, and empty unresolved UUID queue, run once from operational master:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
 ## 10 December 2026, 10:40 SAST — legacy restart bootstrap
 
 The selective release now includes a tested bootstrap for a collector process

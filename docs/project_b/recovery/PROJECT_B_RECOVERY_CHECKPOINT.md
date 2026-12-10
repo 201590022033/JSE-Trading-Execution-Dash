@@ -1,5 +1,58 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 10:58 SAST — release promoted; legacy transition awaits owner
+
+The reviewed selective payload was fast-forwarded into the operational
+checkout: operational `master` is now
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, from `20a7390400f1abb7a364fbfc366d3ef45aa81b6c`.
+Before promotion, a complete-history rollback bundle of `20a7390` was created
+and verified at
+`%LOCALAPPDATA%\JSE-M6-activation\20261210T1053SAST-collector-release\operational-master-20a7390.bundle`;
+SHA-256:
+`79A60A53020652A56CBF1380C9959DEA09367480ABAD5B61D029DFBBAD9246E8`.
+The change is code/tests/docs only; no runtime store, database, schedule,
+dashboard, profile, or broker data was changed. The accepted candidate
+evidence remains 45 focused tests and 54/54 protected artifacts; unchanged
+tests were not rerun.
+
+The collector was not restarted. The current process chain is PowerShell PID
+14968 (`scripts\setup_viewpoint_collector.ps1`) → venv Python PID 32032 →
+Python 3.12 collector PID 6472. PID 6472 remains `PANEL_VERIFIED` at
+`serve chart requests`; its in-memory code is still the pre-promotion
+`20a7390` revision. At the final bounded probe, the latest persisted
+supervisor event (10:55:08 SAST) reported `OWNER_RUNNING`, owner lock
+`RUNNING`, heartbeat `FRESH`, and startup authentication evidence
+`VIEWPOINT_PANEL_VERIFIED_AT_STARTUP` (not re-read). The heartbeat was about
+0.2 seconds old and there were zero unresolved UUID-named requests. The two
+`*-auto-status.json` files are status records, not queued requests.
+Task Scheduler separately reported Ready, last run 10:55:55 SAST/result 0,
+next run 11:00:00; the result code alone is not treated as proof of startup.
+
+The approved Computer Use path rejected binding the PowerShell console under
+its built-in safety policy. No console input, process control, browser
+interaction, or restart was attempted. The on-disk release is installed;
+runtime activation and native verification are not complete. Fresh
+ALSI/ALMI, equity, chart/hypothesis, and PB01 observations remain unverified.
+Current research remains unavailable after `OST_EXPORTS_EXPIRED`; 30 October
+data remains historical. M6 remains open.
+
+**Single next executable action:** at the confirmed idle boundary, the owner
+should focus the dedicated PowerShell console for PID 14968 (the console
+running `scripts\setup_viewpoint_collector.ps1`, parent of collector PID
+6472) and press **Ctrl+C once**. Proceed only after lifecycle records
+`EXITED`, `exit_reason=SETUP_INCOMPLETE`, `exit_code=1`, `error_type=null`,
+serving stage, and startup-authentication evidence; PID 6472 is absent, the
+heartbeat is `MISSING`, the collector lock is free, and no unresolved
+32-hex `.json` request remains. Then run once from the operational checkout:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+Stop on any failed gate. Do not log in, open another broker session, or
+terminate a process. See the [collector recovery result](../../m6/PROJECT_B_M6_COLLECTOR_RECOVERY_RESULT_2026-12-10.md)
+and [M6 acceptance](../../m6/M6_ACCEPTANCE.md).
+
 ## 10 December 2026, 10:40 SAST — legacy collector bootstrap tested
 
 The bounded operational check at 10:40 SAST still identifies PID 6472 as the

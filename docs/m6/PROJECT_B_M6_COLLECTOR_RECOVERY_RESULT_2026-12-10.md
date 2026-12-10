@@ -1,5 +1,59 @@
 # Project B M6 collector recovery result — 10 December 2026
 
+## 10:58 SAST — selective payload promoted; runtime transition pending
+
+Operational `master` was fast-forwarded from
+`20a7390400f1abb7a364fbfc366d3ef45aa81b6c` to
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. The pre-promotion rollback
+bundle contains the complete `20a7390` history and passed Git bundle
+verification; it is stored privately at
+`%LOCALAPPDATA%\JSE-M6-activation\20261210T1053SAST-collector-release\operational-master-20a7390.bundle`
+(SHA-256
+`79A60A53020652A56CBF1380C9959DEA09367480ABAD5B61D029DFBBAD9246E8`).
+The selective payload changes
+`application/strategy_radar/viewpoint_collector.py`,
+`application/strategy_radar/viewpoint_maintenance.py`,
+`application/strategy_radar/viewpoint_supervisor.py`,
+`scripts/maintain_viewpoint_collector.ps1`, the focused collector/browser/
+recovery tests, and the M6 release/recovery records.
+
+**Implementation:** complete; candidate evidence remains 45 focused tests,
+54/54 protected artifacts, Python compilation, PowerShell parsing and
+`git diff --check`. No code changed in this turn, so those suites were not
+repeated.
+
+**Operational status:** release files are on disk, but the live collector
+still has the pre-promotion `20a7390` code in memory. The process chain is
+PowerShell PID 14968 (`setup_viewpoint_collector.ps1`) → venv Python PID
+32032 → collector PID 6472. The latest persisted supervisor event at 10:55:08
+SAST reports `OWNER_RUNNING`, fresh heartbeat, owner `RUNNING`, and
+authentication verified only at startup; the final probe found zero
+unresolved UUID request files. Task Scheduler reported Ready, result 0, and
+next run 11:00 SAST. The task result is not used as a substitute for the
+supervisor event. Computer Use rejected access to the PowerShell console under
+its built-in safety policy, so no key, browser input, process control or
+restart was sent.
+
+**Native verification:** incomplete. No fresh ALSI/ALMI or equity capture,
+chart refresh, hypothesis consumption, or validated PB01 snapshot was
+established. The last portfolio attempt remains
+`UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; current research remains
+unavailable after `OST_EXPORTS_EXPIRED`. The 30 October dataset is historical.
+M6 remains open.
+
+**Single next executable action:** the owner should focus the dedicated
+PowerShell console for PID 14968, press **Ctrl+C once** at a verified idle
+boundary, and confirm the legacy-exit lifecycle, absent PID/heartbeat,
+released lock, and empty unresolved UUID-request queue. Then run once from
+operational master:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+The console was inaccessible through the approved UI path; this is the one
+owner action, not a request for another login or data export.
+
 ## Outcome
 
 The legacy collector maintenance bootstrap is implemented and tested in the
@@ -47,14 +101,16 @@ scheduled-task change occurred. The dedicated collector console was not
 accessible through the approved computer-use path; no console input, control
 event, or process termination was attempted.
 
-## Status and limitation
+## Status and limitation at 10:40 SAST
+
+The status below is the 10:40 checkpoint and is superseded by the 10:58
+operational promotion and runtime evidence above.
 
 - **Implementation:** complete.
 - **Synthetic browser verification:** complete.
-- **Operational activation:** pending the one-time graceful release of the
-  legacy collector from its dedicated console. Operational remains clean at
-  `20a7390400f1abb7a364fbfc366d3ef45aa81b6c`; the maintenance script is not
-  installed there.
+- **Operational activation at 10:40:** pending. At that time, operational
+  master was `20a7390400f1abb7a364fbfc366d3ef45aa81b6c` and the maintenance
+  script was not installed. Current on-disk/runtime status is recorded above.
 - **Native verification:** incomplete. Fresh ALSI/ALMI, equity continuity,
   chart refresh, hypothesis consumption, and validated PB01 remain unverified.
 - **Current research:** unavailable after `OST_EXPORTS_EXPIRED`; retained
