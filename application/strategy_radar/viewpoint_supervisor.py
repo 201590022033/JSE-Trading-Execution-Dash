@@ -246,7 +246,7 @@ def _launch_setup(root, log_path):
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_handle = log_path.open('ab')
     try:
-        flags = getattr(subprocess, 'CREATE_NEW_CONSOLE', 0) if os.name == 'nt' else 0
+        flags = _setup_creation_flags()
         process = subprocess.Popen(
             [powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass',
              '-File', str(setup_script)],
@@ -257,6 +257,29 @@ def _launch_setup(root, log_path):
     finally:
         log_handle.close()
     return process.pid
+
+
+def _setup_creation_flags():
+    """Keep the redirected setup helper out of the user's visible desktop."""
+    return getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0
+
+
+def supervisor_exit_code(result):
+    """Expose blocked and failed runs to Task Scheduler instead of returning success."""
+    state = result.get('state') if isinstance(result, dict) else None
+    failed_states = {
+        'START_FAILED',
+        'SUPERVISOR_STATE_INVALID',
+        'SUPERVISOR_LOCK_UNAVAILABLE',
+        'OWNER_LOCK_UNAVAILABLE',
+        'BROWSER_STATE_UNAVAILABLE',
+        'DEDICATED_PROFILE_IN_USE',
+        'BROKER_SESSION_UNCERTAIN',
+        'AUTHENTICATION_OR_PANEL_UNVERIFIED',
+        'MAINTENANCE_RELEASE_UNCONFIRMED',
+        'DAILY_ATTEMPT_LIMIT',
+    }
+    return 2 if state in failed_states else 0
 
 
 def _supervise(root, now, owner_probe, browser_probe, launcher):
@@ -609,7 +632,7 @@ def main():
     print(json.dumps(result, sort_keys=True))
     if args.maintenance_restart:
         return 0 if result.get('state') == 'MAINTENANCE_RESTART_VERIFIED' else 2
-    return 2 if result.get('state') == 'START_FAILED' else 0
+    return supervisor_exit_code(result)
 
 
 if __name__ == '__main__':

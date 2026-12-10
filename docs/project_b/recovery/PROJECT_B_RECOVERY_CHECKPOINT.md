@@ -1,4 +1,35 @@
-# Current Project B recovery checkpoint — 9 December 2026
+# Current Project B recovery checkpoint — 10 December 2026
+
+## 10 December 2026, 12:41 SAST — isolated supervisor diagnostics package
+
+On `codex/project-b-takeover-20261210`, the first isolated recovery package
+removes the visible PowerShell console flag from the ViewPoint setup helper
+(its output was already redirected to the startup log) and maps blocked
+supervisor states such as `DAILY_ATTEMPT_LIMIT` to a non-zero scheduled-task
+result. Five focused supervisor tests pass. This code is not yet deployed.
+
+The operational dashboard was rechecked at 12:41 SAST: `/health` is `ok`,
+loaded revision `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, `SHADOW`, live
+execution false, and PostgreSQL `localhost:5433/trading`. Collector
+authentication remains `UNVERIFIED` and heartbeat `MISSING`. No operational
+process, task, database, or broker session was changed. The desktop launch
+cause is bounded: the app opened two setup helpers before reaching its daily
+attempt limit; no further setup launch occurred after the limit, and the exact
+actor behind the collector's `TargetClosedError` remains unknown. At 12:42,
+the supervisor task's last run was 12:40:40 with scheduler result `0`, while
+its persisted state was `DAILY_ATTEMPT_LIMIT` (2 automatic attempts); the
+candidate exit-code correction is not live yet.
+
+Result: [`PROJECT_B_TAKEOVER_RESULT_2026-12-10.md`](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+
+**Single next executable task:** add and test a dashboard-visible, one-shot
+failed-collector recovery request that preserves the daily automatic attempt
+count, requires the dedicated profile and request queue to be clear, and
+cannot launch a second collector owner.
+
+---
+
+# Prior Project B recovery checkpoint — 9 December 2026
 
 ## 9 December 2026, 18:30 SAST — targeted release deployed
 
