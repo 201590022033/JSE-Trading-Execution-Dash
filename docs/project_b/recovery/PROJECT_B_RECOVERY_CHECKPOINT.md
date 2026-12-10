@@ -1,5 +1,37 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 11:37 SAST — scheduled restart failed before authentication
+
+The collector PID 6472 exited with lifecycle `COLLECTOR_ERROR` /
+`TargetClosedError` at 11:33:28 SAST, stage `serve chart requests`, exit
+code 1. This is not the documented `SETUP_INCOMPLETE` graceful legacy exit.
+The installed maintenance command was not run and no maintenance marker was
+written.
+
+At 11:35:01 the existing supervisor observed owner `FREE`, heartbeat
+`MISSING`, and recorded `START_REQUIRED`; it launched through the normal
+setup path. The new collector PID 6160 reached `STARTING` / `open dedicated
+browser`, authentication `UNVERIFIED`, then exited at 11:37:03 SAST with
+`COLLECTOR_ERROR` / `TargetClosedError` at stage `OST launch`. The bounded
+startup log displayed a sign-in prompt; no credentials were entered. At
+11:37:12 the process was absent, heartbeat missing, UUID queue empty, and
+maintenance marker absent. The Task Scheduler result 0 indicates its
+supervisor action ran, not successful collector startup; next scheduled run
+is 11:40:40.
+
+The on-disk/published release remains `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`.
+Runtime activation and normal authentication are **not verified**. No native
+bars, equity continuity, chart/hypothesis refresh, or validated PB01 snapshot
+is established. The last portfolio result remains
+`UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; research remains
+unavailable after `OST_EXPORTS_EXPIRED`. M6 remains open.
+
+**Single next executable action:** do not run the maintenance script against
+this `COLLECTOR_ERROR` lifecycle or repeat a login. At the next eligible
+existing supervisor run, inspect its single receipt for authenticated
+`PANEL_VERIFIED` startup; stop if startup again fails or requests sign-in.
+Do not start a competing collector or change the schedule.
+
 ## 10 December 2026, 11:26 SAST — no permitted automatic legacy shutdown
 
 The published operational revision remains

@@ -1,5 +1,35 @@
 # Project B M6 collector recovery result — 10 December 2026
 
+## 11:37 SAST — supervisor relaunch failed; activation remains incomplete
+
+The old collector PID 6472 exited at 11:33:28 SAST with
+`COLLECTOR_ERROR` / `TargetClosedError`, exit code 1. The lifecycle did not
+meet the required legacy-release condition (`SETUP_INCOMPLETE`, null error),
+so the installed maintenance command was not run.
+
+At 11:35:01 the existing scheduled supervisor saw the owner lock free and
+heartbeat missing, then launched its normal setup path (launcher PID 62500,
+collector PID 6160). The new process remained `STARTING` with authentication
+`UNVERIFIED`; it exited at 11:37:03 during `OST launch` with
+`TargetClosedError`. Its bounded startup log displayed a sign-in prompt; no
+credentials were entered. At 11:37:12 the process and heartbeat were absent,
+the UUID queue was empty, and no maintenance marker existed. The 11:35
+scheduled-task result 0 did not indicate successful startup; the next task
+run is 11:40:40 SAST.
+
+**Status:** implementation and synthetic verification remain complete.
+Operational release is published, but runtime activation and normal
+authentication are unverified. Fresh ALSI/ALMI bars, equity continuity,
+dashboard chart refresh, hypothesis consumption and a validated PB01 snapshot
+remain incomplete. Current research remains unavailable after
+`OST_EXPORTS_EXPIRED`. M6 remains open.
+
+**Single next executable action:** inspect one receipt from the existing
+supervisor at its next eligible run. Do not call the maintenance command for
+the failed lifecycle, make another login attempt, or start a competing
+collector. If the receipt again reports an authentication/OST-launch failure,
+stop without further retries.
+
 ## 11:26 SAST — automatic transition is unsupported under current restrictions
 
 Operational master is published at

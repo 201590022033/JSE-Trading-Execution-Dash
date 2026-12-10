@@ -2,6 +2,31 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026, 11:37 SAST — automatic restart did not verify authentication
+
+The existing supervisor observed the legacy owner free and launched one normal
+collector startup. The new process exited at `OST launch` with
+`TargetClosedError` while authentication was `UNVERIFIED`; its startup log
+displayed a sign-in prompt. No credentials were entered. The original owner
+also exited with `COLLECTOR_ERROR` / `TargetClosedError`, not the required
+graceful legacy-exit receipt. The maintenance command was therefore not run.
+At the last probe, both process and heartbeat were absent and the UUID queue
+was empty. No authenticated collector is verified.
+
+| Requirement | Status |
+|---|---|
+| Selective release on operational master | Complete and published at `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. |
+| Corrected collector runtime | Incomplete; scheduled startup ended with `TargetClosedError` before authentication. |
+| Native ALSI/ALMI and equity | Incomplete; last futures receipts failed; no fresh successful observations. |
+| Native PB01 | Incomplete; `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. |
+| Research inputs | Unavailable after `OST_EXPORTS_EXPIRED`; retained 30 October data is historical. |
+| Overall M6 acceptance | Open. |
+
+**Single next executable action:** inspect the next eligible existing
+supervisor receipt once. Do not run maintenance against the failed lifecycle,
+repeat login, or start a competing collector; stop if the supervisor requires
+sign-in.
+
 ## 10 December 2026, 11:26 SAST — runtime activation blocked at legacy exit
 
 Operational master is published at

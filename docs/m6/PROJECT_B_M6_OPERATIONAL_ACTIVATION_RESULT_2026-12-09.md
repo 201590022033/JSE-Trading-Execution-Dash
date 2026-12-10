@@ -1,5 +1,25 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 11:37 SAST — automatic restart ended at OST launch
+
+The collector PID 6472 exited with `COLLECTOR_ERROR` /
+`TargetClosedError` (exit code 1), not the guarded graceful legacy-exit
+state. The maintenance command was not run. The existing supervisor then
+launched one normal start at 11:35:01; new collector PID 6160 was
+`STARTING`/`UNVERIFIED` and exited at 11:37:03 with `TargetClosedError` at
+`OST launch`. The startup log displayed a sign-in prompt, but no credentials
+were entered.
+
+At 11:37:12, no collector process, heartbeat, queued UUID request, or
+maintenance marker was present. Task Scheduler’s 0 result at 11:35:35
+indicates task completion only, not collector readiness. Runtime activation,
+normal authentication, native futures/equity verification and PB01 remain
+incomplete. Current research remains unavailable; M6 remains open.
+
+**Single next executable action:** inspect one receipt at the next eligible
+existing supervisor run. Do not run the maintenance command against this
+failed lifecycle, repeat authentication, or create another collector.
+
 ## 10 December 2026, 11:26 SAST — no safe automated shutdown path
 
 The operational release remains published at
