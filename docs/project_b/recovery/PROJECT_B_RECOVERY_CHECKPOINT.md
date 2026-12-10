@@ -36,6 +36,35 @@ the established release and maintenance path, then verify the next naturally
 scheduled native 30-minute ALSI/ALMI receipt through storage, API and chart.
 Do not request another login, manual CSV, recapture or screenshot.
 
+## 10 December 2026, 15:44 SAST — maintenance restart guard separated
+
+The first controlled operational maintenance invocation returned
+`DAILY_ATTEMPT_LIMIT` before changing the collector marker or stopping the
+healthy owner. Read-only checks confirmed the existing collector PID remained
+`PANEL_VERIFIED` with a fresh heartbeat, no queued request and the authenticated
+collector state intact. Operational `/health` remained on loaded revision
+`ca12be520e68e5b8ba7eef4e0e009cba52db5181`; the code promoted moments earlier
+was not yet active in either process.
+
+The cause was confirmed in the supervisor: an explicit, graceful maintenance
+restart shared the two-start automatic failure budget. The isolated fix now
+uses a distinct one-per-day maintenance counter and request ID, preserves the
+automatic attempt count, requires the existing verified owner and cooldown,
+checks the drain/queue/profile conditions, and prevents a second launch while
+startup is in progress. **90 focused tests** and the **2,558-test full offline
+suite (five skipped)** passed. Python compilation and `git diff --check` also
+passed. Overall M6 remains open; no native 30-minute capture has yet been
+received.
+
+See the [updated native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md),
+[ADR 0107](../../adr/0107-bounded-operator-maintenance-restart.md), and
+[M6 acceptance review](../../m6/M6_ACCEPTANCE.md).
+
+**Single next executable task:** promote the maintenance-guard correction,
+then invoke the guarded collector maintenance and dashboard restart once and
+verify the next naturally scheduled native 30-minute receipt end to end. Keep
+the automatic retry counter, authenticated session and market data intact.
+
 ## 10 December 2026, 14:32 SAST — third automatic slot repeats selector failure
 
 The next natural slot (`bar:2026-12-10T12:25:00Z`) exhausted all three

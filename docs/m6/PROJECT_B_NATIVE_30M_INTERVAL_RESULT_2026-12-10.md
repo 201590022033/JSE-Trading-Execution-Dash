@@ -28,6 +28,7 @@ not establish a native 30-minute export or current market data.
 ## Changed files
 
 - `application/strategy_radar/viewpoint_collector.py`
+- `application/strategy_radar/viewpoint_supervisor.py`
 - `application/strategy_radar/viewpoint_export_coord.py`
 - `project_b_futures_store.py`
 - `project_b_paper.py`
@@ -39,14 +40,16 @@ not establish a native 30-minute export or current market data.
 - `test_viewpoint_collector.py`
 - `test_viewpoint_recovery.py`
 - `docs/adr/0106-native-viewpoint-futures-interval.md`
+- `docs/adr/0107-bounded-operator-maintenance-restart.md`
 - `docs/m6/M6_ACCEPTANCE.md`
+- `docs/m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md`
 - `docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md`
 
 ## Verification
 
 - Focused ViewPoint collector, recovery, replay and revision-timeline tests:
-  **89 passed**.
-- Full offline suite: **2,557 passed, five skipped**.
+  **90 passed** after the maintenance guard correction.
+- Full offline suite after the complete code change: **2,558 passed, five skipped**.
 - Fresh headless Edge integrated terminal journey: passed; no page errors,
   unexpected HTTP errors, request failures or external requests; source-store
   hash unchanged.
@@ -56,6 +59,25 @@ not establish a native 30-minute export or current market data.
   `ca12be520e68e5b8ba7eef4e0e009cba52db5181`; collector lifecycle
   `PANEL_VERIFIED` with a fresh heartbeat. These are runtime observations, not
   activation of this development change.
+
+## Maintenance guard found during controlled promotion
+
+After the reviewed 30-minute candidate was pushed to operational master, the
+established maintenance command returned `DAILY_ATTEMPT_LIMIT` before writing
+a maintenance request or stopping the collector. A read-only recheck confirmed
+that the same collector PID remained `PANEL_VERIFIED` with a fresh heartbeat,
+and the dashboard still served its earlier loaded revision. No authenticated
+browser or market feed was disconnected.
+
+The guard incorrectly used the automatic two-start budget for a deliberate
+maintenance transition. ADR 0107 now gives explicit maintenance its own
+one-per-day counter and request identity. Automatic attempts are neither reset
+nor incremented; existing process, heartbeat, cooldown, profile, queue and
+graceful-release checks remain. A restart already in progress cannot be
+launched twice. The follow-up focused suite passed **90 tests** and the full
+offline suite passed **2,558 tests with five skipped**. Python compilation and
+`git diff --check` also passed. The operational recheck is pending this
+follow-up promotion.
 
 ## Limits and status
 
@@ -68,7 +90,8 @@ publication-delay semantics remain unverified. Equity collection, manual-only
 broker submission and the operational authenticated session are preserved.
 M3/M4 gates and overall M6 remain open.
 
-**Single next executable task:** selectively promote this reviewed candidate
-through the established operational release and maintenance path, then verify
-the next naturally scheduled 30-minute ALSI/ALMI receipt through store, API and
-chart without asking for another login, export or screenshot.
+**Single next executable task:** promote the maintenance-guard correction with
+the native 30-minute collector change, run the existing graceful maintenance
+and dashboard restart controls once, then verify a naturally scheduled
+30-minute ALSI/ALMI receipt through store, API and chart without asking for
+another login, export or screenshot.

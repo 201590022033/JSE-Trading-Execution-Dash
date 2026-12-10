@@ -26,9 +26,18 @@ M3/M4 acceptance and overall M6 remain open.
 See the [native interval result](PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md),
 [ADR 0106](../adr/0106-native-viewpoint-futures-interval.md), and the
 [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
-The next action is selective operational promotion through the established
-release and collector-maintenance controls, followed by verification of a
-naturally scheduled native 30-minute receipt.
+
+The first controlled maintenance invocation returned `DAILY_ATTEMPT_LIMIT`
+before touching the running collector. The healthy owner, fresh heartbeat and
+operational dashboard were read-only verified afterward. This exposed that the
+automatic two-start budget also gated a deliberate maintenance restart. The
+isolated follow-up adds a separate one-per-day planned-maintenance allowance,
+preserving the automatic attempt counter, process identity checks, graceful
+drain, profile checks and one-launch limit; see [ADR 0107](../adr/0107-bounded-operator-maintenance-restart.md).
+Ninety focused recovery/data-path tests pass. This correction is not yet
+operationally active; the same controlled maintenance and dashboard restart
+must be rerun after promotion, followed by a naturally scheduled native
+30-minute receipt.
 
 ## 10 December 2026 — controlled takeover release
 

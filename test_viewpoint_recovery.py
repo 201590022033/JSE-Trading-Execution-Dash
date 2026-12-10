@@ -25,6 +25,7 @@ from application.strategy_radar.viewpoint_export_coord import (
     validate_futures_download,
 )
 from application.strategy_radar.viewpoint_supervisor import (
+    MAX_START_ATTEMPTS_PER_DAY,
     _browser_process_state,
     _collector_owner_state,
     request_maintenance_restart,
@@ -328,7 +329,8 @@ class CollectorSupervisorTests(unittest.TestCase):
             'exit_code': 0,
             'exit_reason': 'MAINTENANCE_REQUESTED',
         }
-        state = {'date_sast': NOW.astimezone(SAST).date().isoformat(), 'attempts': 1}
+        state = {'date_sast': NOW.astimezone(SAST).date().isoformat(),
+                 'attempts': MAX_START_ATTEMPTS_PER_DAY}
         self.assertEqual(
             startup_decision(
                 owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
@@ -336,6 +338,28 @@ class CollectorSupervisorTests(unittest.TestCase):
                 maintenance_phase='REQUESTED',
             ),
             'START_REQUIRED',
+        )
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+                maintenance_phase='RESTARTING',
+                maintenance_launch_started_at_utc=NOW.isoformat(),
+            ),
+            'MAINTENANCE_START_PENDING',
+        )
+        lifecycle.update(
+            started_at_utc=(NOW + timedelta(seconds=1)).isoformat(),
+            state='EXITED',
+        )
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+                maintenance_phase='RESTARTING',
+                maintenance_launch_started_at_utc=NOW.isoformat(),
+            ),
+            'MAINTENANCE_RESTART_FAILED',
         )
         lifecycle['exit_reason'] = 'COLLECTOR_STOPPED_CLEANLY'
         self.assertEqual(
@@ -397,6 +421,14 @@ class CollectorSupervisorTests(unittest.TestCase):
             lifecycle = json.loads(lifecycle_path.read_text(encoding='utf-8'))
             lifecycle['process_id'] = 123
             lifecycle_path.write_text(json.dumps(lifecycle), encoding='utf-8')
+            state_path = folder / 'viewpoint-supervisor-state.json'
+            state_path.write_text(json.dumps({
+                'schema': 'viewpoint-supervisor-state-v1',
+                'date_sast': now.astimezone(SAST).date().isoformat(),
+                'attempts': MAX_START_ATTEMPTS_PER_DAY,
+                'failed_recovery_attempts': 1,
+                'last_start_at_utc': (now - timedelta(hours=1)).isoformat(),
+            }), encoding='utf-8')
             owner_calls = []
             launches = []
 
@@ -445,6 +477,9 @@ class CollectorSupervisorTests(unittest.TestCase):
             self.assertEqual(result['state'], 'MAINTENANCE_RESTART_VERIFIED')
             self.assertEqual(result['process_id'], 456)
             self.assertEqual(len(launches), 1)
+            final_state = json.loads(state_path.read_text(encoding='utf-8'))
+            self.assertEqual(final_state['attempts'], MAX_START_ATTEMPTS_PER_DAY)
+            self.assertEqual(final_state['maintenance_restarts_today'], 1)
 
     def test_maintenance_restart_bootstraps_verified_legacy_owner_release(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -510,6 +545,45 @@ class CollectorSupervisorTests(unittest.TestCase):
             self.assertEqual(result['state'], 'MAINTENANCE_RESTART_VERIFIED')
             self.assertEqual(result['process_id'], 456)
             self.assertEqual(len(launches), 1)
+
+    def test_maintenance_restart_daily_quota_preserves_running_owner(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'runtime/local-swing-data/strategy-radar'
+            queue = folder / 'viewpoint-requests'
+            queue.mkdir(parents=True)
+            heartbeat = queue / 'heartbeat'
+            heartbeat.write_text('collector-owned', encoding='utf-8')
+            now = datetime.now(timezone.utc)
+            os.utime(heartbeat, (now.timestamp(), now.timestamp()))
+            _record_collector_lifecycle(
+                folder, state='PANEL_VERIFIED', stage='serve chart requests',
+                started_at_utc=(now - timedelta(hours=1)).isoformat(),
+                broker_authentication_state='VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+            )
+            lifecycle_path = folder / 'viewpoint-collector-lifecycle.json'
+            lifecycle = json.loads(lifecycle_path.read_text(encoding='utf-8'))
+            lifecycle['process_id'] = 123
+            lifecycle_path.write_text(json.dumps(lifecycle), encoding='utf-8')
+            state_path = folder / 'viewpoint-supervisor-state.json'
+            state_path.write_text(json.dumps({
+                'schema': 'viewpoint-supervisor-state-v1',
+                'date_sast': now.astimezone(SAST).date().isoformat(),
+                'attempts': MAX_START_ATTEMPTS_PER_DAY,
+                'maintenance_restarts_today': 1,
+                'last_start_at_utc': (now - timedelta(hours=1)).isoformat(),
+            }), encoding='utf-8')
+            launches = []
+            result = request_maintenance_restart(
+                root,
+                owner_probe=lambda _path: 'RUNNING',
+                browser_probe=lambda _profile: 'NONE',
+                launcher=lambda *_: launches.append(True),
+                process_probe=lambda _pid: 'COLLECTOR_PROCESS_VERIFIED',
+            )
+            self.assertEqual(result['state'], 'DAILY_MAINTENANCE_RESTART_LIMIT')
+            self.assertEqual(launches, [])
+            self.assertIsNone(read_maintenance_marker(folder))
 
     def test_maintenance_restart_rejects_unverified_legacy_release_or_pending_request(self):
         for pending_request in (False, True):

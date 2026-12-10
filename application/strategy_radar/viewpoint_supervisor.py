@@ -26,6 +26,7 @@ STARTUP_GRACE_SECONDS = 600
 RESTART_COOLDOWN_SECONDS = 1800
 MAX_START_ATTEMPTS_PER_DAY = 2
 MAX_FAILED_RECOVERIES_PER_DAY = 1
+MAX_MAINTENANCE_RESTARTS_PER_DAY = 1
 SAST = ZoneInfo('Africa/Johannesburg')
 
 
@@ -58,6 +59,7 @@ def _same_sast_day(value, now):
 
 def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle, now,
                      maintenance_phase=None, maintenance_release_confirmed=False,
+                     maintenance_launch_started_at_utc=None,
                      failed_recovery_requested=False):
     """Return a safe one-shot action; authentication is never inferred from a process."""
     if owner_state == 'RUNNING':
@@ -71,6 +73,19 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
     if browser_state == 'BROKER_SESSION_UNCERTAIN':
         return 'BROKER_SESSION_UNCERTAIN'
 
+    if maintenance_phase == 'RESTARTING':
+        launch_started = _timestamp(maintenance_launch_started_at_utc)
+        if launch_started is None:
+            return 'MAINTENANCE_RESTART_STATE_UNAVAILABLE'
+        lifecycle_started = _timestamp((lifecycle or {}).get('started_at_utc'))
+        if lifecycle_started is None or lifecycle_started <= launch_started:
+            return 'MAINTENANCE_START_PENDING'
+        if lifecycle.get('state') == 'STARTING':
+            return 'START_PENDING'
+        if lifecycle.get('state') == 'EXITED':
+            return 'MAINTENANCE_RESTART_FAILED'
+        return 'MAINTENANCE_START_PENDING'
+
     maintenance_released = bool(
         maintenance_phase == 'REQUESTED' and lifecycle
         and lifecycle.get('state') == 'EXITED'
@@ -79,6 +94,11 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
     )
     if maintenance_phase == 'REQUESTED' and not maintenance_released:
         return 'MAINTENANCE_RELEASE_UNCONFIRMED'
+
+    # A verified owner-authorised maintenance release is a separate, bounded
+    # start class. It must not be blocked by the automatic failure retry cap.
+    if maintenance_released:
+        return 'START_REQUIRED'
 
     if (lifecycle and lifecycle.get('state') == 'EXITED'
             and lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
@@ -115,8 +135,6 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
         started = _timestamp(lifecycle.get('started_at_utc'))
         if started and (now.astimezone(timezone.utc) - started).total_seconds() < STARTUP_GRACE_SECONDS:
             return 'START_PENDING'
-    if maintenance_phase == 'RESTARTING' or maintenance_released:
-        return 'START_REQUIRED'
     return 'START_REQUIRED'
 
 
@@ -265,6 +283,9 @@ def failed_collector_recovery_status(root=ROOT, *, now=None):
         attempts = state.get('attempts', 0) if state.get('date_sast') == today else 0
         recoveries = (state.get('failed_recovery_attempts', 0)
                       if state.get('date_sast') == today else 0)
+        maintenance_restarts = (
+            state.get('maintenance_restarts_today', 0)
+            if state.get('date_sast') == today else 0)
         return {
             'state': lifecycle.get('state', 'UNKNOWN'),
             'exit_reason': lifecycle.get('exit_reason'),
@@ -276,6 +297,7 @@ def failed_collector_recovery_status(root=ROOT, *, now=None):
             'last_supervisor_state': state.get('last_state', 'UNKNOWN'),
             'automatic_attempts_today': attempts,
             'failed_recovery_attempts_today': recoveries,
+            'maintenance_restarts_today': maintenance_restarts,
             'pending_requests': _pending_request_count(folder),
             'maintenance_phase': marker.get('phase') if marker else None,
             'recovery_request_state': marker.get('state') if marker and str(
@@ -440,6 +462,10 @@ def supervisor_exit_code(result):
         'AUTHENTICATION_OR_PANEL_UNVERIFIED',
         'MAINTENANCE_RELEASE_UNCONFIRMED',
         'DAILY_ATTEMPT_LIMIT',
+        'DAILY_MAINTENANCE_RESTART_LIMIT',
+        'MAINTENANCE_RESTART_STATE_UNAVAILABLE',
+        'MAINTENANCE_RESTART_FAILED',
+        'MAINTENANCE_RESTART_BLOCKED_PENDING_REQUESTS',
         'FAILED_RECOVERY_BLOCKED_PENDING_REQUESTS',
         'FAILED_RECOVERY_REQUEST_INVALID',
         'FAILED_RECOVERY_STATE_UNAVAILABLE',
@@ -482,6 +508,17 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         }
         _write_event(folder, event)
         return event
+    maintenance_restarts = state.get('maintenance_restarts_today', 0)
+    if type(maintenance_restarts) is not int or maintenance_restarts < 0:
+        event = {
+            'schema': 'viewpoint-supervisor-event-v1',
+            'checked_at_utc': now.astimezone(timezone.utc).isoformat(),
+            'state': 'SUPERVISOR_STATE_INVALID',
+            'error_type': 'ValueError',
+            'broker_authentication_state': 'UNVERIFIED',
+        }
+        _write_event(folder, event)
+        return event
     owner_state = owner_probe(folder / 'viewpoint-collector.lock')
     heartbeat = heartbeat_state(heartbeat_path, now)
     pending_requests = _pending_request_count(folder)
@@ -500,28 +537,41 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         and pending_requests == 0
         and _failed_recovery_request_valid(maintenance, lifecycle, state, now)
     )
+    legacy_release_confirmed = bool(
+        maintenance and maintenance.get('state') == 'LEGACY_OWNER_RELEASED'
+        and lifecycle and type(lifecycle.get('process_id')) is int
+        and lifecycle.get('process_id') > 0
+        and maintenance.get('collector_process_id') == lifecycle.get('process_id')
+        and lifecycle.get('state') == 'EXITED'
+        and lifecycle.get('exit_code') == 1
+        and lifecycle.get('exit_reason') == 'SETUP_INCOMPLETE'
+        and lifecycle.get('error_type') is None
+        and str(lifecycle.get('stage', '')).startswith('serve')
+        and lifecycle.get('broker_authentication_state')
+        == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+    )
+    maintenance_released = bool(
+        maintenance and maintenance.get('phase') == 'REQUESTED'
+        and lifecycle and lifecycle.get('state') == 'EXITED'
+        and (lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'
+             or legacy_release_confirmed)
+    )
     action = startup_decision(
         owner_state=owner_state, browser_state=browser_state, heartbeat=heartbeat,
         state=state, lifecycle=lifecycle, now=now,
         maintenance_phase=maintenance.get('phase') if maintenance else None,
         failed_recovery_requested=failed_recovery_requested,
-        maintenance_release_confirmed=bool(
-            maintenance and maintenance.get('state') == 'LEGACY_OWNER_RELEASED'
-            and lifecycle and type(lifecycle.get('process_id')) is int
-            and lifecycle.get('process_id') > 0
-            and maintenance.get('collector_process_id') == lifecycle.get('process_id')
-            and lifecycle.get('state') == 'EXITED'
-            and lifecycle.get('exit_code') == 1
-            and lifecycle.get('exit_reason') == 'SETUP_INCOMPLETE'
-            and lifecycle.get('error_type') is None
-            and str(lifecycle.get('stage', '')).startswith('serve')
-            and lifecycle.get('broker_authentication_state')
-            == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+        maintenance_release_confirmed=legacy_release_confirmed,
+        maintenance_launch_started_at_utc=(
+            maintenance.get('launched_at_utc') if maintenance
+            and maintenance.get('phase') == 'RESTARTING' else None
         ),
     )
     if (_failed_recovery_request_valid(maintenance, lifecycle, state, now)
             and pending_requests > 0):
         action = 'FAILED_RECOVERY_BLOCKED_PENDING_REQUESTS'
+    if maintenance_released and pending_requests > 0:
+        action = 'MAINTENANCE_RESTART_BLOCKED_PENDING_REQUESTS'
     event = {
         'schema': 'viewpoint-supervisor-event-v1',
         'checked_at_utc': now.astimezone(timezone.utc).isoformat(),
@@ -544,7 +594,10 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
     today = now.astimezone(SAST).date().isoformat()
     if state.get('date_sast') != today:
         state = {'schema': 'viewpoint-supervisor-state-v1',
-                 'date_sast': today, 'attempts': 0}
+                 'date_sast': today, 'attempts': 0,
+                 'failed_recovery_attempts': 0,
+                 'maintenance_restarts_today': 0}
+    state.setdefault('maintenance_restarts_today', 0)
     state['last_checked_at_utc'] = event['checked_at_utc']
     state['last_state'] = action
 
@@ -611,17 +664,24 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
             return event
 
     if action == 'START_REQUIRED':
-        maintenance_restart = bool(
-            maintenance and maintenance.get('phase') in {'REQUESTED', 'RESTARTING'}
-        )
+        maintenance_restart = maintenance_released
         if maintenance_restart:
+            if (maintenance.get('request_id')
+                    != state.get('maintenance_request_id')
+                    or state.get('maintenance_restarts_today', 0) < 1):
+                event['state'] = 'MAINTENANCE_RESTART_STATE_UNAVAILABLE'
+                state['last_state'] = event['state']
+                atomic_json(state_path, state)
+                _write_event(folder, event)
+                return event
             maintenance.update(
                 phase='RESTARTING',
                 state='RESTARTING',
                 restart_started_at_utc=event['checked_at_utc'],
             )
             write_maintenance_marker(folder, maintenance)
-        state['attempts'] += 1
+        else:
+            state['attempts'] += 1
         state['last_start_at_utc'] = event['checked_at_utc']
         state['last_start_process_id'] = None
         atomic_json(state_path, state)
@@ -644,6 +704,13 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         state['last_start_process_id'] = process_id
         event['launched_process_id'] = process_id
         event['maintenance_restart'] = maintenance_restart
+        if maintenance_restart:
+            maintenance.update(
+                state='STARTING',
+                launch_process_id=process_id,
+                launched_at_utc=event['checked_at_utc'],
+            )
+            write_maintenance_marker(folder, maintenance)
     atomic_json(state_path, state)
     _write_event(folder, event)
     return event
@@ -727,7 +794,9 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
     except (OSError, ValueError, TypeError) as exc:
         return {'state': 'MAINTENANCE_STATE_INVALID', 'error_type': type(exc).__name__}
     if (not isinstance(state, dict) or type(state.get('attempts', 0)) is not int
-            or state.get('attempts', 0) < 0):
+            or state.get('attempts', 0) < 0
+            or type(state.get('maintenance_restarts_today', 0)) is not int
+            or state.get('maintenance_restarts_today', 0) < 0):
         return {'state': 'MAINTENANCE_STATE_INVALID', 'error_type': 'ValueError'}
     resume_existing_legacy_request = bool(
         owner_state == 'FREE' and existing
@@ -740,14 +809,19 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
         return {'state': 'MAINTENANCE_ALREADY_ACTIVE',
                 'phase': existing.get('phase')}
     today = current_time.astimezone(SAST).date().isoformat()
-    attempts = state.get('attempts', 0) if state.get('date_sast') == today else 0
-    if attempts >= MAX_START_ATTEMPTS_PER_DAY:
-        return {'state': 'DAILY_ATTEMPT_LIMIT'}
+    maintenance_restarts = (
+        state.get('maintenance_restarts_today', 0)
+        if state.get('date_sast') == today else 0)
+    if (maintenance_restarts >= MAX_MAINTENANCE_RESTARTS_PER_DAY
+            and not resume_existing_legacy_request):
+        return {'state': 'DAILY_MAINTENANCE_RESTART_LIMIT'}
     last_start = _timestamp(state.get('last_start_at_utc'))
     if (last_start and
             (current_time - last_start).total_seconds() < RESTART_COOLDOWN_SECONDS):
         return {'state': 'RESTART_COOLDOWN'}
 
+    request_id = (existing or {}).get('request_id') if resume_existing_legacy_request else None
+    request_id = request_id or os.urandom(16).hex()
     marker = (dict(existing) if resume_existing_legacy_request else {
         'schema': 'viewpoint-maintenance-v1',
         'requested_at_utc': current_time.isoformat(),
@@ -757,23 +831,79 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
         phase='REQUESTED',
         state=('REQUESTED' if owner_state == 'RUNNING'
                else 'LEGACY_OWNER_RELEASED'),
+        request_id=request_id,
     )
     if owner_state == 'FREE':
         marker['release_verified_at_utc'] = current_time.isoformat()
     try:
-        with request_admission_lock(folder):
-            existing = read_maintenance_marker(folder)
-            same_legacy_request = bool(
-                resume_existing_legacy_request and existing
-                and existing.get('phase') == 'REQUESTED'
-                and existing.get('state') in {'REQUESTED', 'RELEASE_TIMEOUT'}
-                and existing.get('collector_process_id') == lifecycle.get('process_id')
-            )
-            if (existing and existing.get('phase') in {'REQUESTED', 'RESTARTING'}
-                    and not same_legacy_request):
-                return {'state': 'MAINTENANCE_ALREADY_ACTIVE',
-                        'phase': existing.get('phase')}
-            write_maintenance_marker(folder, marker)
+        with process_lock(folder / 'viewpoint-supervisor.lock'):
+            with request_admission_lock(folder):
+                current = _read_json(state_path) or {
+                    'schema': 'viewpoint-supervisor-state-v1',
+                    'date_sast': today, 'attempts': 0,
+                    'failed_recovery_attempts': 0,
+                    'maintenance_restarts_today': 0,
+                }
+                existing = read_maintenance_marker(folder)
+                same_legacy_request = bool(
+                    resume_existing_legacy_request and existing
+                    and existing.get('phase') == 'REQUESTED'
+                    and existing.get('state') in {'REQUESTED', 'RELEASE_TIMEOUT'}
+                    and existing.get('collector_process_id') == lifecycle.get('process_id')
+                )
+                if (existing and existing.get('phase') in {'REQUESTED', 'RESTARTING'}
+                        and not same_legacy_request):
+                    return {'state': 'MAINTENANCE_ALREADY_ACTIVE',
+                            'phase': existing.get('phase')}
+                if (current.get('schema') not in (None, 'viewpoint-supervisor-state-v1')
+                        or type(current.get('attempts', 0)) is not int
+                        or current.get('attempts', 0) < 0
+                        or type(current.get('maintenance_restarts_today', 0)) is not int
+                        or current.get('maintenance_restarts_today', 0) < 0):
+                    return {'state': 'MAINTENANCE_STATE_INVALID', 'error_type': 'ValueError'}
+                today_count = (current.get('maintenance_restarts_today', 0)
+                               if current.get('date_sast') == today else 0)
+                request_already_counted = bool(
+                    same_legacy_request
+                    and current.get('date_sast') == today
+                    and current.get('maintenance_request_id') == request_id
+                )
+                if not request_already_counted:
+                    if today_count >= MAX_MAINTENANCE_RESTARTS_PER_DAY:
+                        return {'state': 'DAILY_MAINTENANCE_RESTART_LIMIT'}
+                    if current.get('date_sast') != today:
+                        current = {
+                            'schema': 'viewpoint-supervisor-state-v1',
+                            'date_sast': today,
+                            'attempts': 0,
+                            'failed_recovery_attempts': 0,
+                            'maintenance_restarts_today': 0,
+                        }
+                    current['maintenance_restarts_today'] = today_count + 1
+                    current['maintenance_request_id'] = request_id
+                if current.get('schema') is None:
+                    current['schema'] = 'viewpoint-supervisor-state-v1'
+                if current.get('date_sast') != today:
+                    current['date_sast'] = today
+                last_start = _timestamp(current.get('last_start_at_utc'))
+                if (last_start and (current_time - last_start).total_seconds()
+                        < RESTART_COOLDOWN_SECONDS):
+                    return {'state': 'RESTART_COOLDOWN'}
+                current['last_state'] = 'MAINTENANCE_REQUESTED'
+                atomic_json(state_path, current)
+                if (existing and str(existing.get('phase', '')).startswith('FAILED_RECOVERY_')
+                        and not same_legacy_request):
+                    _write_event(folder, {
+                        'schema': 'viewpoint-supervisor-event-v1',
+                        'checked_at_utc': current_time.isoformat(),
+                        'state': 'PRIOR_MAINTENANCE_MARKER_SUPERSEDED',
+                        'maintenance_phase': existing.get('phase'),
+                        'maintenance_state': existing.get('state'),
+                        'request_id': existing.get('request_id'),
+                        'broker_authentication_state': (
+                            lifecycle.get('broker_authentication_state', 'UNVERIFIED')),
+                    })
+                write_maintenance_marker(folder, marker)
     except TimeoutError:
         return {'state': 'REQUEST_ADMISSION_LOCK_TIMEOUT'}
     except (OSError, ValueError, TypeError) as exc:
@@ -790,17 +920,16 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
             browser_probe=browser_probe, launcher=launcher,
         )
         if not event.get('launched_process_id'):
-            if event.get('state') == 'OWNER_RUNNING':
-                return {'state': 'MAINTENANCE_START_IN_PROGRESS',
+            if event.get('state') not in {
+                    'OWNER_RUNNING', 'MAINTENANCE_START_PENDING', 'START_PENDING'}:
+                marker.update(
+                    phase='START_FAILED',
+                    state=event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
+                    failed_at_utc=datetime.now(timezone.utc).isoformat(),
+                )
+                write_maintenance_marker(folder, marker)
+                return {'state': event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
                         'maintenance_phase': event.get('maintenance_phase')}
-            marker.update(
-                phase='START_FAILED',
-                state=event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
-                failed_at_utc=datetime.now(timezone.utc).isoformat(),
-            )
-            write_maintenance_marker(folder, marker)
-            return {'state': event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
-                    'maintenance_phase': event.get('maintenance_phase')}
 
     if not legacy_owner_already_released:
         while monotonic() <= deadline:
@@ -814,9 +943,9 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
                     browser_probe=browser_probe, launcher=launcher,
                 )
                 if not event.get('launched_process_id'):
-                    if event.get('state') == 'OWNER_RUNNING':
-                        return {'state': 'MAINTENANCE_START_IN_PROGRESS',
-                                'maintenance_phase': event.get('maintenance_phase')}
+                    if event.get('state') in {
+                            'OWNER_RUNNING', 'MAINTENANCE_START_PENDING', 'START_PENDING'}:
+                        break
                     marker.update(
                         phase='START_FAILED',
                         state=event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
