@@ -2,6 +2,38 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026, 10:40 SAST — legacy restart bootstrap
+
+The selective release now includes a tested bootstrap for a collector process
+that predates marker-aware maintenance. The supervisor only resumes after a
+graceful exit is positively evidenced by the prior authenticated lifecycle,
+serving stage, absent process, missing heartbeat and empty unresolved-request
+queue; cooldown and daily-start limits still apply. The test suite also
+confirms that an unconfirmed exit remains blocked. Final recovery commit
+`2f7ee1818c65de3a663a591b04e1c78e57154b25` and candidate commit
+`dc311c520ad9166852fd564453e30742b6dec442` passed **45 focused tests** and
+**54/54 protected artifacts**.
+
+At 10:40 SAST the live collector was still PID 6472, `PANEL_VERIFIED`, with
+fresh heartbeat and zero unresolved requests. Its authentication state was
+verified at startup, not re-read during this check. No operational activation
+or restart occurred. Native futures/equity observations and validated PB01
+fields remain unavailable; current research remains missing after
+`OST_EXPORTS_EXPIRED`. **M6 remains open.**
+
+| Requirement | Status |
+|---|---|
+| Navigation and isolated synthetic browser | Implemented and focused-tested; native UI behavior not yet verified. |
+| Legacy owner release and supervised restart | Bootstrap implemented and tested; one graceful legacy-owner exit is still required. |
+| Operational activation | Pending; operational revision remains `20a7390`. |
+| Native ALSI/ALMI, equity, chart/hypothesis refresh, PB01 | Incomplete; no fresh native data or validated account snapshot. |
+| Current research inputs | Unavailable; retained 30 October data remains historical. |
+| Overall M6 acceptance | Open; operational and native evidence remain outstanding. |
+
+**Single next executable action:** gracefully release the dedicated legacy
+collector at an idle boundary, then run the updated maintenance script once
+from the operational checkout and verify its bounded startup result.
+
 ## 10 December 2026 — navigation and maintenance correction tested
 
 The isolated recovery candidate now handles the observed search-input

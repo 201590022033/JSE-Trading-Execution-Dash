@@ -1,5 +1,45 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 10:40 SAST — legacy owner bootstrap added
+
+The operational collector was checked once without interacting with its
+browser session: PID 6472 is still the expected collector, lifecycle
+`PANEL_VERIFIED`, supervisor `OWNER_RUNNING`, heartbeat fresh, and no
+unresolved requests. Its stored authentication evidence is from startup; no
+new broker page or account fields were read. Operational code remains at
+`20a7390400f1abb7a364fbfc366d3ef45aa81b6c`; it was not restarted or modified.
+
+The bootstrap defect was that the old in-memory collector cannot observe the
+new maintenance marker. A one-time resume path is now guarded by lifecycle
+stage/reason, prior panel verification, OS process absence, heartbeat absence,
+empty unresolved request queue, and the supervisor's existing cooldown and
+daily-start limit. Unconfirmed legacy exits are explicitly prevented from
+auto-starting; a confirmed maintenance restart uses the existing supervisor
+and does not perform an OST login.
+
+Recovery commits:
+`4197181f3a9de2de5d55d0812fac440fc23bb2ea`,
+`2f7ee1818c65de3a663a591b04e1c78e57154b25`.
+Selective release-candidate commits:
+`8bb465cd64fb18958242b4bcbdc95ec75f517632`,
+`dc311c520ad9166852fd564453e30742b6dec442`.
+The final candidate passed **45 focused tests**, **54/54 protected
+artifacts**, Python compilation, and `git diff --check`. No full test suite
+was repeated.
+
+Implementation and synthetic verification are complete. Native navigation,
+fresh ALSI/ALMI bars, equity continuity, chart refresh, hypothesis
+consumption, and native PB01 remain unverified. The last recorded portfolio
+attempt is `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. Current
+research remains unavailable after `OST_EXPORTS_EXPIRED`; retained 30 October
+research is historical. No order action, email send, login, database change,
+or schedule change occurred. **M6 remains open.**
+
+**Single next executable action:** after confirming an idle boundary, perform
+one graceful exit of the legacy collector from its dedicated console, then
+run the updated maintenance script once from the operational checkout; do not
+force-stop the process or create another broker session.
+
 ## 10 December 2026, 10:27 SAST — navigation and maintenance candidate tested
 
 The operational collector remains PID 6472, `PANEL_VERIFIED`, with a fresh

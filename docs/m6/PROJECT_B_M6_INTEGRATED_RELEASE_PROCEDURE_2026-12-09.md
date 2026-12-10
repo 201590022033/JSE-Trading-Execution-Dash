@@ -16,24 +16,44 @@ and reviewing the selective collector release in the operational checkout:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
 ```
 
-The command requires the lifecycle PID to match the running collector module,
-a fresh heartbeat, the held collector owner lock, and no active supervisor
-cooldown or exhausted daily-start allowance. It writes an atomic maintenance
-request; the collector finishes its current serialized request, stops queue
-intake, records release, closes only its own persistent browser context, and
-releases the OS owner lock. The existing supervisor then checks the dedicated
-profile and starts that same collector/profile once. No unrelated Edge window,
-process, scheduled-task definition, browser profile, database, or email is
-stopped or changed.
+For a marker-aware running collector, the command requires the lifecycle PID
+to match the running collector module, a fresh heartbeat, the held collector
+owner lock, and no active supervisor cooldown or exhausted daily-start
+allowance. It writes an atomic maintenance request; the collector finishes its
+current serialized request, stops queue intake, records release, closes only
+its own persistent browser context, and releases the OS owner lock. The
+existing supervisor then checks the dedicated profile and starts that same
+collector/profile once.
+
+### One-time bootstrap for the pre-marker collector
+
+The 10 December release is the first activation of this maintenance protocol.
+The legacy in-memory collector cannot read the new marker, so the marker alone
+cannot release its owner lock. At a confirmed idle boundary, gracefully exit
+only the dedicated collector from its own PowerShell console; do not send a
+process-control event to an unverified process and do not terminate it. Then
+run the maintenance command above once from the operational checkout. It
+accepts the legacy release only when the lifecycle records an exited
+request-serving process with prior ViewPoint panel verification, the recorded
+process ID no longer exists, the collector heartbeat is absent, and no
+unresolved request files remain. Existing supervisor cooldown, daily-start,
+profile-use and single-owner checks still apply. An unconfirmed exit is not
+automatically restarted. Once the new collector is loaded, future
+maintenance uses the marker-based graceful drain described above.
+
+The startup path does not enter credentials or launch an OST login. If the
+dedicated profile is still active, the restored panel cannot be verified, or
+authentication is no longer available, startup fails closed and records the
+state; do not start a competing broker session.
 
 The drain is bounded to 120 seconds and startup verification to 60 seconds.
-No force termination or automatic OST login is attempted. If the owner does
-not release, the dedicated profile remains in use, or the restored ViewPoint
-panel is not authenticated, the command returns a non-success status and
-records the exact state. Do not retry repeatedly; preserve the profile and
-resume only through the existing scheduled supervisor after investigating the
-recorded blocker. A successful exit requires a new `PANEL_VERIFIED` lifecycle,
-fresh heartbeat, and verified collector process identity.
+No force termination or automatic OST login is attempted. If the legacy owner has not been gracefully released, the dedicated profile
+remains in use, or the restored ViewPoint panel is not authenticated, the
+command returns a non-success status and records the exact state. Do not retry
+repeatedly; preserve the profile and resume only through the existing scheduled
+supervisor after investigating the recorded blocker. A successful exit
+requires a new `PANEL_VERIFIED` lifecycle, fresh heartbeat, and verified
+collector process identity.
 
 Request admission and maintenance-marker updates share a separate short
 process lock. The collector stops automatic scheduling after the maintenance

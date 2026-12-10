@@ -1,5 +1,44 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 10:40 SAST — legacy collector bootstrap tested
+
+The bounded operational check at 10:40 SAST still identifies PID 6472 as the
+ViewPoint collector: lifecycle `PANEL_VERIFIED`, authentication verified at
+startup, supervisor `OWNER_RUNNING`, fresh heartbeat, and zero unresolved
+requests. No operational file, process, Edge session, database, or schedule
+was changed. The 10:29 portfolio result remains
+`UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; no native values were
+validated.
+
+The collector predates the maintenance marker and cannot release itself when
+that marker is written. The bootstrap now allows one supervisor restart only
+after a separately verified graceful legacy exit: exited lifecycle from its
+request-serving stage, expected prior panel verification, process ID absent,
+heartbeat removed, no unresolved request files, and normal cooldown/daily
+attempt gates. Until that release is explicitly recorded, the scheduled
+supervisor will not turn the legacy exit into an automatic restart. The
+restart does not trigger an OST login.
+
+Recovery commits are `4197181f3a9de2de5d55d0812fac440fc23bb2ea` and
+`2f7ee1818c65de3a663a591b04e1c78e57154b25`; selective-candidate commits are
+`8bb465cd64fb18958242b4bcbdc95ec75f517632` and
+`dc311c520ad9166852fd564453e30742b6dec442`. The final candidate passes
+**45 focused collector, supervisor, and synthetic browser tests**. Its
+protected-artifact check passed **54/54**; syntax compilation and
+`git diff --check` passed. No full suite was repeated.
+
+Navigation and synthetic-browser implementation is complete. Operational
+activation, fresh native ALSI/ALMI and equity collection, chart refresh,
+hypothesis consumption, and a validated PB01 snapshot remain unverified.
+Research is still unavailable after `OST_EXPORTS_EXPIRED`; the 30 October
+dataset remains historical. M6 remains open.
+
+**Single next executable action:** at a confirmed idle boundary, gracefully
+exit only the dedicated legacy collector from its own console, then invoke
+the updated bounded maintenance script once from the operational checkout;
+it will recheck ownership, heartbeat, queue, process identity, cooldown,
+profile and startup before reporting success.
+
 ## 10 December 2026, 10:27 SAST — navigation and maintenance package tested
 
 The latest operational check still identifies one collector owner, process
