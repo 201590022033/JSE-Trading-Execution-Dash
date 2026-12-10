@@ -49,7 +49,7 @@ not establish a native 30-minute export or current market data.
 
 - Focused ViewPoint collector, recovery, replay and revision-timeline tests:
   **91 passed** after the final release-confirmation correction.
-- Full offline suite before that last correction: **2,558 passed, five skipped**; rerun pending.
+- Full offline suite after the final correction: **2,559 passed, five skipped**.
 - Fresh headless Edge integrated terminal journey: passed; no page errors,
   unexpected HTTP errors, request failures or external requests; source-store
   hash unchanged.
@@ -89,23 +89,46 @@ The correction accepts that release only when marker, state request ID,
 original collector PID, verified ViewPoint startup state, serve stage, clean
 exit, empty queue and current profile checks all agree. It does not grant a
 second maintenance quota slot or relax the automatic cap. **91 focused tests
-pass**; the full suite is pending for this final correction.
+pass**; the full offline suite passed **2,559 tests with five skipped**.
+
+## Final operational check - 10 December 2026, 16:17 SAST
+
+The final candidate is pushed on the Project B development branch and
+fast-forwarded to operational `master` at `7630fadca073c267a3ebed05fa4baaa2b0cb73c1`.
+The guarded dashboard restart returned `RESTARTED`; `/health` now reports that
+revision, `SHADOW`, `live_execution=false`, port 5000 and
+`localhost:5433/trading`. The preflight passed before restart.
+
+The scheduled supervisor accepted the exact outstanding maintenance request
+once, but collector setup stopped at `MAINTENANCE_AUTHENTICATION_REQUIRED` while
+restoring the ViewPoint session. The lifecycle is `EXITED` at `restore ViewPoint
+session`; heartbeat is missing. No additional collector restart was attempted.
+The automatic-start counter remains 2 and the one-per-day maintenance counter
+remains 1. No browser process was forcibly stopped and no new login was
+requested.
+
+Read-only `30m` replay GETs on the running dashboard return the explicit
+historical fallback for both contracts: ALSI has source interval 5 minutes,
+14 eligible five-minute bars and 0 native 30-minute bars; ALMI has source
+interval 5 minutes, 11 eligible five-minute bars and 0 native 30-minute bars.
+Both packets display `30m` with `base_timeframe=5m`. The operational futures
+store hash remains `926477da5cbbfdf931c01e65866f94e23fe1a5dc146cab2472d1f04a71ca8435`.
+Thus the 30-minute selector and legacy aggregation are active, but no native
+30-minute CSV receipt or end-to-end collector-to-chart proof exists yet.
 
 ## Limits and status
 
-Implementation and synthetic/browser verification are complete in the
-isolated development worktree. At this checkpoint operational files are at the
-follow-up candidate, but the running dashboard still reports revision
-`ca12be520e68e5b8ba7eef4e0e009cba52db5181` and the collector is exited. Native
-30-minute acquisition and its first end-to-end operational receipt remain
-pending. The UTC `Date` start-time
-interpretation follows the accepted operator convention; provider boundary and
-publication-delay semantics remain unverified. Equity collection, manual-only
-broker submission and the operational authenticated session are preserved.
-M3/M4 gates and overall M6 remain open.
+The native 30-minute collector, parser, store, replay and terminal changes are
+implemented, fully tested and active in the dashboard. Historical five-minute
+rows are clearly identified when used for display aggregation. The collector
+is currently stopped at the normal authentication gate because its retained
+Edge profile did not restore a verified ViewPoint chart. No additional login
+was requested. Native 30-minute acquisition and the first operational receipt
+remain pending; provider publication delay and exact timestamp-boundary
+semantics remain unverified. Equity collection, manual-only broker submission,
+M3/M4 gates and overall M6 remain unchanged/open.
 
-**Single next executable task:** promote the maintenance-guard correction with
-the native 30-minute collector change, run the existing graceful maintenance
-and dashboard restart controls once, then verify a naturally scheduled
-30-minute ALSI/ALMI receipt through store, API and chart without asking for
-another login, export or screenshot.
+**Single next executable task:** diagnose why the existing signed-in ViewPoint
+session is not being recognized in the retained collector profile without
+asking for another login; then resume one natural 30-minute ALSI/ALMI collection
+and verify the receipt through store, API and chart.

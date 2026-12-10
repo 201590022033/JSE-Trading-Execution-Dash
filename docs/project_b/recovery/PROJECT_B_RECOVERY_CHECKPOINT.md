@@ -1,3 +1,15 @@
+## 10 December 2026, 16:18 SAST - dashboard active, collector authentication pending
+
+Final verification passed: **91 focused tests** and **2,559 full offline tests (five skipped)**. The headless terminal journey and read-only API checks passed; the futures-store SHA-256 is unchanged. Development commits `132b4d6`, `805582e` and `7630fad` are pushed, and operational `master` is fast-forwarded to `7630fadca073c267a3ebed05fa4baaa2b0cb73c1`. The guarded dashboard restart returned `RESTARTED`. Current `/health` reports `SHADOW`, `live_execution=false`, port 5000, `localhost:5433/trading`, revision `7630fadca073c267a3ebed05fa4baaa2b0cb73c1`.
+
+The supervisor used the same authorized maintenance request exactly once. Collector setup stopped at `MAINTENANCE_AUTHENTICATION_REQUIRED` during `restore ViewPoint session`; lifecycle is `EXITED` and heartbeat is missing. The daily counters remain automatic starts 2, failed recoveries 1, planned maintenance 1. No additional restart or login was attempted.
+
+Read-only `30m` replay GETs report ALSI and ALMI as five-minute historical sources aggregated for 30-minute display (14 and 11 eligible five-minute bars; 0 native 30-minute bars for either). No native 30-minute CSV receipt exists yet. No live-data claim is made. M3/M4 acceptance and overall M6 remain open.
+
+See the [native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md), [ADR 0107](../../adr/0107-bounded-operator-maintenance-restart.md), and [M6 acceptance review](../../m6/M6_ACCEPTANCE.md).
+
+**Single next executable task:** diagnose and repair reuse of the existing signed-in ViewPoint session without another login request, then verify one native 30-minute receipt through storage, API and chart.
+
 ## 10 December 2026, 16:06 SAST - same-request release recovery
 
 The single authorized maintenance invocation used request `3927b71b5dd01d2d431a60547f415d8a` for collector PID 2768. The owner exited with code 0 from `serve chart requests` and retained the verified-at-startup authentication state. The caller then timed out and recorded `RELEASE_TIMEOUT`; the 16:00 supervisor correctly failed closed, with automatic attempts still 2 and the maintenance quota still 1. Operational `/health` remains `SHADOW`, `live_execution=false`, revision `ca12be520e68e5b8ba7eef4e0e009cba52db5181`; the collector is exited with a missing heartbeat. Edge process 24128 remains running; no browser process was stopped.

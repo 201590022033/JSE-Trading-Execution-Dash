@@ -18,8 +18,7 @@ ALSI/ALMI and no native 30-minute rows. Focused tests passed **89**; the full
 offline suite passed **2,557 with five skips**; an isolated headless Edge
 journey checked the ALSI/ALMI 30-minute controls and preserved the source-store
 hash. Operational `/health` remains `SHADOW`, live execution disabled, and the
-running collector remains panel-verified with a fresh heartbeat. The candidate
-is not activated in that runtime yet. Source publication delay and exact
+running collector remains panel-verified with a fresh heartbeat. This was the pre-maintenance snapshot; the final runtime check appears below. Source publication delay and exact
 provider timestamp boundaries remain unverified; no live-data claim is made.
 M3/M4 acceptance and overall M6 remain open.
 
@@ -37,9 +36,29 @@ drain, profile checks and one-launch limit; see [ADR 0107](../adr/0107-bounded-o
 The follow-up also covers the observed clean-exit/`RELEASE_TIMEOUT` handoff.
 It requires the exact request ID, original collector PID, authenticated panel
 state, serve stage, clean exit, empty queue and normal profile checks before
-the already-authorized restart can proceed. **91 focused recovery/data-path
-tests pass.** Run the complete offline suite before relying on this final
-correction; operational activation and native 30-minute receipt remain pending.
+the already-authorized restart can proceed. **91 focused recovery/data-path tests** and **2,559 full offline tests (five
+skipped)** pass. The final operational review below records dashboard activation
+and the remaining collector authentication blocker.
+
+## 10 December 2026 - final operational review (16:17 SAST)
+
+The interval and maintenance corrections are pushed on the development branch
+and fast-forwarded to operational `master` at `7630fadca073c267a3ebed05fa4baaa2b0cb73c1`.
+The guarded dashboard restart returned `RESTARTED`; health is `SHADOW`,
+`live_execution=false`, port 5000, `localhost:5433/trading`.
+
+The one authorized supervisor launch reused the exact maintenance request but
+stopped at `MAINTENANCE_AUTHENTICATION_REQUIRED` while restoring ViewPoint. The
+collector is exited with a missing heartbeat; automatic starts remain 2 and
+maintenance restarts remain 1. The read-only 30-minute replay API currently
+labels ALSI and ALMI as five-minute source data aggregated for a 30-minute
+display (14 and 11 eligible five-minute bars, zero native 30-minute bars).
+The store hash is unchanged. No native 30-minute receipt is available yet, and
+no further sign-in was requested. M3/M4 acceptance and overall M6 remain open.
+
+**Single next executable task:** repair reuse of the existing signed-in
+ViewPoint session without asking for another login, then verify one native
+30-minute receipt through storage, API and chart.
 
 ## 10 December 2026 — controlled takeover release
 
