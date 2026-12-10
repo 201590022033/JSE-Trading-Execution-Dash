@@ -56,6 +56,9 @@ display (14 and 11 eligible five-minute bars, zero native 30-minute bars).
 The store hash is unchanged. No native 30-minute receipt is available yet, and
 no further sign-in was requested. M3/M4 acceptance and overall M6 remain open.
 
+The 16:20 scheduled supervisor tick returned exit code 2 without another
+collector launch; the authentication-required state remains in place.
+
 **Single next executable task:** repair reuse of the existing signed-in
 ViewPoint session without asking for another login, then verify one native
 30-minute receipt through storage, API and chart.

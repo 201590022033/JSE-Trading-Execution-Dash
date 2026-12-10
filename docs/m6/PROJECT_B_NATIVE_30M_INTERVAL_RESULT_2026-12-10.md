@@ -107,6 +107,10 @@ The automatic-start counter remains 2 and the one-per-day maintenance counter
 remains 1. No browser process was forcibly stopped and no new login was
 requested.
 
+The 16:20 scheduled supervisor tick returned exit code 2 after the
+authentication gate and made no new launch. `/health` still reports the
+dashboard revision above, collector `EXITED`, and a missing heartbeat.
+
 Read-only `30m` replay GETs on the running dashboard return the explicit
 historical fallback for both contracts: ALSI has source interval 5 minutes,
 14 eligible five-minute bars and 0 native 30-minute bars; ALMI has source
