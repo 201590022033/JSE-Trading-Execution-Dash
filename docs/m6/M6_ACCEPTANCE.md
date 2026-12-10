@@ -2,6 +2,41 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026 — navigation and maintenance correction tested
+
+The isolated recovery candidate now handles the observed search-input
+clearing timeout using verified keyboard clearing, confirms the exact
+selected symbol before five-minute chart verification, and restores the
+identified original worksheet after portfolio navigation. Worksheet
+identification falls back to the unique visible configured chart when the
+worksheet tabs expose no selected-state metadata. The maintenance handshake
+closes request admission, drains requests accepted before maintenance, and
+uses the existing supervisor for one restart; it never force-terminates the
+collector or signs into OST. **43 focused collector, supervisor and synthetic
+browser tests passed.**
+
+At 10:27 SAST the operational owner was still process 6472 with a fresh
+heartbeat and `PANEL_VERIFIED`; the 10:24:41 portfolio auto-attempt remained
+`UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. Operational code remains
+`20a7390`; the new candidate is not yet activated. Native ALSI/ALMI,
+equity continuity, a validated portfolio snapshot, chart refresh and
+hypothesis consumption remain unverified. Current research remains
+unavailable; 30 October retained research is historical only. **M6 remains
+open.**
+
+| Requirement | Status |
+|---|---|
+| Search, contract confirmation and five-minute interval corrections | Implemented and focused-tested in recovery. |
+| Worksheet identification, portfolio navigation and restoration | Implemented and synthetic-tested; native verification pending. |
+| Graceful collector maintenance and request admission/drain | Implemented and tested; operational activation pending. |
+| Native futures/equity and PB01 | Incomplete; no fresh verified native observations or labelled snapshot. |
+| Current research inputs | Unavailable; scheduled source returned `OST_EXPORTS_EXPIRED`. |
+| Overall M6 acceptance | Open; operational activation and native evidence remain outstanding. |
+
+**Single next executable action:** selectively activate the reviewed payload
+on the `20a7390` baseline through the new maintenance command, then inspect one
+bounded native futures/portfolio cycle.
+
 ## 10 December 2026 — native collector recovery status
 
 The existing collector is still the single live owner: supervisor `OWNER_RUNNING`,

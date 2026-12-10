@@ -1,6 +1,7 @@
 """Headless synthetic dashboard verification for the shared portfolio snapshot."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
 import threading
 import unittest
 from types import SimpleNamespace
@@ -95,6 +96,11 @@ document.querySelectorAll('[role="tab"]').forEach(tab => tab.addEventListener('c
 }));
 </script>
 """
+VIEWPOINT_NO_SELECTION_HTML = (VIEWPOINT_HTML
+    .replace(' aria-selected="true"', '')
+    .replace(' aria-selected="false"', '')
+    .replace('COLLECTOR</button>', 'ALMI</button>')
+    .replace('Synthetic chart worksheet', '<div id="Chart_15">Verified chart worksheet</div>'))
 
 
 class _BrokerPageProxy:
@@ -179,6 +185,10 @@ class PortfolioBrowserTests(unittest.TestCase):
                              view_func=lambda: Response(HTML, mimetype="text/html"))
             app.add_url_rule("/synthetic-viewpoint", endpoint="synthetic_viewpoint",
                              view_func=lambda: Response(VIEWPOINT_HTML, mimetype="text/html"))
+            app.add_url_rule("/synthetic-viewpoint-no-selection",
+                             endpoint="synthetic_viewpoint_no_selection",
+                             view_func=lambda: Response(
+                                 VIEWPOINT_NO_SELECTION_HTML, mimetype="text/html"))
             app.add_url_rule("/favicon.ico", endpoint="synthetic_favicon",
                              view_func=lambda: Response(status=204))
             app.register_blueprint(create_connected_blueprint(lambda: _SyntheticRepository()))
@@ -286,6 +296,36 @@ class PortfolioBrowserTests(unittest.TestCase):
                         self.assertEqual(persisted["accounts"]["rows"][0]["account_balance"], 24500.0)
                         self.assertEqual(persisted["positions"]["rows"][0]["instrument_name"], "ALSI")
                         self.assertEqual(persisted["working_orders"]["rows"][0]["order_type"], "STOP")
+
+                        broker_page.close()
+                        unmarked_page = context.new_page()
+                        observe_errors(unmarked_page)
+                        unmarked_page.goto(
+                            base + "/synthetic-viewpoint-no-selection",
+                            wait_until="domcontentloaded",
+                        )
+                        fallback_root = Path(directory) / "collector-root-no-selection"
+                        fallback_root.mkdir()
+                        (fallback_root / "viewpoint-chart-targets.json").write_text(
+                            json.dumps({
+                                "futures": {
+                                    "worksheet_name": "ALMI",
+                                    "widget_id": "Chart_15",
+                                },
+                            }),
+                            encoding="utf-8",
+                        )
+                        fallback_collector = ViewPointCollector(SimpleNamespace(
+                            root=fallback_root, folder=fallback_root,
+                        ))
+                        fallback_result = fallback_collector.collect_portfolio(
+                            _BrokerContextProxy(unmarked_page)
+                        )
+                        self.assertEqual(fallback_result["state"], "AVAILABLE")
+                        self.assertEqual(
+                            unmarked_page.locator("#chartTab").get_attribute("aria-selected"),
+                            "true",
+                        )
 
                         self.assertEqual(browser_errors, {
                             "console": [], "page": [], "requests": [], "responses": [],

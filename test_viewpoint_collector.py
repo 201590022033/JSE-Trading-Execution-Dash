@@ -82,6 +82,83 @@ class ViewPointCollectorTests(unittest.TestCase):
             self.assertTrue(browser.chromium.launch_persistent_context.call_args.kwargs['chromium_sandbox'])
             context.close.assert_called_once_with()
 
+    def test_maintenance_restart_does_not_open_an_unauthenticated_broker_session(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            collector.write_maintenance_marker(Path(folder), {
+                'schema': 'viewpoint-maintenance-v1',
+                'phase': 'RESTARTING',
+                'state': 'RESTARTING',
+            })
+            playwright = MagicMock()
+            browser = playwright.__enter__.return_value
+            context = browser.chromium.launch_persistent_context.return_value
+            context.pages = [MagicMock()]
+            with patch('application.strategy_radar.service.RadarService', return_value=service), \
+                    patch('playwright.sync_api.sync_playwright', return_value=playwright), \
+                    patch.object(collector, 'process_lock'), \
+                    patch.object(collector, '_wait_for_ost_launch') as launch, \
+                    patch('builtins.print'):
+                self.assertEqual(collector.setup(), 1)
+            self.assertEqual(context.pages[0].goto.call_count, 1)
+            self.assertEqual(
+                context.pages[0].goto.call_args.args[0],
+                collector.VIEWPOINT,
+            )
+            launch.assert_not_called()
+            self.assertEqual(
+                collector.read_maintenance_marker(Path(folder))['phase'],
+                'AUTHENTICATION_REQUIRED',
+            )
+            context.close.assert_called_once_with()
+
+    def test_maintenance_blocks_new_equity_and_futures_requests(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            service = SimpleNamespace(folder=root)
+            worker = collector.ViewPointCollector(service)
+            worker.profile.mkdir()
+            (worker.profile / 'Local State').touch()
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            (queue / 'heartbeat').write_text(str(collector.monotonic()))
+            collector.write_maintenance_marker(root, {
+                'schema': 'viewpoint-maintenance-v1',
+                'phase': 'REQUESTED',
+                'state': 'REQUESTED',
+            })
+
+            with patch('instrument_universe.eligible_watches',
+                       return_value=[{'instrument': 'MTN'}]):
+                equity = worker.collect([{'instrument': 'MTN'}])
+            futures = worker.collect_futures('ALSI-DEC26.EDM')
+
+            self.assertEqual(equity['state'], 'COLLECTOR_MAINTENANCE')
+            self.assertEqual(futures['state'], 'COLLECTOR_MAINTENANCE')
+            self.assertEqual([path.name for path in queue.iterdir()], ['heartbeat'])
+
+    def test_maintenance_drains_previously_admitted_request(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            service = SimpleNamespace(folder=root, root=root)
+            worker = collector.ViewPointCollector(service)
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            request = queue / ('a' * 32 + '.json')
+            request.write_text(json.dumps({'kind': 'portfolio'}), encoding='utf-8')
+            collector.write_maintenance_marker(root, {
+                'schema': 'viewpoint-maintenance-v1',
+                'phase': 'REQUESTED',
+                'state': 'REQUESTED',
+            })
+            worker.collect_portfolio = MagicMock(return_value={'state': 'UNAVAILABLE'})
+            context = SimpleNamespace(pages=[MagicMock()])
+
+            self.assertEqual(worker.serve(context), 'MAINTENANCE_REQUESTED')
+            worker.collect_portfolio.assert_called_once_with(context)
+            marker = collector.read_maintenance_marker(root)
+            self.assertEqual(marker['state'], 'RELEASED')
+
     def test_normal_activation_does_not_send_duplicate_keyboard_input(self):
         control = MagicMock()
         collector._activate(control)
@@ -173,7 +250,29 @@ class ViewPointCollectorTests(unittest.TestCase):
             data_dialog.is_visible.return_value = False
             search.is_visible.return_value = False
             chart.is_visible.return_value = False
-            field, results, result_item = MagicMock(), MagicMock(), MagicMock()
+            class SearchInput:
+                def __init__(self):
+                    self.value = 'ALSIMN-DEC26.EDM'
+                    self.selected = False
+                    self.keys = []
+
+                def focus(self):
+                    pass
+
+                def press(self, key):
+                    self.keys.append(key)
+                    if key == 'Control+A':
+                        self.selected = True
+                    elif key == 'Backspace' and self.selected:
+                        self.value = ''
+
+                def input_value(self):
+                    return self.value
+
+                def press_sequentially(self, text):
+                    self.value += text
+
+            field, results, result_item = SearchInput(), MagicMock(), MagicMock()
             search.get_by_role.side_effect = lambda role, **kwargs: {
                 'combobox': field, 'list': results,
             }[role]
@@ -209,9 +308,11 @@ class ViewPointCollectorTests(unittest.TestCase):
                     patch.object(collector, '_download_table', return_value=download):
                 collector._export(page, 'ALSIMN-DEC26.EDM', futures=True)
 
+            self.assertEqual(field.keys, ['Control+A', 'Backspace'])
+            self.assertEqual(field.value, 'ALSIMN-DEC26.EDM')
             periodicity.click.assert_called_once_with(no_wait_after=True)
             five_minutes.click.assert_called_once_with(no_wait_after=True)
-            chart.wait_for.assert_called_once_with(state='visible', timeout=15000)
+            self.assertEqual(chart.wait_for.call_count, 2)
 
     def test_delayed_volume_header_does_not_toggle_enabled_columns(self):
         page = self.export_page()

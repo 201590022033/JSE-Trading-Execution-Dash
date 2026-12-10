@@ -1,5 +1,42 @@
 # 10 December 2026 — native collector recovery
 
+## 10:27 SAST — navigation and maintenance corrections tested
+
+The collector remains the single operational owner (PID 6472,
+`PANEL_VERIFIED`, fresh heartbeat). Its 10:24:41 SAST automatic portfolio
+attempt remains unavailable with
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. No native account fields were read and
+the candidate remains unactivated on operational `20a7390`.
+
+The previous `fill('')` failure is addressed by focusing the accessible
+Security Search control, sending `Control+A` and `Backspace`, then verifying
+the field is empty. Instrument selection is followed by exact chart-symbol
+confirmation; futures then select `5 Min` before table verification. When the
+broker worksheet has no selected-tab accessibility state, the collector now
+identifies the original worksheet from a unique visible configured chart and
+restores it after the portfolio read.
+
+Maintenance now holds a short shared admission lock while it changes the
+maintenance marker or accepts a request. New equity/futures requests are
+rejected while maintenance is requested; already admitted work drains before
+the collector releases ownership. The existing supervisor restarts the
+collector once after verifying identity, cooldown, profile and heartbeat.
+There is no forced termination or automatic authentication.
+
+**Tests:** 43 focused collector, supervisor-maintenance and synthetic browser
+tests passed, including request rejection during maintenance and draining an
+already admitted request. Native navigation, chart persistence, equity
+continuity, PB01 values and post-restart authentication remain unverified.
+The daily producer returned `OST_EXPORTS_EXPIRED`; 30 October research stays
+historical and not current. No email or broker action occurred.
+
+**Disposition:** implementation and synthetic verification complete;
+operational activation and native verification pending. M6 remains open.
+
+**Single next executable action:** apply the reviewed selective payload to
+the clean operational `20a7390` baseline, run the bounded maintenance command
+once, and inspect one automatic futures/portfolio cycle.
+
 ## Result
 
 The active collector's latest supervisor state is `OWNER_RUNNING` with a fresh

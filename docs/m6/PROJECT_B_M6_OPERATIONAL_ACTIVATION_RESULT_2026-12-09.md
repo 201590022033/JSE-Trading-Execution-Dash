@@ -1,5 +1,36 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 10:27 SAST — navigation and maintenance candidate tested
+
+The operational collector remains PID 6472, `PANEL_VERIFIED`, with a fresh
+heartbeat; the supervisor reports `OWNER_RUNNING` and the queue is empty. The
+automatic 10:24:41 SAST portfolio attempt remains
+`UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. Operational code is still
+`20a7390`; the candidate has not yet been activated.
+
+The recovery implementation now clears Search by keyboard and verifies the
+empty input, confirms the requested instrument's chart, applies the
+five-minute futures interval, identifies the current worksheet from selected
+metadata or a unique visible configured chart, and restores it after
+portfolio reading. The maintenance path serializes request admission against
+the maintenance marker, rejects new requests during maintenance, drains
+previously admitted requests, and restarts only through the existing
+supervisor. It will not force-stop the process or launch an OST login.
+
+**Verification:** 43 focused collector, supervisor-maintenance and isolated
+browser tests passed. This does not establish native operation. No account
+values were inspected in this check. The 07:30 producer remains
+`OST_EXPORTS_EXPIRED`; retained research is historical and not current.
+
+**Disposition:** implementation and synthetic verification are complete;
+operational deployment and native broker verification remain pending. M6
+remains open.
+
+**Single next executable action:** prepare the selective payload based on
+operational `20a7390` and invoke the bounded maintenance command once; verify
+the restart and the next automatic native request without duplicating a
+broker session.
+
 ## 10 December 2026, 09:39 SAST — collector correction prepared, not activated
 
 The live operational collector remains process 6472, `PANEL_VERIFIED`, with a

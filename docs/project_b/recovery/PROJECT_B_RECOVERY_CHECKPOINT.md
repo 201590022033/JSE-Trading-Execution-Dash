@@ -1,5 +1,38 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 10:27 SAST — navigation and maintenance package tested
+
+The latest operational check still identifies one collector owner, process
+6472: supervisor `OWNER_RUNNING`, lifecycle `PANEL_VERIFIED`, heartbeat age
+0.3 seconds, and no queued requests. The automatic portfolio attempt at
+10:24:41 SAST remains `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`;
+the snapshot contains no validated account, balance, position, order or P&L
+fields. Operational code remains at `20a7390`; no activation has yet been
+attempted.
+
+The recovery candidate now clears the accessible Security Search field with
+focused `Control+A`/`Backspace` and verifies it is empty; it confirms the
+exact selected symbol before verifying the five-minute chart and selecting
+`5 Min` for futures. Original worksheet detection uses selected-tab metadata
+or a unique visible configured chart, and portfolio navigation restores that
+worksheet. The maintenance path now atomically closes request admission,
+drains requests already accepted, releases the verified owner, and restarts
+once through the existing supervisor. It does not force-stop a process or
+perform an OST login.
+
+**43 targeted collector, supervisor-maintenance and synthetic browser tests
+passed.** Synthetic browser assertions include the isolated portfolio states
+and browser diagnostics; this is not native broker evidence. The operational
+collector has not loaded the candidate, so ALSI/ALMI current bars, equity
+continuity, portfolio values, dashboard refresh and hypothesis consumption
+remain unverified. Current research remains unavailable after the scheduled
+producer returned `OST_EXPORTS_EXPIRED`; retained 30 October research remains
+historical, not current. M6 remains open.
+
+**Single next executable action:** prepare the reviewed selective payload on
+the clean `20a7390` operational baseline, then use the bounded collector
+maintenance command once and verify one native collection cycle.
+
 ## 10 December 2026, 09:39 SAST — native collector request failures
 
 The latest supervisor receipt (09:35:01 SAST) reports `OWNER_RUNNING` with a

@@ -6,6 +6,41 @@ records the transition and current runtime evidence. This procedure remains
 the governing reference for its backups, safe transition and rollback steps;
 it does not authorize repeating the activation.
 
+## Controlled collector-only maintenance restart
+
+The owner separately authorized a bounded maintenance restart for the existing
+single ViewPoint collector on 10 December 2026. Use this only after installing
+and reviewing the selective collector release in the operational checkout:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+The command requires the lifecycle PID to match the running collector module,
+a fresh heartbeat, the held collector owner lock, and no active supervisor
+cooldown or exhausted daily-start allowance. It writes an atomic maintenance
+request; the collector finishes its current serialized request, stops queue
+intake, records release, closes only its own persistent browser context, and
+releases the OS owner lock. The existing supervisor then checks the dedicated
+profile and starts that same collector/profile once. No unrelated Edge window,
+process, scheduled-task definition, browser profile, database, or email is
+stopped or changed.
+
+The drain is bounded to 120 seconds and startup verification to 60 seconds.
+No force termination or automatic OST login is attempted. If the owner does
+not release, the dedicated profile remains in use, or the restored ViewPoint
+panel is not authenticated, the command returns a non-success status and
+records the exact state. Do not retry repeatedly; preserve the profile and
+resume only through the existing scheduled supervisor after investigating the
+recorded blocker. A successful exit requires a new `PANEL_VERIFIED` lifecycle,
+fresh heartbeat, and verified collector process identity.
+
+Request admission and maintenance-marker updates share a separate short
+process lock. The collector stops automatic scheduling after the maintenance
+marker is set, rejects new API requests, and completes work already admitted
+before releasing ownership. The supervisor's process-identity, cooldown,
+profile and daily-attempt checks remain in force.
+
 ## Ongoing dashboard-only restart
 
 For an authorized maintenance restart, use the existing operational checkout
@@ -91,8 +126,9 @@ Do not begin until the owner authorizes activation and a service window.
    secret-management process. Do not read credentials into a report or commit
    them.
 5. Preserve the existing collector-owned Edge profile and session in place.
-   Do not copy, launch, navigate, sign out, or restart that profile/collector
-   as part of this application release.
+   Never copy, sign out, or independently launch that profile. A collector
+   restart is not part of a dashboard-only release; an owner-authorized
+   collector-only release may use only the controlled procedure above.
 
 ## Controlled application transition
 
