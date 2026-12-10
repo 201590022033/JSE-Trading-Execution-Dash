@@ -1,5 +1,38 @@
 # Project B takeover result — 10 December 2026
 
+## Package 9 — third automatic-slot failure and final runtime check
+
+**Time:** 14:32 SAST.
+
+### Changed files
+
+- Documentation only: recorded the third naturally scheduled selector failure
+  in the takeover report, M6 acceptance review, canonical checkpoint, and
+  this result file.
+
+### Verification
+
+- The 14:25 SAST automatic slot again exhausted all three attempts for both
+  contracts. ALSI timed out at `verify selected security`; ALSIMN timed out at
+  `clear security search`. The queue returned to zero.
+- At 14:30:30 the supervisor returned `0` / `OWNER_RUNNING`. The collector
+  remains `PANEL_VERIFIED` with a fresh heartbeat. Automatic starts remain 2;
+  the single operator recovery remains 1.
+- `/health` at 14:31:10 remained `ok` on loaded code revision
+  `ca12be520e68e5b8ba7eef4e0e009cba52db5181`, `SHADOW`, live execution
+  disabled, `localhost:5433/trading`, one listener. This package changes
+  documentation only and does not require restart.
+
+### Limitation and single next executable task
+
+The one 14:10 ALMI receipt is still classified historical with publication
+delay unknown; the next three slots failed, and PB01 remains unavailable.
+Diagnose and repair the pinned-chart search/selection path offline using the
+three repeated sanitized failure stages and the verified capture, preserve
+automatic caps and source lineage, run focused and full suites, then observe a
+later natural slot. Do not request another login, CSV, screenshot, or manual
+recapture.
+
 ## Package 8 — repeated automatic-slot failure check
 
 **Time:** 14:28 SAST.

@@ -1,5 +1,35 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 14:32 SAST — third automatic slot repeats selector failure
+
+The next natural slot (`bar:2026-12-10T12:25:00Z`) exhausted all three
+automatic attempts for both registered contracts. ALSI timed out at `verify
+selected security`; ALSIMN timed out at `clear security search`, matching the
+previous 14:15 and 14:20 SAST slots. The queue returned to zero. No manual
+chart request, counter reset, or recovery retry was made.
+
+The collector remains `PANEL_VERIFIED` and serves chart requests with a fresh
+heartbeat. The 14:30:30 scheduled supervisor cycle returned `0` /
+`OWNER_RUNNING`; automatic starts remain 2 and the operator recovery count
+remains 1. `/health` at 14:31:10 reports loaded executable revision
+`ca12be520e68e5b8ba7eef4e0e009cba52db5181`, `SHADOW`, live execution disabled,
+`localhost:5433/trading`, and one listener. Subsequent master commits contain
+records only; no restart was needed for those documentation changes.
+
+No newer capture succeeded after the one integrity-verified 14:10 slot. That
+`ALSIMN-DEC26.EDM` receipt remains historical with live-versus-delayed status
+unknown. The automatic portfolio refresh remains unavailable, no PB01 snapshot
+has a successful retrieval, and the PB01 consumer remains disabled. M3, M4,
+native M5, and overall M6 remain open.
+
+**Single next executable task:** diagnose and repair the pinned-chart
+search/selection path offline using the three repeated sanitized failure
+stages and integrity-verified native capture. Preserve retry caps and source
+lineage, run focused and full offline suites, then observe a later natural
+slot. Do not request another login, CSV, screenshot, or manual recapture.
+
+---
+
 ## 10 December 2026, 14:28 SAST — selector failure reproduced in second slot
 
 The automatic futures collector reproduced the selector failure in its next

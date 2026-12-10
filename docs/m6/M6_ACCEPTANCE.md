@@ -30,14 +30,14 @@ session. The CSV hash matched its provenance receipt and isolated store record.
 The latest source interval started at 14:00 SAST and acquisition was at
 14:17:12 SAST. Its source publication delay is unknown and execution readiness
 is false; it is not live evidence. All three bounded attempts in each of the
-next two automatic slots failed for both registered contracts:
+next three automatic slots failed for both registered contracts:
 `ALSI-DEC26.EDM` timed out at `verify selected security`, and
 `ALSIMN-DEC26.EDM` at `clear security search`.
 
 The scheduled portfolio refresh is `UNAVAILABLE` with no successful snapshot;
 PB01 remains unavailable and its consumer stays disabled. No account values
 were read in this audit. The same collector remained running with a fresh
-heartbeat and no pending requests at the 14:25 supervisor check. The repeated
+heartbeat and no pending requests at the 14:30 supervisor check. The repeated
 selector failures mean this does not satisfy current native data acceptance.
 
 The separate takeover report records runtime and branch evidence:
