@@ -34,10 +34,12 @@ automatic two-start budget also gated a deliberate maintenance restart. The
 isolated follow-up adds a separate one-per-day planned-maintenance allowance,
 preserving the automatic attempt counter, process identity checks, graceful
 drain, profile checks and one-launch limit; see [ADR 0107](../adr/0107-bounded-operator-maintenance-restart.md).
-Ninety focused recovery/data-path tests pass. This correction is not yet
-operationally active; the same controlled maintenance and dashboard restart
-must be rerun after promotion, followed by a naturally scheduled native
-30-minute receipt.
+The follow-up also covers the observed clean-exit/`RELEASE_TIMEOUT` handoff.
+It requires the exact request ID, original collector PID, authenticated panel
+state, serve stage, clean exit, empty queue and normal profile checks before
+the already-authorized restart can proceed. **91 focused recovery/data-path
+tests pass.** Run the complete offline suite before relying on this final
+correction; operational activation and native 30-minute receipt remain pending.
 
 ## 10 December 2026 — controlled takeover release
 

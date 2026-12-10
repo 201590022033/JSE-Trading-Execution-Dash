@@ -26,6 +26,7 @@ from application.strategy_radar.viewpoint_export_coord import (
 )
 from application.strategy_radar.viewpoint_supervisor import (
     MAX_START_ATTEMPTS_PER_DAY,
+    _planned_maintenance_release_confirmed,
     _browser_process_state,
     _collector_owner_state,
     request_maintenance_restart,
@@ -336,6 +337,7 @@ class CollectorSupervisorTests(unittest.TestCase):
                 owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
                 state=state, lifecycle=lifecycle, now=NOW,
                 maintenance_phase='REQUESTED',
+                maintenance_release_confirmed=True,
             ),
             'START_REQUIRED',
         )
@@ -439,12 +441,19 @@ class CollectorSupervisorTests(unittest.TestCase):
                 if len(owner_calls) == 2:
                     marker = read_maintenance_marker(folder)
                     self.assertEqual(marker['phase'], 'REQUESTED')
+                    marker['state'] = 'RELEASED'
+                    write_maintenance_marker(folder, marker)
                     _record_collector_lifecycle(
                         folder, state='EXITED', stage='serve chart requests',
                         started_at_utc=old_start.isoformat(),
                         broker_authentication_state='VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
                         exit_code=0, exit_reason='MAINTENANCE_REQUESTED',
                     )
+                    released_lifecycle = json.loads(
+                        lifecycle_path.read_text(encoding='utf-8'))
+                    released_lifecycle['process_id'] = 123
+                    lifecycle_path.write_text(
+                        json.dumps(released_lifecycle), encoding='utf-8')
                     return 'FREE'
                 if len(owner_calls) == 3:
                     return 'FREE'
@@ -480,6 +489,71 @@ class CollectorSupervisorTests(unittest.TestCase):
             final_state = json.loads(state_path.read_text(encoding='utf-8'))
             self.assertEqual(final_state['attempts'], MAX_START_ATTEMPTS_PER_DAY)
             self.assertEqual(final_state['maintenance_restarts_today'], 1)
+
+    def test_matching_released_maintenance_request_recovers_clean_exit(self):
+        cases = ((True, 'RELEASED'), (True, 'RELEASE_TIMEOUT'),
+                 (False, 'RELEASE_TIMEOUT'))
+        for request_matches, marker_state in cases:
+            with self.subTest(request_matches=request_matches, marker_state=marker_state):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    folder = root / 'runtime/local-swing-data/strategy-radar'
+                    (folder / 'viewpoint-requests').mkdir(parents=True)
+                    request_id = 'a' * 32
+                    lifecycle = {
+                        'schema': 'viewpoint-collector-lifecycle-v1',
+                        'state': 'EXITED',
+                        'stage': 'serve chart requests',
+                        'started_at_utc': (NOW - timedelta(hours=1)).isoformat(),
+                        'process_id': 123,
+                        'broker_authentication_state': 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+                        'exit_code': 0,
+                        'error_type': None,
+                        'exit_reason': 'COLLECTOR_STOPPED_CLEANLY',
+                    }
+                    (folder / 'viewpoint-collector-lifecycle.json').write_text(
+                        json.dumps(lifecycle), encoding='utf-8')
+                    marker = {
+                        'schema': 'viewpoint-maintenance-v1',
+                        'phase': 'REQUESTED',
+                        'state': marker_state,
+                        'request_id': request_id,
+                        'collector_process_id': 123,
+                    }
+                    write_maintenance_marker(folder, marker)
+                    state = {
+                        'schema': 'viewpoint-supervisor-state-v1',
+                        'date_sast': NOW.astimezone(SAST).date().isoformat(),
+                        'attempts': MAX_START_ATTEMPTS_PER_DAY,
+                        'maintenance_restarts_today': 1,
+                        'maintenance_request_id': (request_id if request_matches else 'b' * 32),
+                        'last_start_at_utc': (NOW - timedelta(hours=1)).isoformat(),
+                    }
+                    state_path = folder / 'viewpoint-supervisor-state.json'
+                    state_path.write_text(json.dumps(state), encoding='utf-8')
+                    launches = []
+                    event = run_once(
+                        root, now=NOW, owner_probe=lambda _path: 'FREE',
+                        browser_probe=lambda _profile: 'NONE',
+                        launcher=lambda *_: launches.append(456) or 456,
+                    )
+                    if request_matches:
+                        self.assertTrue(_planned_maintenance_release_confirmed(
+                            marker, lifecycle, state))
+                        self.assertEqual(event['state'], 'START_REQUIRED')
+                        self.assertTrue(event['maintenance_restart'])
+                        self.assertEqual(event['launched_process_id'], 456)
+                        self.assertEqual(len(launches), 1)
+                        updated = json.loads(state_path.read_text(encoding='utf-8'))
+                        self.assertEqual(updated['attempts'], MAX_START_ATTEMPTS_PER_DAY)
+                        self.assertEqual(updated['maintenance_restarts_today'], 1)
+                        self.assertEqual(
+                            read_maintenance_marker(folder)['phase'], 'RESTARTING')
+                    else:
+                        self.assertFalse(_planned_maintenance_release_confirmed(
+                            marker, lifecycle, state))
+                        self.assertEqual(event['state'], 'MAINTENANCE_RELEASE_UNCONFIRMED')
+                        self.assertEqual(launches, [])
 
     def test_maintenance_restart_bootstraps_verified_legacy_owner_release(self):
         with tempfile.TemporaryDirectory() as temporary:

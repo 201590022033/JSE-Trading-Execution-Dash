@@ -26,6 +26,12 @@ restart.
 - A matching maintenance request ID is required for the launch. The launch
   timestamp prevents a later supervisor tick from starting a duplicate. A
   failed or ambiguous restart remains visible and is not retried automatically.
+- Accept a clean owner exit only when its lifecycle PID matches the original
+  collector PID, the verified maintenance marker and supervisor state carry
+  the same request ID, the marker records `RELEASED` or a caller-side
+  `RELEASE_TIMEOUT`, and the verified ViewPoint panel/stage and zero exit are
+  present. This recovers a release whose caller timed out after the owner had
+  already stopped without spending another daily quota slot.
 - Keep failed-process recovery separate, with its existing process-absence,
   released-lock, stale-heartbeat, profile, queue and one-per-day gates.
 
@@ -40,4 +46,5 @@ supervisor fails closed.
 The isolated regression group verifies a healthy-owner restart when automatic
 attempts are already at the cap, preservation of those automatic counts,
 rejection of a second same-day maintenance restart, and suppression of a
-duplicate launch while one is in progress.
+duplicate launch while one is in progress. Follow-up tests also verify the
+request-ID and process-ID match for `RELEASED` and timed-out release markers.

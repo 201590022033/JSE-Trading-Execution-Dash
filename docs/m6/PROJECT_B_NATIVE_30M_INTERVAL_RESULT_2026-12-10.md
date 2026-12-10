@@ -48,17 +48,17 @@ not establish a native 30-minute export or current market data.
 ## Verification
 
 - Focused ViewPoint collector, recovery, replay and revision-timeline tests:
-  **90 passed** after the maintenance guard correction.
-- Full offline suite after the complete code change: **2,558 passed, five skipped**.
+  **91 passed** after the final release-confirmation correction.
+- Full offline suite before that last correction: **2,558 passed, five skipped**; rerun pending.
 - Fresh headless Edge integrated terminal journey: passed; no page errors,
   unexpected HTTP errors, request failures or external requests; source-store
   hash unchanged.
 - Python compilation, JavaScript syntax, and `git diff --check`: passed.
-- Operational `/health` read: `SHADOW`, `live_execution=false`, port 5000,
+- Pre-maintenance operational `/health` read: `SHADOW`, `live_execution=false`, port 5000,
   database `localhost:5433/trading`, loaded dashboard revision
   `ca12be520e68e5b8ba7eef4e0e009cba52db5181`; collector lifecycle
-  `PANEL_VERIFIED` with a fresh heartbeat. These are runtime observations, not
-  activation of this development change.
+  `PANEL_VERIFIED` with a fresh heartbeat. This was a pre-maintenance runtime
+  observation; the later collector-exit state is recorded below.
 
 ## Maintenance guard found during controlled promotion
 
@@ -79,12 +79,26 @@ offline suite passed **2,558 tests with five skipped**. Python compilation and
 `git diff --check` also passed. The operational recheck is pending this
 follow-up promotion.
 
+The first retry then exposed a second handoff edge: the collector’s generic
+setup path wrote the owner release marker but recorded `COLLECTOR_STOPPED_CLEANLY`;
+after 120 seconds, the waiting command marked the request `RELEASE_TIMEOUT`.
+The collector process exited with code 0, the authenticated Edge process was
+not stopped, and the dashboard stayed on its prior loaded revision. The
+supervisor remained fail-closed and did not spend another automatic attempt.
+The correction accepts that release only when marker, state request ID,
+original collector PID, verified ViewPoint startup state, serve stage, clean
+exit, empty queue and current profile checks all agree. It does not grant a
+second maintenance quota slot or relax the automatic cap. **91 focused tests
+pass**; the full suite is pending for this final correction.
+
 ## Limits and status
 
 Implementation and synthetic/browser verification are complete in the
-isolated development worktree. At this checkpoint the changes have not yet
-been activated in operational master. Native 30-minute acquisition and its
-first end-to-end operational receipt remain pending. The UTC `Date` start-time
+isolated development worktree. At this checkpoint operational files are at the
+follow-up candidate, but the running dashboard still reports revision
+`ca12be520e68e5b8ba7eef4e0e009cba52db5181` and the collector is exited. Native
+30-minute acquisition and its first end-to-end operational receipt remain
+pending. The UTC `Date` start-time
 interpretation follows the accepted operator convention; provider boundary and
 publication-delay semantics remain unverified. Equity collection, manual-only
 broker submission and the operational authenticated session are preserved.

@@ -89,8 +89,7 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
     maintenance_released = bool(
         maintenance_phase == 'REQUESTED' and lifecycle
         and lifecycle.get('state') == 'EXITED'
-        and (lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'
-             or maintenance_release_confirmed)
+        and maintenance_release_confirmed
     )
     if maintenance_phase == 'REQUESTED' and not maintenance_released:
         return 'MAINTENANCE_RELEASE_UNCONFIRMED'
@@ -420,6 +419,30 @@ def _failed_recovery_request_valid(marker, lifecycle, state, now):
     return type(recoveries) is int and 0 <= recoveries < MAX_FAILED_RECOVERIES_PER_DAY
 
 
+def _planned_maintenance_release_confirmed(marker, lifecycle, state):
+    """Accept only this request's collector-written release and clean lifecycle."""
+    if (not marker or marker.get('phase') != 'REQUESTED'
+            or marker.get('state') not in {'RELEASED', 'RELEASE_TIMEOUT'}
+            or not lifecycle or lifecycle.get('state') != 'EXITED'
+            or lifecycle.get('exit_code') != 0
+            or lifecycle.get('error_type') is not None
+            or lifecycle.get('exit_reason') not in {
+                'MAINTENANCE_REQUESTED', 'COLLECTOR_STOPPED_CLEANLY'}
+            or lifecycle.get('broker_authentication_state')
+            != 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+            or not str(lifecycle.get('stage', '')).startswith('serve')):
+        return False
+    process_id = lifecycle.get('process_id')
+    request_id = marker.get('request_id')
+    return bool(
+        type(process_id) is int and process_id > 0
+        and marker.get('collector_process_id') == process_id
+        and isinstance(request_id, str)
+        and re.fullmatch(r'[0-9a-f]{32}', request_id)
+        and state.get('maintenance_request_id') == request_id
+    )
+
+
 def _launch_setup(root, log_path):
     powershell = shutil.which('powershell.exe')
     if not powershell:
@@ -550,18 +573,19 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         and lifecycle.get('broker_authentication_state')
         == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
     )
+    planned_release_confirmed = _planned_maintenance_release_confirmed(
+        maintenance, lifecycle, state)
     maintenance_released = bool(
         maintenance and maintenance.get('phase') == 'REQUESTED'
-        and lifecycle and lifecycle.get('state') == 'EXITED'
-        and (lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'
-             or legacy_release_confirmed)
+        and (planned_release_confirmed or legacy_release_confirmed)
     )
     action = startup_decision(
         owner_state=owner_state, browser_state=browser_state, heartbeat=heartbeat,
         state=state, lifecycle=lifecycle, now=now,
         maintenance_phase=maintenance.get('phase') if maintenance else None,
         failed_recovery_requested=failed_recovery_requested,
-        maintenance_release_confirmed=legacy_release_confirmed,
+        maintenance_release_confirmed=(planned_release_confirmed
+                                       or legacy_release_confirmed),
         maintenance_launch_started_at_utc=(
             maintenance.get('launched_at_utc') if maintenance
             and maintenance.get('phase') == 'RESTARTING' else None
@@ -935,9 +959,10 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
         while monotonic() <= deadline:
             owner_state = owner_probe(lock_path)
             lifecycle = _read_json(lifecycle_path)
-            if (owner_state == 'FREE' and lifecycle
-                    and lifecycle.get('state') == 'EXITED'
-                    and lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'):
+            released_marker = read_maintenance_marker(folder)
+            current_state = _read_json(state_path) or {}
+            if (owner_state == 'FREE' and _planned_maintenance_release_confirmed(
+                    released_marker, lifecycle, current_state)):
                 event = run_once(
                     root, now=datetime.now(timezone.utc), owner_probe=owner_probe,
                     browser_probe=browser_probe, launcher=launcher,

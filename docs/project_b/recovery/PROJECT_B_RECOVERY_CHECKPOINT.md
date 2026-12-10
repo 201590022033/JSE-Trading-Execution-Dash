@@ -1,3 +1,13 @@
+## 10 December 2026, 16:06 SAST - same-request release recovery
+
+The single authorized maintenance invocation used request `3927b71b5dd01d2d431a60547f415d8a` for collector PID 2768. The owner exited with code 0 from `serve chart requests` and retained the verified-at-startup authentication state. The caller then timed out and recorded `RELEASE_TIMEOUT`; the 16:00 supervisor correctly failed closed, with automatic attempts still 2 and the maintenance quota still 1. Operational `/health` remains `SHADOW`, `live_execution=false`, revision `ca12be520e68e5b8ba7eef4e0e009cba52db5181`; the collector is exited with a missing heartbeat. Edge process 24128 remains running; no browser process was stopped.
+
+The isolated correction accepts a `RELEASED` or caller-written `RELEASE_TIMEOUT` only when request IDs and collector PID match, the lifecycle is a clean authenticated `serve` exit, and the supervisor's queue/profile checks pass. It reuses the already-spent maintenance authorization and leaves automatic retries unchanged. **91 focused ViewPoint/data-path tests passed.** Python compilation and `git diff --check` passed. Full-suite rerun after this correction remains pending; native 30-minute capture remains unverified.
+
+See the [native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md), [ADR 0107](../../adr/0107-bounded-operator-maintenance-restart.md), and [M6 acceptance review](../../m6/M6_ACCEPTANCE.md).
+
+**Single next executable task:** run the full offline suite for this final correction, then promote it and let the scheduled supervisor recover only this matching maintenance request; restart the dashboard through its passing preflight and verify a naturally scheduled native 30-minute ALSI/ALMI receipt end to end.
+
 # Current Project B recovery checkpoint — 10 December 2026
 
 ## 10 December 2026, 15:22 SAST — native futures interval corrected to 30 minutes
