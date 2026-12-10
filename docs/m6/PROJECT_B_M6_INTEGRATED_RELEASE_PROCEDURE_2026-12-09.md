@@ -25,6 +25,25 @@ existing supervisor then verifies the dedicated profile and starts that same
 collector once. Request admission and the marker share a short process lock,
 so no new API or automatic request is queued after maintenance begins.
 
+### One-time bootstrap for the pre-marker collector
+
+The legacy in-memory collector cannot read the new maintenance marker. At a
+confirmed idle boundary, gracefully exit only the dedicated collector from
+its own PowerShell console; do not send a process-control event to an
+unverified process or terminate it. Then run the maintenance command above
+once from the operational checkout. It accepts a legacy release only when
+the lifecycle records an exited request-serving process with prior ViewPoint
+panel verification, its process ID is absent, its heartbeat is absent, and no
+unresolved requests remain. Existing cooldown, daily-start, profile-use and
+single-owner checks still apply. An unconfirmed legacy exit is blocked rather
+than auto-restarted.
+
+The restart does not enter credentials or launch an OST login. If the
+dedicated profile remains active or the restored panel cannot be verified,
+startup fails closed; do not create a competing broker session. Once the new
+collector is loaded, later restarts use the normal marker-aware request-drain
+path above.
+
 The drain is bounded to 120 seconds and startup verification to 60 seconds.
 No process is forcibly terminated and no automatic OST login is attempted.
 If the owner does not release, the profile remains in use, or the restored
