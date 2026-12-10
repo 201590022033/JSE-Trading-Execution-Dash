@@ -1,5 +1,47 @@
 # Project B M6 collector recovery result — 10 December 2026
 
+## 11:26 SAST — automatic transition is unsupported under current restrictions
+
+Operational master is published at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. The active chain remains
+PowerShell PID 14968 (`setup_viewpoint_collector.ps1`) → venv Python PID
+32032 → collector PID 6472. At 11:26 SAST, the latest supervisor event
+(11:25:01) reported `OWNER_RUNNING`, fresh heartbeat and
+`PANEL_VERIFIED`; authentication is verified only at startup. One UUID
+request was pending, so no idle transition was attempted. The next scheduled
+supervisor run is 11:30:30 SAST.
+
+The launcher is a synchronous Python-module invocation; it exposes no
+service stop command or shutdown endpoint. The running process predates the
+maintenance marker and cannot read it. The installed maintenance command
+waits for the legacy process to exit and intentionally does not signal or
+terminate it. The supervisor task monitors/starts, not stops, the owner.
+Computer Use rejected access to the PowerShell console; using a console
+control event to send Ctrl+C would bypass that restriction, while forced
+termination could strand ownership/browser state. No permitted autonomous
+graceful exit path was found.
+
+The 11:00 automatic ALSI/ALMI receipts both failed at
+`verify five minute symbol` with `TimeoutError`; no completed bars were
+recorded. The latest PB01 snapshot attempt is 10:59:43 SAST,
+`UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. No native portfolio
+fields or fresh research inputs are verified. Research remains unavailable
+after `OST_EXPORTS_EXPIRED`; M6 remains open.
+
+**Single next executable action:** once a fresh check confirms the UUID
+request queue is empty, the owner must press **Ctrl+C once** in the dedicated
+PowerShell console for PID 14968. After confirming the expected graceful
+legacy-exit lifecycle, absent PID/heartbeat, free lock and empty queue, run
+once from operational master:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+This is the only supported graceful path under the current restrictions; no
+login, CSV download, second collector or forced process termination is
+required.
+
 ## 11:03 SAST — scheduled cycle confirms candidate is not loaded
 
 Operational master is published at

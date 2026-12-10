@@ -1,5 +1,36 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 11:26 SAST — no safe automated shutdown path
+
+The operational release remains published at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, but the live collector remains
+the legacy PID 6472 (`20a7390` in memory). At 11:26 SAST, PID 14968 was the
+PowerShell launcher, with venv Python PID 32032 between it and the collector.
+The latest supervisor event reports `OWNER_RUNNING`, `PANEL_VERIFIED` and a
+fresh heartbeat; authentication is not reverified. One UUID request was
+pending, so no idle transition was attempted.
+
+The setup script only launches Python and has no shutdown endpoint. The
+existing maintenance marker cannot be consumed by the legacy process; the
+maintenance command waits for the process to release itself. The scheduled
+supervisor does not stop it. Computer Use denied access to the dedicated
+console, and sending Ctrl+C via a process-control event would circumvent that
+restriction. No process was signalled or terminated.
+
+At 11:00 both native futures auto receipts failed at `verify five minute
+symbol` with `TimeoutError`; no completed bars. The 10:59:43 portfolio
+attempt is `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. Research
+remains unavailable after `OST_EXPORTS_EXPIRED`; M6 remains open.
+
+**Single next executable action:** when a fresh check confirms no pending
+UUID request, the owner must press **Ctrl+C once** in the dedicated PowerShell
+console for PID 14968. Confirm graceful exit, absent PID/heartbeat and free
+owner lock, then run the installed maintenance command once:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
 ## 10 December 2026, 11:03 SAST — supervisor healthy; native requests unavailable
 
 The published operational revision is

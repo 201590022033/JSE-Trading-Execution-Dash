@@ -1,5 +1,50 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 11:26 SAST — no permitted automatic legacy shutdown
+
+The published operational revision remains
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; the live collector remains PID
+6472 with the pre-promotion `20a7390` code in memory. The process chain is
+PowerShell PID 14968 running `scripts\setup_viewpoint_collector.ps1` →
+venv Python PID 32032 → collector PID 6472. The 11:25:01 supervisor event
+reports `OWNER_RUNNING` and a fresh heartbeat; the lifecycle is
+`PANEL_VERIFIED`, authentication remains verified-at-startup only, and one
+UUID request was pending at 11:26. This is not a safe idle boundary. The
+supervisor task remains Ready (11:25:25 result 0; next run 11:30:30).
+
+The existing setup script only launches the collector module. The existing
+maintenance command writes a marker and waits for release; a pre-marker
+collector cannot read it. Its implementation requires the legacy owner to
+already be released before resuming through the supervisor. No service stop,
+shutdown endpoint, or in-process signal handler is provided by this launcher
+path. The scheduled supervisor monitors/starts the owner; it does not stop
+the running legacy process. The approved Computer Use path rejects access to
+the PowerShell console. Sending a console control event would simulate the
+prohibited Ctrl+C input; force termination is not permitted. Therefore
+autonomous graceful exit is unsupported under the current restrictions.
+
+The 11:00 native automatic receipts remain unsuccessful: both
+`ALSI-DEC26.EDM` and `ALSIMN-DEC26.EDM` returned `REQUEST_UNAVAILABLE` at
+`verify five minute symbol` / `TimeoutError`, with no completed bars. The
+10:59:43 SAST portfolio attempt is `UNAVAILABLE` /
+`VIEWPOINT_WORKSHEET_STATE_UNKNOWN`. Current research remains unavailable
+after `OST_EXPORTS_EXPIRED`; no account values or fresh research inputs were
+validated. M6 remains open.
+
+**Single next executable action:** after the UUID request queue is empty at
+a fresh check, the owner must send **Ctrl+C once** in the dedicated PowerShell
+console for PID 14968. Verify the documented graceful legacy-exit lifecycle,
+absent PID and heartbeat, free owner lock, and empty unresolved queue; then
+run once from operational master:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+No automatic route can perform that console action without violating the
+computer-use restriction. Do not log in, open another broker session, or
+terminate a process.
+
 ## 10 December 2026, 11:03 SAST — scheduled native cycle still fails on old process
 
 The selective release is on operational master and published at

@@ -2,6 +2,39 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026, 11:26 SAST — runtime activation blocked at legacy exit
+
+Operational master is published at
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, but PID 6472 is still running
+the pre-promotion `20a7390` code. The latest bounded check found a fresh
+heartbeat and one pending UUID request; therefore the collector was not idle
+and no transition was attempted. The scheduled supervisor reports the
+existing owner running; stored authentication evidence is startup-only.
+
+The installed maintenance route can gracefully drain only a marker-aware
+collector. This legacy process cannot observe that marker, and the launcher
+has no service stop API. Computer Use access to its dedicated console is
+blocked by built-in policy. Sending Ctrl+C through a process-control API
+would circumvent that policy; forced termination is prohibited.
+
+| Requirement | Status |
+|---|---|
+| Selective release on disk and GitHub | Complete at `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. |
+| Collector runtime activation | Pending the owner-controlled console Ctrl+C and existing maintenance command. |
+| Native ALSI/ALMI | Incomplete; latest receipts failed at `verify five minute symbol` / `TimeoutError`. |
+| Native PB01 | Incomplete; `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; no account values. |
+| Equity, charts and hypothesis consumption | Not verified. |
+| Current research inputs | Unavailable after `OST_EXPORTS_EXPIRED`; 30 October remains historical. |
+| Overall M6 acceptance | Open. |
+
+**Single next executable action:** after confirming the UUID queue is empty,
+the owner must press **Ctrl+C once** in the dedicated PowerShell console for
+PID 14968, verify graceful exit and lock/heartbeat release, then run once:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
 ## 10 December 2026, 11:03 SAST — native cycle remains blocked by old process
 
 The release is published on operational master at
