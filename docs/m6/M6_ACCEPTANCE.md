@@ -2,6 +2,48 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026 — local research handoff status
+
+The 07:30 local data producer is now wired, via an opt-in bounded loopback
+handoff, to the existing authenticated operational ingestion endpoint. The
+producer correction is deployed at operational commit
+`20a7390400f1abb7a364fbfc366d3ef45aa81b6c`; the dashboard was restarted
+through its existing guarded helper and verified healthy in `SHADOW` on
+`5433/trading`. The 47 focused tests passed. The protected frozen-terminal
+check exited successfully, with the frozen source-store hash unchanged and
+its temporary synthetic state removed.
+
+This does not establish fresh data: the 10 December 07:30:30 task returned
+`OST_EXPORTS_EXPIRED` before the new route was activated, and operational
+research remains `MISSING`. Retained 55432 research is still historical,
+not current. The 07:50:50 supervisor task returned `0`, but collector
+authentication remains unverified and heartbeat missing. No current
+ALSI/ALMI, equity, hypothesis-consumption, native PB01, or actual-account
+fields are verified. The 08:00 report was sent at its normal schedule with
+no shared portfolio snapshot; no extra email was sent. The report remains
+compatible with the missing-snapshot state.
+The 07:58 priority is internal to the collector and was not verified as
+executed. Dashboard and report share `PortfolioSnapshotStore`; its absence
+was handled as unavailable without blocking the scheduled report.
+
+| Requirement | Status |
+|---|---|
+| Handoff implementation and operational activation | Complete; operational commit `20a7390`. |
+| Synthetic and protected verification | Complete; 47 focused tests passed; protected check exited 0 with unchanged source-store hash. |
+| Current research inputs | Unavailable; no post-activation eligible dataset has been accepted. |
+| Native futures and equity collection | Incomplete; collector authentication and heartbeat are unverified/missing. |
+| Native PB01 portfolio and actual-account sizing | Incomplete; no validated shared snapshot or broker-labelled fields. |
+| Dashboard and morning-report compatibility | Dashboard healthy; scheduled report delivered with portfolio unavailable; no duplicate email. |
+| Overall M6 acceptance | Open; existing native verification and formal M3/M4 acceptance remain outstanding. |
+
+The detailed [10 December handoff result](../changes/2026-12-10-local-research-handoff.md)
+and [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+record the runtime evidence and limitations.
+
+**Single next executable action:** inspect one receipt after the next natural
+07:30 producer run and confirm whether fresh validated data reached the
+operational research projection; do not manually rerun it.
+
 ## 9 December 2026, 19:20 SAST — scheduled-flow pre-run status
 
 The 10 December 07:30:30 refresh, 07:50:50 supervisor and 08:00 report

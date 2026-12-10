@@ -1,5 +1,23 @@
 # R2 daily learning connection
 
+## 10 December 2026 — local collector handoff update
+
+The existing scheduled local collector now supports an opt-in handoff to
+the operational application's authenticated dataset-ingress route at
+`127.0.0.1:5000`. It sends only a validated bounded payload, with the source
+timestamps and provenance preserved by the existing ingress. The producer
+uses the local operational database path (`5433/trading`) through that
+existing writer; the retained `55432/trading_local_20261015` source remains
+read-only. Railway upload and schedules are unchanged.
+
+This is implementation/deployment evidence, not proof of fresh data: the
+10 December producer run occurred before activation and returned
+`OST_EXPORTS_EXPIRED`. The operational projection remains `MISSING`, and the
+retained 30 October records remain historical. Verify the next naturally
+scheduled receipt before claiming current inputs. See the concise
+[handoff result](../changes/2026-12-10-local-research-handoff.md) and
+[M6 checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
 6 October 2026. Railway PostgreSQL owns the existing scheduled paper and Swing research records. Local SQLite is a separate runtime and is not a replica. The owner authorized connecting/verifying daily learning after R1.
 
 ## Operational repair

@@ -1,5 +1,28 @@
 # Daily Swing research loop — actual placement and boundaries
 
+## 10 December 2026 — local operational handoff
+
+The existing daily collector now has an opt-in path to the operational
+dashboard's authenticated local dataset ingress. With private
+`SWING_LOCAL_DASHBOARD_UPLOAD_ENABLED=1` and the existing upload token, the
+collector sends its validated dataset to fixed loopback
+`127.0.0.1:5000/api/v1/swing-research/datasets`; the request is capped at
+2 MB and 10 seconds, does not follow redirects, and does not inherit proxy
+settings. The existing ingestion validation, source provenance and clocks,
+and digest-based deduplication remain authoritative. This path is separate
+from the optional Railway `--upload` path and does not enable external upload.
+Writes use operational PostgreSQL `5433`; retained research on `55432` remains
+read-only.
+
+The 10 December scheduled producer run returned `OST_EXPORTS_EXPIRED` before
+activation. Therefore the handoff is deployed but has not yet delivered
+current data; operational research remains `MISSING`, and the retained
+30 October dataset is not current. The single next step is to inspect one
+receipt after the next natural 07:30 run and verify the projection only if
+fresh validated input was accepted. See the concise
+[handoff result](changes/2026-12-10-local-research-handoff.md) and
+[M6 checkpoint](project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
 Reviewed 5 October 2026. See [current state](CURRENT_STATE.md), [profile versions](research/STRATEGY_PROFILES.md) and [the proposed six-family workflow](research/SIX_SWING_HYPOTHESES.md).
 
 ## Collection and durable state

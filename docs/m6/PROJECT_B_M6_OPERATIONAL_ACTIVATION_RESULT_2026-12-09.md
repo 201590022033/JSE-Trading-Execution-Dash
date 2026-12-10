@@ -1,5 +1,53 @@
 # Project B M6 controlled operational activation result
 
+## 10 December 2026, 09:20 SAST — local producer handoff
+
+The existing daily producer's validated dataset now has an opt-in local path
+to the operational dashboard's authenticated ingestion endpoint. It posts
+only to fixed loopback `127.0.0.1:5000`, limits the serialized payload to
+2 MB, uses a 10-second timeout, disables proxy/environment trust and
+redirects, and requires the existing bearer token. Existing ingress
+validation and content-addressed deduplication preserve source provenance and
+timestamps. The Railway `--upload` path, 07:30 task definition, and both
+PostgreSQL databases were left unchanged.
+
+The operational script is commit `20a7390400f1abb7a364fbfc366d3ef45aa81b6c`.
+The private opt-in and existing token are configured in ignored local
+environment files. The controlled dashboard restart completed through
+`scripts/restart_dashboard.ps1`; port 5000 returned healthy with loaded
+revision `20a7390`, `SHADOW`, and `localhost:5433/trading`. Historical
+research remains read-only on 55432.
+
+The 10 December 07:30:30 run preceded activation and returned
+`OST_EXPORTS_EXPIRED` (task result `2`). Thus the deployed path has not yet
+received a fresh eligible dataset: operational research remains `MISSING`,
+and the 30 October retained dataset remains `HISTORICAL_NOT_CURRENT`. The
+07:50:50 supervisor task returned `0`, but collector authentication remains
+`UNVERIFIED` and heartbeat `MISSING`; no native futures, equity or PB01
+observation is claimed. The 08:00 report was delivered at 08:00:48 SAST
+without a validated portfolio snapshot. No broker action, additional login,
+collector restart, or additional email occurred.
+The 07:58 priority is an internal collector request and was not verified.
+Dashboard and report use the same `PortfolioSnapshotStore`; the missing
+snapshot produced an unavailable portfolio section without preventing the
+scheduled email.
+
+**Verification:** 47 focused tests passed. The protected frozen-terminal
+check exited 0 in a fresh headless Edge context: no page/console errors,
+request failures, unexpected HTTP errors, or external requests. The
+accepted futures-store hash matched before/after, and temporary synthetic
+state was removed. `git diff --check` passed.
+
+**Disposition:** implementation and operational activation of the producer
+handoff are complete; synthetic/protected verification is complete; current
+research inputs and native broker verification remain incomplete. M6 remains
+open. See the concise [handoff result](../changes/2026-12-10-local-research-handoff.md)
+and [recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
+**Single next executable action:** inspect the next naturally scheduled
+07:30 producer receipt and operational research status once; verify current
+inputs only if a fresh dataset was accepted.
+
 ## 9 December 2026, 19:20 SAST — pre-run receipt and data-flow status
 
 The required 10 December receipts were not yet available at 19:19 SAST.

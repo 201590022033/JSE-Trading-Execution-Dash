@@ -1,5 +1,45 @@
 # Project B M6 targeted supervisor recovery result
 
+## 10 December 2026, 09:20 SAST — daily research handoff follow-up
+
+The 07:30 producer-to-dashboard gap is repaired in the existing collector:
+an opt-in, authenticated POST to fixed loopback `127.0.0.1:5000` uses the
+existing dataset-ingress validation, preserves source clocks/provenance, is
+bounded to 2 MB and 10 seconds, rejects redirects, and disables proxy
+environment inheritance. No Railway upload, scheduled-task change,
+additional database, migration, or cross-database write was introduced.
+
+The operational code commit is
+`20a7390400f1abb7a364fbfc366d3ef45aa81b6c`. The dashboard was restarted
+through the existing guarded procedure and is healthy on port 5000, loaded
+revision `20a7390`, `SHADOW`, operational `5433/trading`. Private settings
+remain in ignored local environment files. The 55432 retained reader remains
+read-only and historical.
+
+The 10 December 07:30:30 producer returned `OST_EXPORTS_EXPIRED` before
+activation, so the new route has not yet received eligible fresh data and
+operational research remains `MISSING`. The 07:50:50 task returned `0`, but
+collector authentication is `UNVERIFIED` and heartbeat `MISSING`; native
+futures/equity and PB01 remain unverified. The scheduled morning report was
+sent normally at 08:00:48 with no validated portfolio snapshot. No collector
+restart, login, manual export, broker action, or additional email occurred.
+The 07:58 priority remains an unverified internal collector request.
+Dashboard and morning report share `PortfolioSnapshotStore`; the absent
+snapshot was rendered unavailable without blocking email delivery.
+
+**Tests:** 47 focused tests passed. The protected frozen-terminal verifier
+exited 0 with an unchanged source-store hash, no page/console/request/
+external errors, and its temporary synthetic store removed. `git diff
+--check` passed.
+
+**Disposition:** the local handoff is implemented and operationally
+activated; current research availability and native verification remain
+incomplete; M6 stays open.
+
+**Single next executable action:** after the next normal 07:30 run, inspect
+one producer receipt and the operational research status; do not manually
+retry.
+
 ## 9 December 2026, 18:30 SAST — deployed activation outcome
 
 The previously tested OST startup fallback and read-only retained-research

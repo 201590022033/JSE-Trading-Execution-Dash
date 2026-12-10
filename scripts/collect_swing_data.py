@@ -7,6 +7,7 @@ import sys
 import os
 
 ROOT = Path(__file__).resolve().parents[1]
+LOCAL_DASHBOARD_DATASET_URL = "http://127.0.0.1:5000/api/v1/swing-research/datasets"
 sys.path.insert(0, str(ROOT))
 
 
@@ -111,6 +112,35 @@ def refresh_zebra_lab_replay():
         '--instrument','SASOL','--instrument','BTI','--output-dir',str(ROOT/'runtime/local-backtest')],
         cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=180,check=True)
     return json.loads(completed.stdout)
+
+
+def local_dashboard_handoff(dataset, env):
+    if env.get("SWING_LOCAL_DASHBOARD_UPLOAD_ENABLED") != "1":
+        return {"state": "LOCAL_DATA_STORED"}
+    token = env.get("SWING_DATA_UPLOAD_TOKEN", "")
+    if not token:
+        raise ValueError("Private local dashboard upload token required")
+    body = json.dumps(dataset, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if not body or len(body) > 2_000_000:
+        raise ValueError("Bounded local dashboard dataset required")
+    import requests
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        response = session.post(LOCAL_DASHBOARD_DATASET_URL, data=body,
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+            timeout=10, allow_redirects=False)
+    finally:
+        session.close()
+    if response.status_code != 202:
+        return {"state": "LOCAL_DASHBOARD_INGEST_REJECTED", "http_status": response.status_code}
+    receipt = response.json()
+    if (not isinstance(receipt, dict) or receipt.get("state") != "ACCEPTED" or
+            not isinstance(receipt.get("dataset_id"), str) or
+            receipt.get("chart_count") != len(dataset["charts"])):
+        raise ValueError("Validated local dashboard ingestion receipt required")
+    return {"state": "LOCAL_DATA_STORED_IN_OPERATIONAL_RESEARCH",
+            "dataset_id": receipt["dataset_id"], "http_status": response.status_code}
 
 
 def main():
@@ -245,7 +275,10 @@ def main():
             except Exception:
                 print(json.dumps({"state": "WEEKLY_RESEARCH_UNAVAILABLE_LOCAL_DATA_RETAINED"}))
     else:
-        print(json.dumps({"state": "LOCAL_DATA_STORED", "charts": len(dataset["charts"])}))
+        handoff = local_dashboard_handoff(dataset, env)
+        print(json.dumps({**handoff, "charts": len(dataset["charts"])}))
+        if handoff["state"] not in {"LOCAL_DATA_STORED", "LOCAL_DATA_STORED_IN_OPERATIONAL_RESEARCH"}:
+            return 2
     return 0
 
 

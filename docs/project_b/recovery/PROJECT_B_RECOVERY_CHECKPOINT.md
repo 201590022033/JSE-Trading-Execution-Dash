@@ -1,4 +1,58 @@
-# Current Project B recovery checkpoint — 9 December 2026
+# Current Project B recovery checkpoint — 10 December 2026
+
+## 10 December 2026, 09:20 SAST — local daily research handoff activated
+
+The existing 07:30:30 daily refresh ran before activation and returned result
+`2` (`OST_EXPORTS_EXPIRED`). The 07:50:50 supervisor task returned `0`, but
+the collector was still `STARTING`, with authentication `UNVERIFIED` and
+heartbeat `MISSING`; no native data or PB01 snapshot was verified. The 08:00
+report was delivered at 08:00:48 SAST, but the shared portfolio snapshot was
+absent, so this receipt does not establish native portfolio fields. No
+collector restart, new login, manual export, or additional email occurred.
+The 07:58 portfolio priority is internal to the serialized collector and
+remains unverified while collector authentication and heartbeat are missing.
+
+The daily collector now has an opt-in handoff to the existing authenticated
+dataset ingress at fixed loopback `127.0.0.1:5000`. The handoff is bounded to
+2 MB and 10 seconds, disables proxy/environment trust and redirects, and
+retains the existing ingestion validation, provenance, source clocks and
+content-addressed deduplication. It does not enable Railway upload or alter
+the scheduled task. Operational writes remain on `5433/trading`; retained
+`55432/trading_local_20261015` remains read-only. The operational flag and
+existing private token were configured only in ignored local environment
+files; no secret is recorded here.
+The dashboard and morning report continue to consume the same
+`PortfolioSnapshotStore`; with no validated snapshot, the portfolio section
+remained unavailable and did not block scheduled email delivery.
+
+The focused handoff suite passed **47 tests**. The protected frozen-terminal
+check exited successfully using a fresh headless Edge context and temporary
+synthetic SQLite state: zero page/console errors, request failures, unexpected
+HTTP errors, or external requests. The accepted futures-store SHA-256 was
+identical before and after (`d0ea0d0a5b718e9a895b1060f9223bce1ac48af4a1ce3517bbbac036d052e9da`); the isolated server stopped and temporary store was removed.
+`git diff --check` passed.
+
+The one-file operational release is commit `20a7390400f1abb7a364fbfc366d3ef45aa81b6c`.
+The dashboard was restarted through the existing guarded restart helper and
+reported healthy on port 5000, loaded revision `20a7390`, `SHADOW`, and
+operational database `5433/trading`. The dataset status remains `MISSING`:
+the 07:30 failure preceded activation, so no eligible dataset has yet tested
+the deployed route. The retained 30 October data remains explicitly
+historical, not current. Native ALSI/ALMI collection, equity refresh, and
+PB01 account fields remain unverified; the Project B snapshot-read gate stays
+disabled. The scheduled report and supervisor were not changed.
+
+**Disposition:** implementation and selective operational activation of the
+local handoff are complete; synthetic/protected verification is complete;
+native verification and current research availability are incomplete. M6
+remains open.
+
+**Single next executable action:** after the next naturally scheduled 07:30
+refresh, inspect its one receipt and the operational swing-research status;
+only if fresh eligible data is accepted, verify current research availability.
+Do not manually rerun the producer or restart the collector.
+
+See the concise [10 December handoff result](../../changes/2026-12-10-local-research-handoff.md).
 
 ## 9 December 2026, 19:20 SAST — scheduled-flow pre-run verification
 
