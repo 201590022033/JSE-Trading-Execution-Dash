@@ -18,7 +18,8 @@ from .intraday_adapters import viewpoint_table_csv
 from .intraday_store import IntradayCache
 from .viewpoint_inbox import _EXPORT, _MAX_BYTES
 from .viewpoint_export_coord import (automatic_futures_slot, export_lock, next_request,
-                                     request_kind, validate_futures_download, FUTURES_IDS)
+                                     request_kind, validate_futures_download, FUTURES_IDS,
+                                     FUTURES_SOURCE_INTERVAL_MINUTES)
 from .viewpoint_maintenance import (
     read_maintenance_marker,
     request_admission_lock,
@@ -323,13 +324,18 @@ def _scoped_dialog(page, root, name):
     return global_dialog if global_dialog.count() == 1 else local
 
 
-def _export(page, symbol, *, root=None, futures=False, capture_clocks=False):
+def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
+            capture_clocks=False):
     root = root or page
+    interval_minutes = (int(interval_minutes or FUTURES_SOURCE_INTERVAL_MINUTES)
+                        if futures else 5)
+    interval_label = f'{interval_minutes} minute'
     dialog = _scoped_dialog(page, root, 'Data Table')
     if dialog.is_visible():
         _step('close prior table', lambda: _dismiss(dialog))
     chart = root.get_by_role('img', name=re.compile(
-        r'5 minute candle chart displays price over time for symbol ' + re.escape(symbol) + r'\b'))
+        re.escape(interval_label) + r' candle chart displays price over time for symbol '
+        + re.escape(symbol) + r'\b'))
     search = _scoped_dialog(page, root, 'Search for security')
     if not chart.is_visible():
         if not search.is_visible():
@@ -345,11 +351,12 @@ def _export(page, symbol, *, root=None, futures=False, capture_clocks=False):
         if futures:
             _step('open periodicity menu', lambda: _activate(
                 root.get_by_role('button', name='Periodicity', exact=True)))
-            _step('select five minute interval', lambda: _activate(
-                root.get_by_role('menuitem', name='5 Min', exact=True)))
+            _step(f'select {interval_minutes} minute interval', lambda: _activate(
+                root.get_by_role('menuitem', name=f'{interval_minutes} Min', exact=True)))
     elif search.is_visible():
         _step('close Search for security dialog', lambda: _dismiss(search))
-    _step('verify five minute symbol', lambda: chart.wait_for(state='visible', timeout=15000))
+    _step(f'verify {interval_minutes} minute symbol', lambda: chart.wait_for(
+        state='visible', timeout=15000))
     _step('open data table', lambda: _activate(root.get_by_role('button', name='Table View', exact=True)))
     _step('verify table symbol', lambda: dialog.get_by_role('heading', name=f'Symbol: {symbol}', exact=True).wait_for(state='visible'))
     volume = dialog.get_by_role('columnheader', name='Volume', exact=True)
@@ -508,7 +515,7 @@ class ViewPointCollector:
         response = request.with_suffix('.result')
         rejected = self._enqueue_request(
             queue, request, {'kind': 'futures', 'contract_id': contract_id,
-                             'interval_minutes': 5})
+                             'interval_minutes': FUTURES_SOURCE_INTERVAL_MINUTES})
         if rejected:
             return {**rejected, 'contract_id': contract_id}
         try:
@@ -673,6 +680,7 @@ class ViewPointCollector:
 
         contract_id = command['contract_id']
         request_kind(command)
+        interval_minutes = command['interval_minutes']
         contract = VERIFIED_CAPTURE_CONTRACTS.get(contract_id)
         target_path = self.service.folder / 'viewpoint-chart-targets.json'
         target = json.loads(target_path.read_text(encoding='utf-8'))['futures']
@@ -682,7 +690,8 @@ class ViewPointCollector:
             return {'state': 'ISOLATED_FUTURES_STORE_REQUIRED', 'contract_id': contract_id}
         page.set_default_timeout(2500)
         name, raw, clocks = _export(
-            page, contract_id, root=root, futures=True, capture_clocks=True)
+            page, contract_id, root=root, futures=True,
+            interval_minutes=interval_minutes, capture_clocks=True)
         # Browser-managed storage paths may be GUIDs. A meaningful suggested
         # filename must still identify the requested contract, not another tab.
         if (not re.fullmatch(r'[0-9a-f-]{32,36}(?:\.csv)?', name, re.I)
@@ -691,7 +700,7 @@ class ViewPointCollector:
         now = clocks['raw_read_at_utc']
         checked = validate_futures_download(
             raw, contract_id=contract_id, table_symbol=contract_id,
-            acquisition_time_utc=now)
+            acquisition_time_utc=now, interval_minutes=interval_minutes)
         evidence_dir = store_path.parent / 'source-captures'
         evidence_dir.mkdir(parents=True, exist_ok=True)
         capture = evidence_dir / f'{request_id}.csv'
@@ -701,6 +710,7 @@ class ViewPointCollector:
             **checked, 'instrument_id': contract.instrument_id if contract else contract_id,
             'source_id': contract.source_id if contract else 'IRESS_VIEWPOINT_NATIVE_CSV_UNREVIEWED',
             'contract_id': contract_id,
+            'interval_minutes': interval_minutes,
             'displayed_expiry': contract.expiry_date if contract else None,
             'request_id': request_id, 'suggested_filename': name,
             'worksheet_name': target['worksheet_name'], 'widget_id': root.get_attribute('id'),
@@ -861,7 +871,8 @@ class ViewPointCollector:
                     continue
             request = queue / f'{uuid4().hex}.json'
             atomic_json(request, {'kind': 'futures', 'contract_id': contract_id,
-                                  'interval_minutes': 5, 'auto': True,
+                                  'interval_minutes': FUTURES_SOURCE_INTERVAL_MINUTES,
+                                  'auto': True,
                                   'auto_slot': slot})
 
     @staticmethod

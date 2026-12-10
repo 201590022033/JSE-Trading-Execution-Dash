@@ -87,6 +87,7 @@ class TimelineObservation:
     effective_eligibility_at_utc: datetime
     clock_basis: str
     ingested_at_utc: datetime
+    interval_minutes: int = 5
 
     def __post_init__(self):
         for field in ("interval_start", "interval_end", "effective_eligibility_at_utc", "ingested_at_utc"):
@@ -103,8 +104,12 @@ class TimelineObservation:
                 or not self.expiry_date or not self.capture_id):
             raise ValueError("Timeline observations need source, instrument, contract and capture identity.")
         date.fromisoformat(self.expiry_date)
-        if self.interval_end - self.interval_start != timedelta(minutes=5):
-            raise ValueError("Only complete five-minute source observations enter the timeline.")
+        if (isinstance(self.interval_minutes, bool)
+                or self.interval_minutes not in {5, 30}
+                or self.interval_end - self.interval_start
+                != timedelta(minutes=self.interval_minutes)
+                or self.interval_start.minute % self.interval_minutes):
+            raise ValueError("Only complete, aligned five- or thirty-minute observations enter the timeline.")
         if self.clock_basis not in {
             "download_completed_at_utc", "acquired_at_utc", LEGACY_CLOCK,
         }:
@@ -161,6 +166,7 @@ class TimelineObservation:
     def _provenance_payload(self) -> dict:
         return {
             "capture_id": self.capture_id,
+            "interval_minutes": self.interval_minutes,
             "source_version": self.source_version,
             "download_completed_at_utc": _iso(self.download_completed_at_utc),
             "acquired_at_utc": _iso(self.acquired_at_utc),
@@ -214,7 +220,9 @@ def load_retained_observations(contract, store) -> tuple[list[TimelineObservatio
                 provenance=capture["provenance"],
                 stored_at_utc=capture["ingested_at_utc"],
             )
-            _verify_persisted_rows(metadata["raw_rows"], capture["normalized_rows"], contract)
+            _verify_persisted_rows(
+                metadata["raw_rows"], capture["normalized_rows"], contract,
+                interval_minutes=metadata["interval_minutes"])
             source_rows += len(metadata["raw_rows"])
             recovered_at = datetime.fromisoformat(
                 metadata["recovered_at"].replace("Z", "+00:00")
@@ -251,6 +259,7 @@ def load_retained_observations(contract, store) -> tuple[list[TimelineObservatio
                     effective_eligibility_at_utc=effective_at,
                     clock_basis=clock_basis,
                     ingested_at_utc=ingested_at,
+                    interval_minutes=metadata["interval_minutes"],
                 ))
         except (ProjectBFuturesStoreError, KeyError, TypeError, ValueError) as exc:
             rejected_captures.append({
@@ -580,7 +589,7 @@ def _to_intraday_bars(selected: list[dict], cutoff: datetime, source_id: str) ->
             ingestion_timestamp=item["ingested_at_utc"],
             session_id=f"JSE-EDM-{session_date}",
             session_date=session_date,
-            timeframe="5m",
+            timeframe=f"{int((end - start).total_seconds() // 60)}m",
             source=policy,
             open=float(item["open"]),
             high=float(item["high"]),
@@ -614,12 +623,38 @@ def build_revision_aware_packet(
     if isinstance(opening_range_bars, bool) or not 1 <= int(opening_range_bars) <= 10:
         raise ValueError("Opening-range length must be between 1 and 10 completed bars.")
     observations, audit = load_retained_observations(contract, store)
-    timeline = select_revision_timeline(
-        observations,
-        replay_mode=replay_mode,
-        decision_cutoff=decision_cutoff,
-        audit=audit,
-    )
+    target_minutes = int(timeframe[:-1])
+    candidate_intervals = (30, 5) if target_minutes == 30 else (5,)
+    timeline = None
+    source_interval_minutes = None
+    last_candidate_timeline = None
+    for interval_minutes in candidate_intervals:
+        interval_observations = [
+            item for item in observations if item.interval_minutes == interval_minutes
+        ]
+        candidate_timeline = select_revision_timeline(
+            interval_observations,
+            replay_mode=replay_mode,
+            decision_cutoff=decision_cutoff,
+            audit=audit,
+        )
+        last_candidate_timeline = candidate_timeline
+        if candidate_timeline["selected_observations"]:
+            timeline = candidate_timeline
+            source_interval_minutes = interval_minutes
+            break
+    if timeline is None:
+        if target_minutes < 30 and any(item.interval_minutes == 30 for item in observations) \
+                and not any(item.interval_minutes == 5 for item in observations):
+            raise ValueError(
+                "Only native 30-minute ViewPoint candles are retained; smaller intervals cannot be reconstructed.")
+        timeline = last_candidate_timeline or select_revision_timeline(
+            (), replay_mode=replay_mode, decision_cutoff=decision_cutoff, audit=audit)
+        raise NoEligibleTimelineObservations(timeline)
+    if target_minutes < source_interval_minutes or target_minutes % source_interval_minutes:
+        raise ValueError(
+            f"Native {source_interval_minutes}m ViewPoint candles cannot be reduced to {timeframe}.")
+    timeline["source_interval_minutes"] = source_interval_minutes
     selected = timeline["selected_observations"]
     if not selected:
         raise NoEligibleTimelineObservations(timeline)
@@ -639,15 +674,15 @@ def build_revision_aware_packet(
         for item in selected
     ]
     cutoff = datetime.fromisoformat(timeline["decision_cutoff_utc"].replace("Z", "+00:00"))
-    bars_5m = _to_intraday_bars(selected, cutoff, contract.source_id)
-    latest = max(bars_5m, key=lambda bar: (bar.event_time, bar.record_id))
+    native_bars = _to_intraday_bars(selected, cutoff, contract.source_id)
+    latest = max(native_bars, key=lambda bar: (bar.event_time, bar.record_id))
     sessions = tuple(sorted(
-        (_session_for(value) for value in {bar.session_date for bar in bars_5m}),
+        (_session_for(value) for value in {bar.session_date for bar in native_bars}),
         key=lambda item: item.open_time,
     ))
-    display_result = aggregate(bars_5m, sessions, timeframe, cutoff)
+    display_result = aggregate(native_bars, sessions, timeframe, cutoff)
     session = next(item for item in sessions if item.session_id == latest.session_id)
-    evaluation_bars = tuple(bar for bar in bars_5m if bar.session_id == session.session_id)
+    evaluation_bars = tuple(bar for bar in native_bars if bar.session_id == session.session_id)
     hypothesis_inputs = evaluation_bars
     if hypothesis_id == "vwap_trend_continuation":
         from dataclasses import replace
@@ -662,10 +697,10 @@ def build_revision_aware_packet(
     )
 
     selected_by_record_id = {
-        bar.record_id: item for bar, item in zip(bars_5m, selected)
+        bar.record_id: item for bar, item in zip(native_bars, selected)
     }
     bars_payload = []
-    for bar in bars_5m:
+    for bar in native_bars:
         item = selected_by_record_id[bar.record_id]
         payload = _bar_dict(bar)
         payload.update({
@@ -748,8 +783,8 @@ def build_revision_aware_packet(
             "source_age_seconds": source_age_seconds,
             "freshness_state": "STALE" if source_age_seconds > 900 else "RECENT_DELAY_UNVERIFIED",
             "source_timestamp_semantics": (
-                "UTC source Date is mapped to five-minute interval start by retained IRESS row convention; "
-                "provider boundary semantics remain unverified."
+                f"UTC source Date is mapped to {source_interval_minutes}-minute interval starts by the "
+                "operator CSV convention; provider boundary semantics remain unverified."
             ),
             "availability_semantics": timeline["effective_eligibility_clock"],
             "eligibility_cutoff_utc": timeline["decision_cutoff_utc"],
@@ -759,11 +794,17 @@ def build_revision_aware_packet(
             "data_grade": DataGrade.RESEARCH.value,
             "bars_1m_count": 0,
             "source_rows_count": audit["source_row_count"],
-            "eligible_bars_5m_count": len(bars_5m),
+            "source_interval_minutes": source_interval_minutes,
+            "eligible_bars_count": len(native_bars),
+            "eligible_bars_5m_count": len(native_bars) if source_interval_minutes == 5 else 0,
+            "eligible_bars_30m_count": len(native_bars) if source_interval_minutes == 30 else 0,
             "outside_session_rows": audit["excluded_source_rows"]["outside_session"],
-            "signal_bar_index": len(bars_5m) - 1,
+            "signal_bar_index": len(native_bars) - 1,
             "display_timeframe": timeframe,
-            "bars_5m": bars_payload,
+            "base_timeframe": f"{source_interval_minutes}m",
+            "bars_native": bars_payload,
+            "bars_5m": bars_payload if source_interval_minutes == 5 else [],
+            "bars_30m": bars_payload if source_interval_minutes == 30 else [],
             "display_bars": [_bar_dict(bar) for bar in display_result.bars],
             "aggregate_warnings": list(dict.fromkeys(warnings)),
             "revision_timeline": timeline_public,

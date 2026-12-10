@@ -78,6 +78,9 @@
   }).format(new Date(value));
   const isViewPointData = (state) =>
     state === "REPLAY_NATIVE_VIEWPOINT_CAPTURE" || state === "REPLAY_NATIVE_VIEWPOINT_TIMELINE";
+  const replaySourceBars = (fixture) => Array.isArray(fixture?.bars_native)
+    ? fixture.bars_native
+    : fixture?.bars_5m;
 
   async function recordWorkflowCondition(condition) {
     return requestJson("/api/project-b/workflow-alerts", {
@@ -382,6 +385,14 @@
       : "Historical replay modes apply only to the retained native ViewPoint contracts. This selected source does not use the revision timeline.";
   }
 
+  function syncSourceTimeframeControl() {
+    const nativeFutures = ["ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM"].includes(els.instrument.value);
+    for (const option of els.timeframe.options) {
+      option.disabled = nativeFutures && option.value !== "30m";
+    }
+    if (nativeFutures) els.timeframe.value = "30m";
+  }
+
   function currentSelection() {
     return {
       replay_id: packet.replay_id,
@@ -463,7 +474,7 @@
     }
     const fixture = packet.fixture;
     const signal = packet.hypothesis.signal;
-    const signalBar = fixture.bars_5m.find(bar => bar.event_time === signal.event_time);
+    const signalBar = (replaySourceBars(fixture) || []).find(bar => bar.event_time === signal.event_time);
     const contractId = selectedContractId() || `${fixture.instrument_id} · exact contract unavailable`;
     const rationale = {
       opening_range_breakout: "A completed close crossed the configured opening-range boundary.",
@@ -550,10 +561,11 @@
         fixture.revision_timeline?.replay_mode !== els.replayMode.value) {
       throw new Error("Replay service returned a different historical replay mode.");
     }
-    if (!Array.isArray(fixture.bars_5m) || !Array.isArray(fixture.display_bars)) {
+    const sourceBars = replaySourceBars(fixture);
+    if (!Array.isArray(sourceBars) || !Array.isArray(fixture.display_bars)) {
       throw new Error("Replay service returned an invalid bar-series schema.");
     }
-    if (!fixture.bars_5m.length || !fixture.display_bars.length) {
+    if (!sourceBars.length || !fixture.display_bars.length) {
       const error = new Error("No completed bars are available for this selection.");
       error.dataState = "UNAVAILABLE";
       throw error;
@@ -563,7 +575,7 @@
       [bar.open, bar.high, bar.low, bar.close].every(Number.isFinite) &&
       bar.high >= Math.max(bar.open, bar.close, bar.low) &&
       bar.low <= Math.min(bar.open, bar.close, bar.high);
-    if (!fixture.bars_5m.every(validBar) || !fixture.display_bars.every(validBar)) {
+    if (!sourceBars.every(validBar) || !fixture.display_bars.every(validBar)) {
       throw new Error("Replay service returned a malformed OHLC bar.");
     }
     return body;
@@ -650,6 +662,9 @@
       drawMode = null;
       const isViewPointCapture = isViewPointData(body.fixture.data_state);
       const isRevisionTimeline = body.fixture.data_state === "REPLAY_NATIVE_VIEWPOINT_TIMELINE";
+      const sourceBars = replaySourceBars(body.fixture) || [];
+      const sourceIntervalMinutes = body.fixture.source_interval_minutes ||
+        (sourceBars[0]?.timeframe === "30m" ? 30 : 5);
       const isHistorical = body.fixture.data_state === "REPLAY_HISTORICAL_SAMPLE" || isViewPointCapture;
       els.modeLabel.textContent = isHistorical ? "HISTORICAL RESEARCH REPLAY" : "SIMULATED REPLAY ONLY";
       els.modeNote.textContent = isHistorical
@@ -665,11 +680,11 @@
       els.dataState.textContent = isHistorical
         ? (isViewPointCapture
           ? (isRevisionTimeline
-            ? `${body.fixture.contract_id} · ${body.fixture.revision_timeline.replay_mode} · ${body.fixture.eligible_bars_5m_count} selected 5-minute bars · ${body.fixture.revision_timeline.ambiguous_candle_count} unresolved candle(s) · ${body.fixture.source_id} · provider publication unknown`
-            : `${body.fixture.contract_id} · CAPTURED REPLAY · ${body.fixture.source_rows_count} CSV rows · ${body.fixture.eligible_bars_5m_count} regular-session 5-minute bars · ${body.fixture.outside_session_rows} outside-session row(s) excluded · ${body.fixture.source_id} · live/delayed unknown`)
-          : `${body.fixture.contract_id} · REPLAY · ${body.fixture.bars_1m_count} source 1-minute rows → ${body.fixture.bars_5m.length} complete 5-minute bars · ${body.fixture.aggregate_warnings.length} incomplete intervals omitted · ${body.fixture.source_id}`)
+            ? `${body.fixture.contract_id} · ${body.fixture.revision_timeline.replay_mode} · ${body.fixture.eligible_bars_count ?? sourceBars.length} selected ${sourceIntervalMinutes}-minute source bars · ${body.fixture.revision_timeline.ambiguous_candle_count} unresolved candle(s) · ${body.fixture.source_id} · provider publication unknown`
+            : `${body.fixture.contract_id} · CAPTURED REPLAY · ${body.fixture.source_rows_count} CSV rows · ${body.fixture.eligible_bars_count ?? sourceBars.length} regular-session ${sourceIntervalMinutes}-minute source bars · ${body.fixture.outside_session_rows} outside-session row(s) excluded · ${body.fixture.source_id} · live/delayed unknown`)
+          : `${body.fixture.contract_id} · REPLAY · ${body.fixture.bars_1m_count} source 1-minute rows → ${sourceBars.length} complete 5-minute bars · ${body.fixture.aggregate_warnings.length} incomplete intervals omitted · ${body.fixture.source_id}`)
         : body.fixture.instrument_id.replace("_FIXTURE", "") +
-          " FIXTURE · SYNTHETIC REPLAY ONLY · " + body.fixture.bars_5m.length +
+          " FIXTURE · SYNTHETIC REPLAY ONLY · " + sourceBars.length +
           " invented 5-minute bars · source " + body.fixture.source_id;
       $("fixture-session").textContent = body.fixture.session_date + (isHistorical ? " · historical exchange session" : " · invented session");
       $("signal-clock").textContent = inSast(body.hypothesis.signal.decision_time) +
@@ -695,7 +710,7 @@
         : "ALMI and ALSI here are fixture identities, not current listed contracts. No market-price or entitlement state is inferred.";
       els.chartNote.textContent = isHistorical
         ? (isViewPointCapture
-        ? `${isRevisionTimeline ? "Each chart candle uses the selected revision returned in the read-only timeline. " : "The source Date is UTC (Z) and is mapped to five-minute interval starts for display, based on the exact 12:45 SAST table-row match; IRESS boundary semantics are not independently documented. "}${body.fixture.availability_semantics} The raw Volume column is shown without conversion, but its contract-count meaning is unverified. Prices remain raw futures index points.`
+        ? `${isRevisionTimeline ? "Each chart candle uses the selected revision returned in the read-only timeline. " : `The UTC Date is retained as the ${sourceIntervalMinutes}-minute source interval start under the operator CSV convention. `}${body.fixture.availability_semantics} The raw Volume column is shown without conversion, but its contract-count meaning is unverified. Prices remain raw futures index points.`
           : `Provider timestamps default to Chicago local and are converted to SAST. The source is 1-minute OHLCV; complete ${body.fixture.display_timeframe} bars are aggregated from it. Open/high/low/close are fields of each bar, and incomplete intervals are omitted rather than filled. Prices are raw futures index points, not share cents.`)
         : body.fixture.display_timeframe === "5m"
           ? "Five-minute fixture bars are invented. Source event, availability, decision and ingestion fields are fixture timestamps, not observed market clocks."
@@ -902,7 +917,7 @@
     const contractId = selectedContractId() || fixture.instrument_id;
     const sourceLabel = fixture.source_id || fixture.data_state;
     const signalTime = signal.decision_time || signal.event_time ||
-      fixture.latest_completed_bar_end_utc || fixture.bars_5m.at(-1)?.event_time ||
+      fixture.latest_completed_bar_end_utc || replaySourceBars(fixture)?.at(-1)?.event_time ||
       new Date().toISOString();
     const common = {
       contract_id: contractId,
@@ -1653,7 +1668,8 @@
   els.entryConditionForm.addEventListener("submit", submitEntryCondition);
   els.worksheetUseSignal.addEventListener("click", () => {
     const signal = packet?.hypothesis?.signal;
-    const bar = signal && packet.fixture.bars_5m.find(item => item.event_time === signal.event_time);
+    const bar = signal && (replaySourceBars(packet.fixture) || []).find(
+      item => item.event_time === signal.event_time);
     if (!bar) {
       els.worksheetStatus.textContent = "No exact signal bar is available as a reference.";
       return;
@@ -1708,9 +1724,15 @@
     els.manualEntryStatus.textContent =
       "Reference copied from the displayed research evaluation only; this does not verify a broker fill or signal-to-trade link.";
   });
-  for (const id of ["instrument", "timeframe", "hypothesis", "confirm-alsi", "opening-range-bars"]) {
+  for (const id of ["timeframe", "hypothesis", "confirm-alsi", "opening-range-bars"]) {
     $(id).addEventListener("change", () => { savePreferences(); loadReplay(); });
   }
+  els.instrument.addEventListener("change", () => {
+    syncSourceTimeframeControl();
+    syncReplayModeControls();
+    savePreferences();
+    loadReplay();
+  });
   els.replayMode.addEventListener("change", () => {
     syncReplayModeControls();
     loadReplay();
@@ -1830,6 +1852,7 @@
 
   restorePreferences();
   restoreReplayModeFromUrl();
+  syncSourceTimeframeControl();
   syncReplayModeControls();
   loadManualPositions();
   loadReplay().then(() => { if (packet) renderEvaluation(); });

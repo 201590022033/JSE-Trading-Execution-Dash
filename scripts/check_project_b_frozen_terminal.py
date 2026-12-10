@@ -675,6 +675,12 @@ def main():
                 ]
 
                 page.locator("#instrument").select_option("ALSI-DEC26.EDM")
+                if page.locator("#timeframe").input_value() != "30m":
+                    raise AssertionError("Native ALSI did not select its available 30-minute source interval.")
+                if (not page.locator('#timeframe option[value="5m"]').is_disabled()
+                        or not page.locator('#timeframe option[value="15m"]').is_disabled()
+                        or page.locator('#timeframe option[value="30m"]').is_disabled()):
+                    raise AssertionError("Native ALSI interval controls allow an unsupported source interval.")
                 page.wait_for_function(
                     "() => document.querySelector('#contract-reference').textContent.includes('PUBLIC REFERENCES ONLY')"
                 )
@@ -749,6 +755,12 @@ def main():
                 })
 
                 page.locator("#instrument").select_option("ALSIMN-DEC26.EDM")
+                if page.locator("#timeframe").input_value() != "30m":
+                    raise AssertionError("Native ALMI did not select its available 30-minute source interval.")
+                if (not page.locator('#timeframe option[value="5m"]').is_disabled()
+                        or not page.locator('#timeframe option[value="15m"]').is_disabled()
+                        or page.locator('#timeframe option[value="30m"]').is_disabled()):
+                    raise AssertionError("Native ALMI interval controls allow an unsupported source interval.")
                 page.wait_for_function(
                     "() => document.querySelector('#data-state').textContent.includes('LEGACY_RECOVERY_AS_OF')"
                     " || document.querySelector('#data-state').textContent.includes('UNAVAILABLE')"

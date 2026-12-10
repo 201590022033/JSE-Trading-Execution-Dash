@@ -72,6 +72,100 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(packet["fixture"]["display_bars"][-1]["close"], 101501.0)
         self.assertEqual(packet["hypothesis"]["signal"]["instrument_id"], "ALSI-DEC26.EDM")
 
+    def test_native_thirty_minute_csv_is_retained_as_thirty_minute_bars(self):
+        contract = viewpoint.ALMI_CAPTURE_CONTRACT
+        raw = (
+            b'"Date","Open","High","Low","Close","% Change",'
+            b'"% Change vs Average","Volume"\n'
+            b'"2026-12-10T06:30:00Z","100","102","99","101","1","0","10"\n'
+            b'"2026-12-10T07:00:00Z","101","103","100","102","1","0","11"\n'
+        )
+        acquired_at = "2026-12-10T07:31:00Z"
+        receipt = {
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "byte_count": len(raw),
+            "instrument_id": contract.instrument_id,
+            "contract_id": contract.contract_id,
+            "displayed_expiry": contract.expiry_date,
+            "source_id": contract.source_id,
+            "interval_minutes": 30,
+            "download_completed_at_utc": acquired_at,
+            "acquired_at_utc": acquired_at,
+            "recovered_into_audit_workspace_at": acquired_at,
+        }
+        metadata, bars, _ = viewpoint.load_viewpoint_contract_capture(
+            contract, raw_bytes=raw, provenance=receipt)
+        self.assertEqual(metadata["interval_minutes"], 30)
+        self.assertEqual(len(bars), 2)
+        self.assertTrue(all(bar.timeframe == "30m" for bar in bars))
+        self.assertEqual(bars[0].interval_start.isoformat(), "2026-12-10T06:30:00+00:00")
+        self.assertEqual(bars[0].event_time.isoformat(), "2026-12-10T07:00:00+00:00")
+
+        packet = viewpoint.build_viewpoint_contract_packet(
+            contract, timeframe="30m", hypothesis_id="opening_range_breakout",
+            raw_bytes=raw, provenance=receipt)
+        fixture = packet["fixture"]
+        self.assertEqual(fixture["source_interval_minutes"], 30)
+        self.assertEqual(fixture["base_timeframe"], "30m")
+        self.assertEqual(fixture["bars_5m"], [])
+        self.assertEqual(len(fixture["bars_30m"]), 2)
+        self.assertEqual(fixture["display_bars"], fixture["bars_30m"])
+        self.assertFalse(fixture["execution_ready"])
+        with self.assertRaisesRegex(ValueError, "Native 30m"):
+            viewpoint.build_viewpoint_contract_packet(
+                contract, timeframe="5m", hypothesis_id="opening_range_breakout",
+                raw_bytes=raw, provenance=receipt)
+
+    def test_native_thirty_minute_store_and_timeline_api_preserve_interval_identity(self):
+        contract = viewpoint.ALMI_CAPTURE_CONTRACT
+        raw = (
+            b'"Date","Open","High","Low","Close","% Change",'
+            b'"% Change vs Average","Volume"\n'
+            b'"2026-12-10T06:30:00Z","100","102","99","101","1","0","10"\n'
+            b'"2026-12-10T07:00:00Z","101","103","100","102","1","0","11"\n'
+        )
+        acquired_at = "2026-12-10T07:31:00Z"
+        receipt = {
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "byte_count": len(raw),
+            "instrument_id": contract.instrument_id,
+            "contract_id": contract.contract_id,
+            "displayed_expiry": contract.expiry_date,
+            "source_id": contract.source_id,
+            "interval_minutes": 30,
+            "download_completed_at_utc": acquired_at,
+            "acquired_at_utc": acquired_at,
+            "recovered_into_audit_workspace_at": acquired_at,
+        }
+        metadata, _, _ = viewpoint.load_viewpoint_contract_capture(
+            contract, raw_bytes=raw, provenance=receipt)
+        rows = [
+            {**row, "source_row_number": index}
+            for index, row in enumerate(metadata["raw_rows"], start=2)
+        ]
+        ProjectBFuturesStore(self.futures_store).ingest_capture(
+            raw_bytes=raw, provenance=receipt, metadata=metadata,
+            rows=rows)
+        response = self.client.get(
+            "/api/project-b/replay?instrument=ALSIMN-DEC26.EDM&timeframe=30m"
+            "&hypothesis=opening_range_breakout&replay_mode=LATEST_RETAINED")
+        self.assertEqual(response.status_code, 200)
+        fixture = response.get_json()["fixture"]
+        self.assertEqual(fixture["source_interval_minutes"], 30)
+        self.assertEqual(len(fixture["bars_native"]), 2)
+        self.assertEqual(len(fixture["display_bars"]), 2)
+        self.assertEqual(fixture["display_bars"][0]["interval_start"],
+                         "2026-12-10T06:30:00+00:00")
+        self.assertEqual(fixture["display_bars"][0]["event_time"],
+                         "2026-12-10T07:00:00+00:00")
+        latest_capture_response = self.client.get(
+            "/api/project-b/replay?instrument=ALSIMN-DEC26.EDM&timeframe=30m"
+            "&hypothesis=opening_range_breakout")
+        self.assertEqual(latest_capture_response.status_code, 200)
+        latest_fixture = latest_capture_response.get_json()["fixture"]
+        self.assertEqual(latest_fixture["source_interval_minutes"], 30)
+        self.assertEqual(latest_fixture["display_bars"], latest_fixture["bars_30m"])
+
     def test_unverified_volume_semantics_block_vwap_without_disabling_other_hypotheses(self):
         packet = viewpoint.build_viewpoint_alsi_packet(
             timeframe="5m", hypothesis_id="vwap_trend_continuation")

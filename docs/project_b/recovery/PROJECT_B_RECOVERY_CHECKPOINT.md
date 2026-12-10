@@ -1,5 +1,41 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 15:22 SAST — native futures interval corrected to 30 minutes
+
+The owner clarified that ALSI/ALMI candles are published in ViewPoint at
+30-minute intervals. The previous collector had selected `5 Min`, queued
+five-minute requests, and required five-minute CSV timestamps. This was an
+unverified implementation assumption. The isolated development candidate now
+requests 30-minute futures candles, validates and stores the declared native
+interval, uses it in replay/timeline APIs, and selects a 30-minute display for
+the native futures contracts. The equity collector remains five-minute.
+
+A read-only inspection of the operational futures store found only five-minute
+captures for both exact contracts. ALSI's latest retained capture was acquired
+on 8 December. ALMI's latest retained capture was acquired at
+`2026-12-10T13:10:31Z` and its latest eligible source interval ended at
+`2026-12-10T12:35:00Z`; provider publication delay is unknown. No 30-minute
+capture exists yet. These rows remain historical evidence, not live data.
+
+Focused tests passed (**89**); the full offline suite passed (**2,557**, five
+skipped). The isolated headless Edge journey verified 30-minute selection and
+disabled smaller intervals for both futures while labelling the available
+legacy replay as five-minute source data. Its development source-store hash
+was unchanged. `/health` read-only verification still reports operational
+revision `ca12be520e68e5b8ba7eef4e0e009cba52db5181`, `SHADOW`,
+`live_execution=false`, port 5000 and `localhost:5433/trading`; the existing
+collector is `PANEL_VERIFIED` with a fresh heartbeat. The 30-minute change is
+not yet operationally active at this checkpoint. M3/M4 and overall M6 remain
+open.
+
+Details: [native 30-minute result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md)
+and [ADR 0106](../../adr/0106-native-viewpoint-futures-interval.md).
+
+**Single next executable task:** selectively promote the reviewed change by
+the established release and maintenance path, then verify the next naturally
+scheduled native 30-minute ALSI/ALMI receipt through storage, API and chart.
+Do not request another login, manual CSV, recapture or screenshot.
+
 ## 10 December 2026, 14:32 SAST — third automatic slot repeats selector failure
 
 The next natural slot (`bar:2026-12-10T12:25:00Z`) exhausted all three

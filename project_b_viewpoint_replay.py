@@ -121,7 +121,8 @@ def _read_capture(path=None, receipt_path=None, *, raw_bytes=None, provenance=No
         checked = validate_futures_download(
             raw, contract_id=contract.contract_id,
             table_symbol=contract.contract_id,
-            acquisition_time_utc=receipt.get("acquired_at_utc"))
+            acquisition_time_utc=receipt.get("acquired_at_utc"),
+            interval_minutes=receipt.get("interval_minutes", 5))
         if (checked["sha256"] != receipt.get("sha256")
                 or checked["source_rows"] != receipt.get("source_rows")
                 or checked["latest_source_start_utc"] != receipt.get("latest_source_start_utc")):
@@ -144,7 +145,9 @@ def _read_capture(path=None, receipt_path=None, *, raw_bytes=None, provenance=No
             raise ValueError
         if receipt.get("sha256") != digest or receipt.get("byte_count") != len(raw):
             raise ValueError
-        if receipt.get("instrument_id") != contract.instrument_id or receipt.get("interval_minutes") != 5:
+        interval_minutes = receipt.get("interval_minutes")
+        if (receipt.get("instrument_id") != contract.instrument_id
+                or interval_minutes not in {5, 30}):
             raise ValueError
         if (receipt.get("contract_id", contract.contract_id) != contract.contract_id
                 or receipt.get("displayed_expiry", contract.expiry_date) != contract.expiry_date
@@ -176,7 +179,8 @@ def _capture_eligibility_clock(receipt, recovered_at):
     return recovered_at.astimezone(UTC), "recovered_into_audit_workspace_at"
 
 
-def _verify_persisted_rows(source_rows, persisted_rows, contract=ALSI_CAPTURE_CONTRACT):
+def _verify_persisted_rows(source_rows, persisted_rows, contract=ALSI_CAPTURE_CONTRACT,
+                           interval_minutes=5):
     if not isinstance(persisted_rows, (list, tuple)) or len(source_rows) != len(persisted_rows):
         raise ValueError("Persisted normalized futures rows do not match the verified raw CSV row count.")
     for source_number, (source, persisted) in enumerate(zip(source_rows, persisted_rows), start=2):
@@ -186,7 +190,7 @@ def _verify_persisted_rows(source_rows, persisted_rows, contract=ALSI_CAPTURE_CO
             "instrument_id": contract.instrument_id,
             "contract_id": contract.contract_id,
             "expiry_date": contract.expiry_date,
-            "interval_minutes": 5,
+            "interval_minutes": interval_minutes,
             "interval_start_utc": _utc_text(source["start"]),
             "interval_end_utc": _utc_text(source["end"]),
             "open_source_units": str(prices["open"]),
@@ -202,17 +206,17 @@ def _verify_persisted_rows(source_rows, persisted_rows, contract=ALSI_CAPTURE_CO
 
 def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, raw_bytes=None,
                                     provenance=None, stored_at_utc=None):
-    """Return verified source metadata, eligible 5m bars and exchange sessions.
+    """Return verified native-interval bars and exchange sessions.
 
-    The UTC Date value is mapped to a five-minute interval start for display,
-    based on the exact 12:45 SAST table-row match and the retained ViewPoint
-    table convention. The provider has not independently documented boundary
-    semantics or the original publication/availability clock.
+    The UTC Date value is retained as the native interval start under the
+    operator CSV convention. The provider has not independently documented
+    boundary semantics or the original publication/availability clock.
     """
     raw, digest, receipt, recovered_at = _read_capture(
         path, receipt_path, raw_bytes=raw_bytes, provenance=provenance, contract=contract)
     eligibility_cutoff, eligibility_clock_basis = _capture_eligibility_clock(
         receipt, recovered_at)
+    interval_minutes = receipt["interval_minutes"]
     policy = SourcePolicy(
         source_id=contract.source_id,
         authority_tier=3,
@@ -233,14 +237,16 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
             if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", stamp):
                 raise ValueError(f"Invalid UTC source timestamp on CSV row {row_number}.")
             start = datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(UTC)
-            if start.minute % 5 or start.second or start.microsecond:
-                raise ValueError(f"ViewPoint row {row_number} is not on a five-minute clock boundary.")
+            if start.minute % interval_minutes or start.second or start.microsecond:
+                raise ValueError(
+                    f"ViewPoint row {row_number} is not on a {interval_minutes}-minute clock boundary.")
             if start in timestamps:
                 raise ValueError("Duplicate ViewPoint source timestamp.")
             if parsed and start <= parsed[-1]["start"]:
                 raise ValueError("ViewPoint timestamps must be in ascending source order.")
-            if parsed and (start - parsed[-1]["start"]).total_seconds() % 300:
-                raise ValueError("ViewPoint timestamps are not aligned to five-minute boundaries.")
+            if parsed and (start - parsed[-1]["start"]).total_seconds() % (interval_minutes * 60):
+                raise ValueError(
+                    f"ViewPoint timestamps are not aligned to {interval_minutes}-minute boundaries.")
             timestamps.add(start)
             prices = {}
             for source_name, target_name in (("Open", "open"), ("High", "high"), ("Low", "low"), ("Close", "close")):
@@ -256,7 +262,7 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
                 raise ValueError(f"Invalid integer-like Volume value on CSV row {row_number}.")
             volume = int(volume_text.split(".", 1)[0].replace(",", ""))
             start_sast = start.astimezone(SAST)
-            end = start + timedelta(minutes=5)
+            end = start + timedelta(minutes=interval_minutes)
             session_date = start_sast.date().isoformat()
             # Preserve every raw row in the original CSV. Exclude only records
             # outside the published regular JSE equity-derivatives session.
@@ -266,6 +272,7 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
                         and end <= eligibility_cutoff)
             parsed.append({
                 "start": start, "end": end, "session_date": session_date,
+                "interval_minutes": interval_minutes,
                 "prices": prices, "volume": volume, "raw": row,
                 "eligible": eligible, "incomplete_at_acquisition": end > eligibility_cutoff,
             })
@@ -301,7 +308,7 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
             ingestion_timestamp=max(recovered_at.astimezone(UTC), end),
             session_id=session_by_date[row["session_date"]].session_id,
             session_date=row["session_date"],
-            timeframe="5m",
+            timeframe=f"{interval_minutes}m",
             source=policy,
             open=float(row["prices"]["open"]),
             high=float(row["prices"]["high"]),
@@ -325,12 +332,15 @@ def load_viewpoint_contract_capture(contract, path=None, receipt_path=None, *, r
         "contract_id": contract.contract_id,
         "expiry_date": contract.expiry_date,
         "source_id": contract.source_id,
-        "interval_minutes": 5,
+        "interval_minutes": interval_minutes,
         "sha256": digest,
         "byte_count": len(raw),
         "source_timezone": "UTC (Z in Date column)",
         "display_timezone": "Africa/Johannesburg",
-        "source_timestamp_semantics": "Date mapped to five-minute interval start for chart compatibility; boundary convention is operator-inferred from the exact 12:45 SAST row match, not independently documented by IRESS.",
+        "source_timestamp_semantics": (
+            f"UTC Date retained as the {interval_minutes}-minute interval start under the operator CSV convention; "
+            "the provider's boundary semantics are not independently documented."
+        ),
         "availability_semantics": "Historical replay uses interval completion as a simulated decision time; the original provider publication clock is unavailable.",
         "market_data_status": "Historical capture; live versus delayed status unknown.",
         "volume_semantics": "Raw ViewPoint Volume column preserved; contract-count semantics not independently verified.",
@@ -381,19 +391,27 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
     if isinstance(opening_range_bars, bool) or not 1 <= int(opening_range_bars) <= 10:
         raise ValueError("Opening-range length must be between 1 and 10 completed bars.")
 
-    metadata, bars_5m, sessions = load_viewpoint_contract_capture(
+    metadata, native_bars, sessions = load_viewpoint_contract_capture(
         contract,
         capture_path, receipt_path, raw_bytes=raw_bytes, provenance=provenance,
         stored_at_utc=stored_at_utc)
     if normalized_rows is not None:
-        _verify_persisted_rows(metadata["raw_rows"], normalized_rows, contract)
+        _verify_persisted_rows(
+            metadata["raw_rows"], normalized_rows, contract,
+            interval_minutes=metadata["interval_minutes"])
         metadata["persistence_validation"] = "RAW_CSV_AND_NORMALIZED_ROWS_EQUAL"
-    cutoff = max(bar.event_time for bar in bars_5m)
-    display_result = aggregate(bars_5m, sessions, timeframe, cutoff)
-    latest = max(bars_5m, key=lambda bar: bar.event_time)
+    source_timeframe = f"{metadata['interval_minutes']}m"
+    target_minutes = int(timeframe[:-1])
+    if (target_minutes < metadata["interval_minutes"]
+            or target_minutes % metadata["interval_minutes"]):
+        raise ValueError(
+            f"Native {source_timeframe} ViewPoint bars cannot be reduced to {timeframe}.")
+    cutoff = max(bar.event_time for bar in native_bars)
+    display_result = aggregate(native_bars, sessions, timeframe, cutoff)
+    latest = max(native_bars, key=lambda bar: bar.event_time)
     source_age_seconds = max(0, int((datetime.now(UTC) - latest.event_time).total_seconds()))
     session = next(item for item in sessions if item.session_id == latest.session_id)
-    session_bars = tuple(bar for bar in bars_5m if bar.session_id == session.session_id)
+    session_bars = tuple(bar for bar in native_bars if bar.session_id == session.session_id)
     evaluation_bars = tuple(bar for bar in session_bars if bar.event_time <= cutoff)
     # Volume is preserved for display, but its source meaning is not verified.
     # Keep the VWAP hypothesis locally unavailable until that semantic is proved.
@@ -451,11 +469,17 @@ def build_viewpoint_contract_packet(contract, *, timeframe, hypothesis_id, openi
             "data_grade": metadata["data_grade"],
             "bars_1m_count": 0,
             "source_rows_count": metadata["source_rows"],
-            "eligible_bars_5m_count": len(bars_5m),
+            "source_interval_minutes": metadata["interval_minutes"],
+            "eligible_bars_count": len(native_bars),
+            "eligible_bars_5m_count": len(native_bars) if metadata["interval_minutes"] == 5 else 0,
+            "eligible_bars_30m_count": len(native_bars) if metadata["interval_minutes"] == 30 else 0,
             "outside_session_rows": metadata["outside_session_rows"],
-            "signal_bar_index": len(bars_5m) - 1,
+            "signal_bar_index": len(native_bars) - 1,
             "display_timeframe": timeframe,
-            "bars_5m": [_bar_dict(bar) for bar in bars_5m],
+            "base_timeframe": source_timeframe,
+            "bars_native": [_bar_dict(bar) for bar in native_bars],
+            "bars_5m": [_bar_dict(bar) for bar in native_bars] if metadata["interval_minutes"] == 5 else [],
+            "bars_30m": [_bar_dict(bar) for bar in native_bars] if metadata["interval_minutes"] == 30 else [],
             "display_bars": [_bar_dict(bar) for bar in display_result.bars],
             "aggregate_warnings": warnings,
             "trade_workflow_enabled": False,

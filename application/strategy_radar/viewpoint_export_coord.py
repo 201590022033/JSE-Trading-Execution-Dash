@@ -16,6 +16,8 @@ from time import monotonic, sleep
 from scripts.local_runtime import process_lock
 
 FUTURES_IDS = {"ALSI-DEC26.EDM", "ALSIMN-DEC26.EDM"}  # Exact observed chart codes.
+FUTURES_SOURCE_INTERVAL_MINUTES = 30
+SUPPORTED_FUTURES_INTERVALS = frozenset({5, FUTURES_SOURCE_INTERVAL_MINUTES})
 KINDS = {"equity", "futures", "portfolio"}
 REQUEST_ORDER = ("equity", "futures", "portfolio")
 MAX_EXPORT_BYTES = 8 * 1024 * 1024
@@ -38,15 +40,19 @@ def automatic_futures_slot(now_utc):
     local_time = local.time().replace(tzinfo=None)
     if local_time < time(8, 30):
         return 'closed:' + local.date().isoformat()
+    if local_time > time(17, 30, 20):
+        return None
     completed_start = (now - timedelta(seconds=20)).replace(
         second=0, microsecond=0)
-    completed_start -= timedelta(minutes=completed_start.minute % 5 + 5)
+    interval_minutes = FUTURES_SOURCE_INTERVAL_MINUTES
+    completed_start -= timedelta(
+        minutes=completed_start.minute % interval_minutes + interval_minutes)
     local_start = completed_start.astimezone(SAST)
     completed_local_time = local_start.time().replace(tzinfo=None)
     if (local_start.date() != local.date()
             or not time(8, 30) <= completed_local_time < time(17, 30)):
         return None
-    return 'bar:' + completed_start.isoformat()
+    return f'bar:{interval_minutes}m:' + completed_start.isoformat()
 
 
 def request_kind(command):
@@ -57,7 +63,8 @@ def request_kind(command):
     if kind not in KINDS:
         raise ValueError("Unknown ViewPoint request kind")
     if kind == "futures":
-        if command.get("contract_id") not in FUTURES_IDS or command.get("interval_minutes") != 5:
+        if (command.get("contract_id") not in FUTURES_IDS
+                or command.get("interval_minutes") not in SUPPORTED_FUTURES_INTERVALS):
             raise ValueError("Unverified futures contract or interval")
         if "watches" in command:
             raise ValueError("Mixed equity and futures request")
@@ -125,7 +132,8 @@ def export_lock(path, *, timeout_seconds=10):
         lock.__exit__(None, None, None)
 
 
-def validate_futures_download(raw, *, contract_id, table_symbol, acquisition_time_utc):
+def validate_futures_download(raw, *, contract_id, table_symbol, acquisition_time_utc,
+                              interval_minutes=5):
     """Attribute opaque browser downloads by the initiating table and content.
 
     A CSV cannot prove its symbol by itself: the exact table heading must be
@@ -134,6 +142,8 @@ def validate_futures_download(raw, *, contract_id, table_symbol, acquisition_tim
     """
     if contract_id not in FUTURES_IDS or table_symbol != contract_id:
         raise ValueError("Futures table does not match the requested contract")
+    if interval_minutes not in SUPPORTED_FUTURES_INTERVALS:
+        raise ValueError("Unsupported native futures source interval")
     if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_EXPORT_BYTES:
         raise ValueError("Futures download is empty or oversized")
     rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline="")))
@@ -150,14 +160,14 @@ def validate_futures_download(raw, *, contract_id, table_symbol, acquisition_tim
         if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", stamp):
             raise ValueError("Invalid futures bar timestamp")
         bar = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        if bar.minute % 5 or bar.second or (stamps and bar <= stamps[-1]):
-            raise ValueError("Duplicate, reversed or non-five-minute bar")
-        if bar + timedelta(minutes=5) > acquisition.astimezone(timezone.utc):
+        if bar.minute % interval_minutes or bar.second or (stamps and bar <= stamps[-1]):
+            raise ValueError(f"Duplicate, reversed or non-{interval_minutes}-minute bar")
+        if bar + timedelta(minutes=interval_minutes) > acquisition.astimezone(timezone.utc):
             incomplete.append(bar)
         stamps.append(bar)
     if len(incomplete) > 1 or len(incomplete) == len(stamps):
         raise ValueError("Futures export has no trustworthy completed-bar tail")
-    return {"contract_id": contract_id, "interval_minutes": 5,
+    return {"contract_id": contract_id, "interval_minutes": interval_minutes,
             "sha256": sha256(raw).hexdigest(), "byte_count": len(raw),
             "source_rows": len(rows), "latest_source_start_utc": stamps[-1].isoformat(),
             "latest_completed_start_utc": stamps[-1 - len(incomplete)].isoformat(),

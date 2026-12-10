@@ -18,6 +18,7 @@ from flask import current_app, has_app_context
 
 
 SAST = ZoneInfo("Africa/Johannesburg")
+SUPPORTED_SOURCE_INTERVALS = frozenset({5, 30})
 
 
 class ProjectBFuturesStoreError(RuntimeError):
@@ -125,6 +126,10 @@ class ProjectBFuturesStore:
         required = ("instrument_id", "contract_id", "source_id", "interval_minutes", "market_data_status")
         if any(not metadata.get(key) for key in required):
             raise ValueError("Futures capture identity or interval metadata is incomplete.")
+        if (isinstance(metadata["interval_minutes"], bool)
+                or not isinstance(metadata["interval_minutes"], int)
+                or metadata["interval_minutes"] not in SUPPORTED_SOURCE_INTERVALS):
+            raise ValueError("Futures capture interval is unsupported.")
         rows = tuple(rows)
         if len(rows) != int(metadata.get("source_rows", -1)):
             raise ValueError("Parsed row count does not match the capture metadata.")
@@ -150,6 +155,7 @@ class ProjectBFuturesStore:
         source_metadata = {
             key: metadata.get(key) for key in (
                 "data_state", "instrument_id", "contract_id", "expiry_date", "source_id",
+                "interval_minutes",
                 "source_timezone", "display_timezone", "source_timestamp_semantics",
                 "availability_semantics", "volume_semantics", "price_units", "market_data_status",
                 "session_calendar_version", "data_grade", "execution_ready", "source_rows",
@@ -226,10 +232,12 @@ class ProjectBFuturesStore:
         return {"source_sha256": digest, "duplicate": False, "source_rows": len(rows),
                 "eligible_rows": int(metadata.get("eligible_rows", 0)), "ingested_at_utc": ingested_at}
 
-    def latest_capture(self, instrument_id, contract_id):
+    def latest_capture(self, instrument_id, contract_id, *, interval_minutes=None):
         """Read one explicit contract; never roll into another expiry implicitly."""
         if not isinstance(contract_id, str) or not contract_id.strip():
             raise ValueError("An explicit futures contract ID is required.")
+        if interval_minutes is not None and interval_minutes not in SUPPORTED_SOURCE_INTERVALS:
+            raise ValueError("Unsupported retained futures source interval.")
         connection = self._connect(write=False)
         if connection is None:
             return None
@@ -242,10 +250,12 @@ class ProjectBFuturesStore:
                     GROUP BY source_sha256
                 ) AS eligible ON eligible.source_sha256=captures.source_sha256
                 WHERE captures.instrument_id=? AND captures.contract_id=?
+                  AND (? IS NULL OR captures.interval_minutes=?)
                 ORDER BY eligible.latest_eligible_end DESC,
                          captures.ingested_at_utc DESC, captures.source_sha256 DESC
                 LIMIT 1
-            """, (instrument_id, contract_id)).fetchone()
+            """, (instrument_id, contract_id, interval_minutes,
+                  interval_minutes)).fetchone()
             if row is None:
                 return None
             raw = bytes(row["raw_csv"])
@@ -260,7 +270,9 @@ class ProjectBFuturesStore:
             if (metadata.get("instrument_id") != instrument_id
                     or metadata.get("contract_id") != row["contract_id"]
                     or metadata.get("expiry_date") != row["expiry_date"]
-                    or metadata.get("source_id") != row["source_id"]):
+                    or metadata.get("source_id") != row["source_id"]
+                    or metadata.get("interval_minutes", row["interval_minutes"])
+                    != row["interval_minutes"]):
                 raise ProjectBFuturesStoreError("Stored futures capture identity is inconsistent.")
             stored_bars = connection.execute("""
                 SELECT source_row_number, instrument_id, contract_id, expiry_date,
@@ -324,7 +336,9 @@ class ProjectBFuturesStore:
                         or metadata.get("contract_id") != row["contract_id"]
                         or metadata.get("expiry_date") != row["expiry_date"]
                         or metadata.get("source_id") != row["source_id"]
-                        or row["interval_minutes"] != 5):
+                        or row["interval_minutes"] not in SUPPORTED_SOURCE_INTERVALS
+                        or metadata.get("interval_minutes", row["interval_minutes"])
+                        != row["interval_minutes"]):
                     raise ProjectBFuturesStoreError(
                         "A retained futures capture has inconsistent identity.")
                 stored_bars = connection.execute("""

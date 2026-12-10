@@ -2,6 +2,34 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026 — native ALSI/ALMI interval correction
+
+The owner clarified that ALSI and ALMI are published in ViewPoint at 30-minute
+intervals. The former five-minute selector and parser were implementation
+assumptions. An isolated candidate now requests and verifies native `30 Min`
+futures exports, carries the interval through raw validation, storage and
+revision-aware replay, and locks the native futures terminal to 30 minutes.
+Accepted legacy five-minute captures remain unchanged and are labelled as
+five-minute source data when used for a historical 30-minute display. Equity
+collection remains on its existing five-minute path.
+
+The operational SQLite store currently has only five-minute captures for
+ALSI/ALMI and no native 30-minute rows. Focused tests passed **89**; the full
+offline suite passed **2,557 with five skips**; an isolated headless Edge
+journey checked the ALSI/ALMI 30-minute controls and preserved the source-store
+hash. Operational `/health` remains `SHADOW`, live execution disabled, and the
+running collector remains panel-verified with a fresh heartbeat. The candidate
+is not activated in that runtime yet. Source publication delay and exact
+provider timestamp boundaries remain unverified; no live-data claim is made.
+M3/M4 acceptance and overall M6 remain open.
+
+See the [native interval result](PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2026-12-10.md),
+[ADR 0106](../adr/0106-native-viewpoint-futures-interval.md), and the
+[canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+The next action is selective operational promotion through the established
+release and collector-maintenance controls, followed by verification of a
+naturally scheduled native 30-minute receipt.
+
 ## 10 December 2026 — controlled takeover release
 
 The owner-authorized recovery candidate passed **2,553 offline tests with five

@@ -250,8 +250,17 @@ def replay_fixture():
                     return jsonify(error=str(exc)), 400
                 return jsonify(packet)
             try:
-                stored = ProjectBFuturesStore().latest_capture(
-                    contract.instrument_id, contract.contract_id)
+                futures_store = ProjectBFuturesStore()
+                preferred_interval = 30 if arguments["timeframe"] == "30m" else 5
+                stored = futures_store.latest_capture(
+                    contract.instrument_id, contract.contract_id,
+                    interval_minutes=preferred_interval)
+                if stored is None and preferred_interval == 30:
+                    # Preserve the accepted legacy 5m captures as a fallback
+                    # until a native 30m capture has been retained.
+                    stored = futures_store.latest_capture(
+                        contract.instrument_id, contract.contract_id,
+                        interval_minutes=5)
             except (OSError, sqlite3.Error, ProjectBFuturesStoreError) as exc:
                 current_app.logger.warning("Project B futures capture store unavailable (%s).", type(exc).__name__)
                 return jsonify(error="The isolated futures replay store failed its read-only integrity check."), 503

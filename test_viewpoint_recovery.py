@@ -18,7 +18,12 @@ from application.strategy_radar.viewpoint_maintenance import (
     read_maintenance_marker,
     write_maintenance_marker,
 )
-from application.strategy_radar.viewpoint_export_coord import automatic_futures_slot
+from application.strategy_radar.viewpoint_export_coord import (
+    FUTURES_SOURCE_INTERVAL_MINUTES,
+    automatic_futures_slot,
+    request_kind,
+    validate_futures_download,
+)
 from application.strategy_radar.viewpoint_supervisor import (
     _browser_process_state,
     _collector_owner_state,
@@ -40,22 +45,46 @@ def sast_time(hour, minute, second=0, day=9, year=2026):
 
 class FuturesRecoveryTests(unittest.TestCase):
     def test_derivatives_completed_bar_window_and_unknown_calendar(self):
-        self.assertIsNone(automatic_futures_slot(sast_time(8, 35, 19)))
+        self.assertIsNone(automatic_futures_slot(sast_time(8, 59, 59)))
         self.assertEqual(
-            automatic_futures_slot(sast_time(8, 35, 20)),
-            'bar:2026-12-09T06:30:00+00:00',
+            automatic_futures_slot(sast_time(9, 0, 20)),
+            'bar:30m:2026-12-09T06:30:00+00:00',
         )
         self.assertEqual(
             automatic_futures_slot(sast_time(17, 30, 20)),
-            'bar:2026-12-09T15:25:00+00:00',
+            'bar:30m:2026-12-09T15:00:00+00:00',
         )
         self.assertEqual(
             automatic_futures_slot(sast_time(17, 30, 21)),
-            'bar:2026-12-09T15:25:00+00:00',
+            None,
         )
         self.assertIsNone(automatic_futures_slot(sast_time(9, 0, day=12)))
         self.assertIsNone(automatic_futures_slot(sast_time(17, 35, 20)))
         self.assertIsNone(automatic_futures_slot(sast_time(9, 0, day=4, year=2027)))
+
+    def test_native_futures_download_and_request_use_thirty_minute_rows(self):
+        self.assertEqual(FUTURES_SOURCE_INTERVAL_MINUTES, 30)
+        command = {
+            'kind': 'futures', 'contract_id': 'ALSI-DEC26.EDM',
+            'interval_minutes': FUTURES_SOURCE_INTERVAL_MINUTES,
+        }
+        self.assertEqual(request_kind(command), 'futures')
+        raw = (
+            b'Date,Open,High,Low,Close,% Change,% Change vs Average,Volume\n'
+            b'2026-12-10T06:30:00Z,100,102,99,101,1,0,10\n'
+            b'2026-12-10T07:00:00Z,101,103,100,102,1,0,11\n'
+        )
+        checked = validate_futures_download(
+            raw, contract_id='ALSI-DEC26.EDM', table_symbol='ALSI-DEC26.EDM',
+            acquisition_time_utc='2026-12-10T07:31:00Z', interval_minutes=30)
+        self.assertEqual(checked['interval_minutes'], 30)
+        self.assertEqual(checked['source_rows'], 2)
+        self.assertEqual(checked['latest_completed_start_utc'], '2026-12-10T07:00:00+00:00')
+        with self.assertRaisesRegex(ValueError, '30-minute bar'):
+            validate_futures_download(
+                raw.replace(b'06:30:00Z', b'06:35:00Z'),
+                contract_id='ALSI-DEC26.EDM', table_symbol='ALSI-DEC26.EDM',
+                acquisition_time_utc='2026-12-10T07:31:00Z', interval_minutes=30)
 
     def test_futures_store_must_not_point_into_another_checkout(self):
         with tempfile.TemporaryDirectory() as temporary:
