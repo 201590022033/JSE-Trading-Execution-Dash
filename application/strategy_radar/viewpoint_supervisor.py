@@ -309,10 +309,14 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         maintenance_phase=maintenance.get('phase') if maintenance else None,
         maintenance_release_confirmed=bool(
             maintenance and maintenance.get('state') == 'LEGACY_OWNER_RELEASED'
-            and lifecycle and maintenance.get('collector_process_id') == lifecycle.get('process_id')
+            and lifecycle and type(lifecycle.get('process_id')) is int
+            and lifecycle.get('process_id') > 0
+            and maintenance.get('collector_process_id') == lifecycle.get('process_id')
             and lifecycle.get('state') == 'EXITED'
+            and lifecycle.get('exit_code') == 1
             and lifecycle.get('exit_reason') == 'SETUP_INCOMPLETE'
             and lifecycle.get('error_type') is None
+            and str(lifecycle.get('stage', '')).startswith('serve')
             and lifecycle.get('broker_authentication_state')
             == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
         ),
@@ -461,7 +465,14 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
     if (not isinstance(state, dict) or type(state.get('attempts', 0)) is not int
             or state.get('attempts', 0) < 0):
         return {'state': 'MAINTENANCE_STATE_INVALID', 'error_type': 'ValueError'}
-    if existing and existing.get('phase') in {'REQUESTED', 'RESTARTING'}:
+    resume_existing_legacy_request = bool(
+        owner_state == 'FREE' and existing
+        and existing.get('phase') == 'REQUESTED'
+        and existing.get('state') in {'REQUESTED', 'RELEASE_TIMEOUT'}
+        and existing.get('collector_process_id') == lifecycle.get('process_id')
+    )
+    if (existing and existing.get('phase') in {'REQUESTED', 'RESTARTING'}
+            and not resume_existing_legacy_request):
         return {'state': 'MAINTENANCE_ALREADY_ACTIVE',
                 'phase': existing.get('phase')}
     today = current_time.astimezone(SAST).date().isoformat()
@@ -473,20 +484,29 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
             (current_time - last_start).total_seconds() < RESTART_COOLDOWN_SECONDS):
         return {'state': 'RESTART_COOLDOWN'}
 
-    marker = {
+    marker = (dict(existing) if resume_existing_legacy_request else {
         'schema': 'viewpoint-maintenance-v1',
-        'phase': 'REQUESTED',
-        'state': ('REQUESTED' if owner_state == 'RUNNING'
-                  else 'LEGACY_OWNER_RELEASED'),
         'requested_at_utc': current_time.isoformat(),
         'collector_process_id': lifecycle['process_id'],
-    }
+    })
+    marker.update(
+        phase='REQUESTED',
+        state=('REQUESTED' if owner_state == 'RUNNING'
+               else 'LEGACY_OWNER_RELEASED'),
+    )
     if owner_state == 'FREE':
         marker['release_verified_at_utc'] = current_time.isoformat()
     try:
         with request_admission_lock(folder):
             existing = read_maintenance_marker(folder)
-            if existing and existing.get('phase') in {'REQUESTED', 'RESTARTING'}:
+            same_legacy_request = bool(
+                resume_existing_legacy_request and existing
+                and existing.get('phase') == 'REQUESTED'
+                and existing.get('state') in {'REQUESTED', 'RELEASE_TIMEOUT'}
+                and existing.get('collector_process_id') == lifecycle.get('process_id')
+            )
+            if (existing and existing.get('phase') in {'REQUESTED', 'RESTARTING'}
+                    and not same_legacy_request):
                 return {'state': 'MAINTENANCE_ALREADY_ACTIVE',
                         'phase': existing.get('phase')}
             write_maintenance_marker(folder, marker)
