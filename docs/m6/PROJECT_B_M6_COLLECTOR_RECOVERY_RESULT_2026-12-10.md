@@ -36,7 +36,9 @@ Changed implementation and test files:
 
 The tests include isolated browser states; they do not prove native broker
 navigation. No broker action, login, email send, database mutation, or
-scheduled-task change occurred.
+scheduled-task change occurred. The dedicated collector console was not
+accessible through the approved computer-use path; no console input, control
+event, or process termination was attempted.
 
 ## Status and limitation
 
