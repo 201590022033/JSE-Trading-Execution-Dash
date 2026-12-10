@@ -1,3 +1,43 @@
+## Project B operational ownership and release workflow — 10 December 2026
+
+The 10 December owner GO authorizes this takeover's selective integration and
+controlled promotion into the operational `master`. It does not change the
+manual-only broker submission boundary. The 5 December [Project B owner
+directive](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1)
+continues to accept retained native ALSI/ALMI evidence for implementation and
+ends repeated login, CSV, recapture, and historical acceptance requests.
+
+- Operational authority: `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash`,
+  branch `master`, loopback port 5000, `SHADOW`, PostgreSQL `localhost:5433/trading`.
+- Isolated development authority: the existing
+  `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash-dev` worktree.
+  Use it as the sole designated Project B development workspace. Start new
+  implementation from the reviewed `origin/master` tip and preserve existing
+  branch and worktree history before selecting changes.
+- Review exact file and commit differences for every candidate. Do not merge
+  historical branches wholesale. Keep credentials, profiles, runtime databases,
+  broker exports, private snapshots, and logs out of commits.
+- For an operational application release, verify the clean operational base,
+  retain a rollback reference, review the code and runtime-path diff, then use
+  `scripts/restart_dashboard.ps1 -WhatIf` followed by the supported graceful
+  restart. Confirm the loaded code revision, one port-5000 listener, SHADOW
+  mode, database identity, collector ownership, and scheduled-task state.
+- The retained research database at `localhost:55432/trading_local_20261015`
+  is historical and read-only. Keep its transactions explicitly read-only and
+  separate from operational writes on port 5433. Do not migrate or reconcile
+  either database as part of an application release.
+- Keep ViewPoint under the existing serialized collector and its dedicated
+  profile. Preserve normal authentication, the equity worksheet, and the
+  scheduled morning report. Use the audited one-shot recovery control for a
+  failed collector, and leave the automatic attempt limit intact.
+- M3 formal acceptance, M4 empirical research, current native data, native
+  PB01, and overall M6 acceptance retain their recorded evidence status.
+  Project A M7 follows the accepted Project B gates; do not create another
+  preparation milestone.
+
+These controls document the current takeover. Later operational promotions
+follow the then-current owner authorization and release procedure.
+
 ## Current Project B and email handoff — 30 November 2026
 
 Read `docs/email_report/CONTEXT.md` and `docs/email_report/PLAN.md` before

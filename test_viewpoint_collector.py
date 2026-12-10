@@ -54,6 +54,27 @@ class ViewPointCollectorTests(unittest.TestCase):
             for secret in ('user', 'secret', 'private/path', 'token'):
                 self.assertNotIn(secret, serialized)
 
+    def test_ost_navigation_timeout_keeps_committed_broker_page_open(self):
+        page = MagicMock()
+        page.goto.side_effect = PlaywrightTimeoutError('DOM did not finish')
+        page.is_closed.return_value = False
+        page.url = 'https://securities.standardbank.co.za/ost/login'
+
+        state = collector._open_ost_login_page(page)
+
+        self.assertEqual(state, 'AUTHENTICATION_PENDING')
+        page.goto.assert_called_once_with(
+            collector.OST, wait_until='commit', timeout=15000)
+
+    def test_ost_navigation_timeout_does_not_keep_closed_or_placeholder_page(self):
+        page = MagicMock()
+        page.goto.side_effect = PlaywrightTimeoutError('navigation timed out')
+        page.is_closed.return_value = False
+        page.url = 'about:blank'
+
+        with self.assertRaises(PlaywrightTimeoutError):
+            collector._open_ost_login_page(page)
+
     def test_timeout_keeps_completed_symbol_receipt(self):
         with TemporaryDirectory() as folder:
             worker = collector.ViewPointCollector(SimpleNamespace(folder=Path(folder)))

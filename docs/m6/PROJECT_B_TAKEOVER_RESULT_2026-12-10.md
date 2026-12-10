@@ -1,5 +1,63 @@
 # Project B takeover result — 10 December 2026
 
+## Package 5 — final collector recovery and integration verification
+
+**Time:** 13:50 SAST; operational promotion was still pending.
+
+### Changed files
+
+- `application/strategy_radar/viewpoint_collector.py`: wait for OST navigation
+  commit and preserve a usable HTTP(S) page after a navigation timeout; report
+  `AUTHENTICATION_REQUIRED` or `AUTHENTICATION_PENDING` within the existing
+  bounded owner window.
+- `test_viewpoint_collector.py`: cover a committed login page and reject a
+  closed or placeholder page.
+- `test_swing_research.py`: selectively retain two safe local handoff tests
+  from the recovery branch.
+- `scripts/check_project_b_frozen_terminal.py`: classify an unexpected 503
+  `READ_TIMED_OUT` as a real browser-journey failure.
+- `test_ai_config.py`: isolate the dotenv mapping test from the offline
+  runner's `PYTHON_DOTENV_DISABLED=1` setting.
+- `AGENTS.md`, `docs/m6/COPILOT_TRANSCRIPT_RECOVERY_INDEX_2026-12-10.md`,
+  and this takeover result: record ownership/release controls and transcript
+  reconciliation. The integrated report and canonical checkpoint are linked
+  below.
+
+### Verification
+
+- Full offline suite: **2,553 passed, five skipped**. Focused combined suite:
+  **113 passed**.
+- Isolated headless Edge replay journey passed five retained replay modes and
+  nine synthetic lifecycle steps, with return navigation to swing research;
+  no page, console, request, unexpected HTTP, or external-network errors.
+  Temporary synthetic data was removed and the retained store hash stayed
+  unchanged.
+- `git diff --check` passed. No live ViewPoint window was opened. No order,
+  email, broker mutation, CSV import, schema migration, or database write was
+  performed.
+- At the pre-promotion runtime check, operational `/health` was `ok`,
+  `SHADOW`, live execution disabled, on revision
+  `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`; the operational DB was on port
+  5433. Retained research access was separately read-only on port 55432.
+
+### Milestone disposition and limitations
+
+M3 formal foundation acceptance and IT01–IT14 allocation remain open. M4
+empirical, point-in-time out-of-sample acceptance remains open. M5 synthetic
+workflow is verified; native broker/account verification is unavailable and
+submission remains manual-only. M6 engineering and synthetic browser evidence
+are verified; M6 is still open pending native continuity, a validated current
+PB01 snapshot, and its existing formal acceptance gates. The prior
+`TargetClosedError` actor is unknown; the candidate adds diagnostics but does
+not establish the historical cause. No market history is presented as live.
+
+### Single next executable task
+
+Commit and normally push this reviewed candidate, tag the clean operational
+baseline, run the supported restart controller in `-WhatIf` mode, then promote
+and restart once. Verify the loaded revision and task state before using one
+audited failed-collector recovery request.
+
 ## Package 4 — P03B worktree amalgamation review
 
 **Time:** 13:07 SAST.

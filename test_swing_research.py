@@ -15,8 +15,10 @@ from persistence.sqlite_repository import SQLiteRepository
 from persistence.postgres_repository import PostgresRepository
 from test_postgres_repository_behavior import SQLiteDBAPIForPostgres
 from test_swing_technical import chart, clock
-from scripts.collect_swing_data import collect
+from scripts.collect_swing_data import collect, local_dashboard_handoff, LOCAL_DASHBOARD_DATASET_URL
 from market_chart_registry import MARKET_CHART_INSTRUMENTS
+from application.opportunities.ost_data import parse_export, POLICY, SCHEMA
+from test_ost_onboarding import RAW as OST_RAW, NOW as OST_NOW
 
 
 def fixture():
@@ -183,6 +185,68 @@ class ResearchTests(unittest.TestCase):
             self.assertIsNone(response.json["last_run"])
             self.assertEqual(client.post("/api/v1/swing-research/datasets", json={"token": "bad"},
                 headers={"Authorization": "Bearer test-private-token"}).status_code, 422)
+
+    def test_local_handoff_uses_authenticated_ingress_and_preserves_ost_receipt(self):
+        dataset = {"schema": SCHEMA, "source_policy": POLICY, "observed_at": OST_NOW.isoformat(),
+                   "charts": {"SASOL": parse_export(OST_RAW, "SASOL", OST_NOW.isoformat(), OST_NOW)}}
+        app = Flask(__name__)
+        app.register_blueprint(create_research_blueprint(lambda: self.repo))
+        client = app.test_client()
+
+        def local_post(url, **kwargs):
+            self.assertEqual(url, LOCAL_DASHBOARD_DATASET_URL)
+            self.assertEqual(kwargs["timeout"], 10)
+            self.assertFalse(kwargs["allow_redirects"])
+            response = client.post("/api/v1/swing-research/datasets",
+                                   data=kwargs["data"], headers=kwargs["headers"])
+            return Mock(status_code=response.status_code, json=response.get_json)
+
+        session = Mock()
+        with patch.dict("os.environ", {"SWING_DATA_UPLOAD_TOKEN": "test-private-token"}), \
+             patch.object(self.repo, "close"), \
+             patch("application.opportunities.swing_research_api.datetime") as dt, \
+             patch("requests.Session", return_value=session):
+            dt.now.return_value = OST_NOW
+            session.post.side_effect = local_post
+            env = {"SWING_LOCAL_DASHBOARD_UPLOAD_ENABLED": "1",
+                   "SWING_DATA_UPLOAD_TOKEN": "test-private-token",
+                   "SWING_RESEARCH_URL": "https://research.example"}
+            first = local_dashboard_handoff(dataset, env)
+            second = local_dashboard_handoff(dataset, env)
+            self.assertEqual(first["state"], "LOCAL_DATA_STORED_IN_OPERATIONAL_RESEARCH")
+            self.assertEqual(first["dataset_id"], second["dataset_id"])
+            self.assertTrue(first["dataset_id"].startswith("swing-dataset-"))
+            self.assertEqual(session.post.call_count, 2)
+            self.assertFalse(session.trust_env)
+            self.assertEqual(session.close.call_count, 2)
+            saved = latest_dataset(self.repo)
+            self.assertEqual(saved["observed_at"], dataset["observed_at"])
+            self.assertEqual(saved["charts"]["SASOL"]["provenance"],
+                             dataset["charts"]["SASOL"]["provenance"])
+            self.assertEqual(saved["charts"]["SASOL"]["bars"], dataset["charts"]["SASOL"]["bars"])
+
+    def test_local_handoff_is_opt_in_bounded_and_fails_closed(self):
+        session = Mock()
+        with patch("requests.Session", return_value=session):
+            self.assertEqual(local_dashboard_handoff(self.data, {})["state"], "LOCAL_DATA_STORED")
+            with self.assertRaises(ValueError):
+                local_dashboard_handoff(self.data, {"SWING_LOCAL_DASHBOARD_UPLOAD_ENABLED": "1"})
+            oversized = {"charts": {}, "payload": "x" * 2_000_001}
+            with self.assertRaises(ValueError):
+                local_dashboard_handoff(oversized, {
+                    "SWING_LOCAL_DASHBOARD_UPLOAD_ENABLED": "1",
+                    "SWING_DATA_UPLOAD_TOKEN": "test-private-token"})
+            session.post.assert_not_called()
+            session.post.return_value.status_code = 302
+            result = local_dashboard_handoff(self.data, {
+                "SWING_LOCAL_DASHBOARD_UPLOAD_ENABLED": "1",
+                "SWING_DATA_UPLOAD_TOKEN": "test-private-token",
+                "SWING_RESEARCH_URL": "https://research.example"})
+            self.assertEqual(result, {"state": "LOCAL_DASHBOARD_INGEST_REJECTED", "http_status": 302})
+            self.assertEqual(session.post.call_args.args[0], LOCAL_DASHBOARD_DATASET_URL)
+            self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
+            self.assertFalse(session.trust_env)
+            session.close.assert_called_once()
 
     def test_local_collection_retains_raw_and_filters_future(self):
         data = self.data["charts"]["TFMJ"]

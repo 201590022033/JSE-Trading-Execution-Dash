@@ -168,6 +168,24 @@ def _wait_for_ost_launch(context, ost_page, *, timeout_seconds):
     return None
 
 
+def _open_ost_login_page(page, *, timeout_ms=15000):
+    """Keep a committed broker login page open even if its DOM keeps loading."""
+    from playwright.sync_api import TimeoutError
+
+    try:
+        page.goto(OST, wait_until='commit', timeout=timeout_ms)
+    except TimeoutError:
+        # A navigation timeout after commit must not close a usable sign-in
+        # window. A closed page or a non-web placeholder remains a real error.
+        if page.is_closed():
+            raise
+        current_url = page.url
+        if (not isinstance(current_url, str)
+                or urlsplit(current_url).scheme not in {'http', 'https'}):
+            raise
+    return 'AUTHENTICATION_PENDING'
+
+
 
 def _activate(locator, *, key='Enter', timeout_ms=None):
     """Use the normal control, with keyboard activation if pointer input times out."""
@@ -1206,7 +1224,22 @@ def setup():
                             write_maintenance_marker(collector.service.folder, maintenance)
                             return 1
                         stage = 'OST launch'
-                        page.goto(OST, wait_until='domcontentloaded')
+                        _open_ost_login_page(page)
+                        password_count = page.locator("input[type='password']").count()
+                        authentication_required = (
+                            type(password_count) is int and password_count > 0)
+                        authentication_state = (
+                            'AUTHENTICATION_REQUIRED' if authentication_required
+                            else 'AUTHENTICATION_PENDING')
+                        broker_authentication_state = authentication_state
+                        stage = 'waiting for normal OST authentication'
+                        _record_collector_lifecycle(
+                            collector.service.folder,
+                            state=authentication_state,
+                            stage=stage,
+                            started_at_utc=started_at_utc,
+                            broker_authentication_state=broker_authentication_state,
+                        )
                         print('Sign in to Standard Bank OST in this Edge window. '
                               'The script will open ViewPoint when the launcher appears. '
                               'Open a chart in ViewPoint if needed.', flush=True)

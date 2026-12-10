@@ -1,5 +1,45 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 13:50 SAST — final recovery candidate verified
+
+The isolated `codex/project-b-takeover-20261210` candidate remains based on
+`origin/master` at `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`. It now preserves
+a committed OST login page when DOM navigation stalls, reports an explicit
+authentication state, and keeps the existing 30-minute normal owner window.
+This addresses a code path that could close a committed login page after a
+navigation timeout; it does not prove that this caused the earlier
+`TargetClosedError`.
+
+Final offline verification passed **2,553 tests with five skips**; the focused
+collector/supervisor/dashboard/research/replay group passed **113 tests**.
+The isolated headless Edge journey covered five replay modes, nine synthetic
+lifecycle steps, and swing return navigation with zero page, console, request,
+unexpected HTTP, or external-network errors. Temporary synthetic data was
+removed, and the retained store hash was unchanged. `git diff --check` passed.
+
+The pre-promotion operational runtime remained `SHADOW`, live execution
+disabled, revision `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, database port
+5433. The historical retained reader remains isolated and read-only on port
+55432. The 07:30 swing task's result `2` reflects stale OST export refusal;
+fresh independent source receipts remain separate. PB01 is still unavailable
+with `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`, and the snapshot consumer remains
+disabled. No email, order, broker mutation, data import, or DB write occurred.
+
+Transcript recovery, selective branch review, package evidence, and milestone
+disposition are in [the takeover report](../../m6/CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md),
+[the transcript index](../../m6/COPILOT_TRANSCRIPT_RECOVERY_INDEX_2026-12-10.md),
+and [the package result](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+M3 formal acceptance, M4 empirical acceptance, native M5 verification, and
+overall M6 acceptance remain open on their recorded evidence gates.
+
+**Single next executable task:** commit and normally push the reviewed
+candidate; tag the clean operational baseline; run
+`scripts/restart_dashboard.ps1 -WhatIf`; then promote and restart once. Verify
+the loaded revision and scheduled-task state before using one audited
+failed-collector recovery request.
+
+---
+
 ## 10 December 2026, 13:07 SAST — P03B worktree amalgamation review
 
 The six-file dirty `codex/p03b-mtn-recovery` worktree is based on a commit 26

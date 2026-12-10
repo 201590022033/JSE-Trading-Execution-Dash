@@ -2,6 +2,35 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
+## 10 December 2026 — takeover integration candidate
+
+The owner-authorized recovery candidate passed **2,553 offline tests with five
+skips**, a 113-test focused integration group, and an isolated headless Edge
+journey covering retained replay and synthetic workflow. The journey had zero
+page/console/request/unexpected HTTP/external-network errors, and its retained
+futures-store hash did not change. The candidate improves supervisor result
+reporting, adds a one-shot recovery control and sanitized lifecycle diagnostics,
+and preserves a committed OST authentication page after a navigation timeout.
+The exact cause of the earlier `TargetClosedError` remains unproven.
+
+The separate takeover report records runtime and branch evidence:
+[CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md](CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md).
+The canonical recovery checkpoint is
+[PROJECT_B_RECOVERY_CHECKPOINT.md](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
+M3 formal foundation acceptance and IT01–IT14 allocation remain open. M4
+empirical point-in-time validation remains open. M5's synthetic manual workflow
+is verified, but native account/fill validation is unavailable and order
+submission stays manual-only. M6 engineering and synthetic browser evidence
+are verified; overall M6 remains open pending native collector continuity,
+validated current PB01 evidence, and the formal M3/M4 gates. No live-data or
+profitability claim is made.
+
+**Single next executable task:** finish the authorized controlled promotion
+through `scripts/restart_dashboard.ps1 -WhatIf` and the supported restart, then
+use one audited failed-collector recovery request and record the observed
+authentication, heartbeat, and task result.
+
 ## 9 December 2026, 18:30 SAST — current targeted-release status
 
 The accepted OST launcher fallback, the read-only reader for

@@ -11,7 +11,8 @@ class AIConfigTests(unittest.TestCase):
     def test_retained_database_is_mapped_to_a_separate_reader_configuration(self):
         retained = 'postgresql://reader:secret@localhost:55432/trading_local_20261015'
         operational = 'postgresql://writer:secret@localhost:5433/trading'
-        with patch('ai_config.dotenv_values', return_value={'DATABASE_URL':retained}):
+        with patch.dict('os.environ', {'PYTHON_DOTENV_DISABLED': ''}), \
+             patch('ai_config.dotenv_values', return_value={'DATABASE_URL':retained}):
             values = project_environment({'DATABASE_URL':operational})
         self.assertEqual(values['DATABASE_URL'], operational)
         self.assertEqual(values['RESEARCH_READONLY_DATABASE_URL'], retained)
