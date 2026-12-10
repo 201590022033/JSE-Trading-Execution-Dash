@@ -56,7 +56,7 @@ def _same_sast_day(value, now):
 
 
 def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle, now,
-                     maintenance_phase=None):
+                     maintenance_phase=None, maintenance_release_confirmed=False):
     """Return a safe one-shot action; authentication is never inferred from a process."""
     if owner_state == 'RUNNING':
         return 'OWNER_RUNNING'
@@ -72,7 +72,8 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
     maintenance_released = bool(
         maintenance_phase == 'REQUESTED' and lifecycle
         and lifecycle.get('state') == 'EXITED'
-        and lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'
+        and (lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'
+             or maintenance_release_confirmed)
     )
     if maintenance_phase == 'REQUESTED' and not maintenance_released:
         return 'MAINTENANCE_RELEASE_UNCONFIRMED'
@@ -81,6 +82,14 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
             and lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
             and _same_sast_day(lifecycle.get('started_at_utc'), now)):
         return 'AUTHENTICATION_OR_PANEL_UNVERIFIED'
+
+    if (lifecycle and lifecycle.get('state') == 'EXITED'
+            and lifecycle.get('exit_reason') == 'SETUP_INCOMPLETE'
+            and lifecycle.get('error_type') is None
+            and lifecycle.get('broker_authentication_state')
+            == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+            and not maintenance_released):
+        return 'LEGACY_OWNER_RELEASE_REQUIRES_MAINTENANCE'
 
     today = now.astimezone(SAST).date().isoformat()
     attempts = state['attempts'] if state.get('date_sast') == today else 0
@@ -298,6 +307,15 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
         owner_state=owner_state, browser_state=browser_state, heartbeat=heartbeat,
         state=state, lifecycle=lifecycle, now=now,
         maintenance_phase=maintenance.get('phase') if maintenance else None,
+        maintenance_release_confirmed=bool(
+            maintenance and maintenance.get('state') == 'LEGACY_OWNER_RELEASED'
+            and lifecycle and maintenance.get('collector_process_id') == lifecycle.get('process_id')
+            and lifecycle.get('state') == 'EXITED'
+            and lifecycle.get('exit_reason') == 'SETUP_INCOMPLETE'
+            and lifecycle.get('error_type') is None
+            and lifecycle.get('broker_authentication_state')
+            == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+        ),
     )
     event = {
         'schema': 'viewpoint-supervisor-event-v1',
@@ -383,6 +401,25 @@ def run_once(root=ROOT, *, now=None, owner_probe=None, browser_probe=None, launc
                 'error_type': type(exc).__name__}
 
 
+def _legacy_owner_release_verified(folder, lifecycle, process_probe, now):
+    if (not lifecycle or lifecycle.get('state') != 'EXITED'
+        or lifecycle.get('exit_reason') != 'SETUP_INCOMPLETE'
+        or lifecycle.get('exit_code') != 1
+        or lifecycle.get('error_type') is not None
+        or not str(lifecycle.get('stage', '')).startswith('serve')
+        or lifecycle.get('broker_authentication_state')
+        != 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+        or heartbeat_state(folder / 'viewpoint-requests' / 'heartbeat', now) != 'MISSING'
+        or process_probe(lifecycle.get('process_id')) != 'PROCESS_NOT_FOUND'):
+        return False
+    queue = folder / 'viewpoint-requests'
+    return not any(
+        re.fullmatch(r'[0-9a-f]{32}\.json', path.name)
+        and not path.with_suffix('.result').exists()
+        for path in queue.glob('*.json')
+    )
+
+
 def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
                                 startup_timeout_seconds=60, owner_probe=None,
                                 browser_probe=None, launcher=None,
@@ -403,14 +440,19 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
     owner_probe = owner_probe or _collector_owner_state
     process_probe = process_probe or _collector_process_identity
     owner_state = owner_probe(lock_path)
-    if (owner_state != 'RUNNING' or not lifecycle
-            or lifecycle.get('state') != 'PANEL_VERIFIED'
-            or heartbeat_state(heartbeat_path, current_time) != 'FRESH'):
+    if owner_state not in {'RUNNING', 'FREE'} or not lifecycle:
         return {'state': 'COLLECTOR_OWNER_NOT_VERIFIED'}
-    identity = process_probe(lifecycle.get('process_id'))
-    if identity != 'COLLECTOR_PROCESS_VERIFIED':
-        return {'state': 'COLLECTOR_PROCESS_IDENTITY_UNVERIFIED',
-                'process_identity': identity}
+    if owner_state == 'RUNNING':
+        if (lifecycle.get('state') != 'PANEL_VERIFIED'
+                or heartbeat_state(heartbeat_path, current_time) != 'FRESH'):
+            return {'state': 'COLLECTOR_OWNER_NOT_VERIFIED'}
+        identity = process_probe(lifecycle.get('process_id'))
+        if identity != 'COLLECTOR_PROCESS_VERIFIED':
+            return {'state': 'COLLECTOR_PROCESS_IDENTITY_UNVERIFIED',
+                    'process_identity': identity}
+    elif not _legacy_owner_release_verified(
+            folder, lifecycle, process_probe, current_time):
+        return {'state': 'LEGACY_OWNER_RELEASE_NOT_VERIFIED'}
     try:
         state = _read_json(state_path) or {'date_sast': None, 'attempts': 0}
         existing = read_maintenance_marker(folder)
@@ -434,10 +476,13 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
     marker = {
         'schema': 'viewpoint-maintenance-v1',
         'phase': 'REQUESTED',
-        'state': 'REQUESTED',
+        'state': ('REQUESTED' if owner_state == 'RUNNING'
+                  else 'LEGACY_OWNER_RELEASED'),
         'requested_at_utc': current_time.isoformat(),
         'collector_process_id': lifecycle['process_id'],
     }
+    if owner_state == 'FREE':
+        marker['release_verified_at_utc'] = current_time.isoformat()
     try:
         with request_admission_lock(folder):
             existing = read_maintenance_marker(folder)
@@ -454,35 +499,58 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
     old_started = _timestamp(lifecycle.get('started_at_utc'))
     browser_probe = browser_probe or _browser_process_state_for_profile
     launcher = launcher or _launch_setup
-    while monotonic() <= deadline:
-        owner_state = owner_probe(lock_path)
-        lifecycle = _read_json(lifecycle_path)
-        if (owner_state == 'FREE' and lifecycle
-                and lifecycle.get('state') == 'EXITED'
-                and lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'):
-            event = run_once(
-                root, now=datetime.now(timezone.utc), owner_probe=owner_probe,
-                browser_probe=browser_probe, launcher=launcher,
-            )
-            if not event.get('launched_process_id'):
-                marker.update(
-                    phase='START_FAILED',
-                    state=event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
-                    failed_at_utc=datetime.now(timezone.utc).isoformat(),
-                )
-                write_maintenance_marker(folder, marker)
-                return {'state': event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
+    legacy_owner_already_released = owner_state == 'FREE'
+    if legacy_owner_already_released:
+        event = run_once(
+            root, now=datetime.now(timezone.utc), owner_probe=owner_probe,
+            browser_probe=browser_probe, launcher=launcher,
+        )
+        if not event.get('launched_process_id'):
+            if event.get('state') == 'OWNER_RUNNING':
+                return {'state': 'MAINTENANCE_START_IN_PROGRESS',
                         'maintenance_phase': event.get('maintenance_phase')}
-            break
-        if owner_state not in {'RUNNING', 'FREE'}:
-            marker.update(state='OWNER_STATE_UNAVAILABLE')
+            marker.update(
+                phase='START_FAILED',
+                state=event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
+                failed_at_utc=datetime.now(timezone.utc).isoformat(),
+            )
             write_maintenance_marker(folder, marker)
-            return {'state': 'OWNER_STATE_UNAVAILABLE'}
-        wait(min(0.5, max(0, deadline - monotonic())))
-    else:
-        marker.update(state='RELEASE_TIMEOUT')
-        write_maintenance_marker(folder, marker)
-        return {'state': 'MAINTENANCE_RELEASE_TIMEOUT'}
+            return {'state': event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
+                    'maintenance_phase': event.get('maintenance_phase')}
+
+    if not legacy_owner_already_released:
+        while monotonic() <= deadline:
+            owner_state = owner_probe(lock_path)
+            lifecycle = _read_json(lifecycle_path)
+            if (owner_state == 'FREE' and lifecycle
+                    and lifecycle.get('state') == 'EXITED'
+                    and lifecycle.get('exit_reason') == 'MAINTENANCE_REQUESTED'):
+                event = run_once(
+                    root, now=datetime.now(timezone.utc), owner_probe=owner_probe,
+                    browser_probe=browser_probe, launcher=launcher,
+                )
+                if not event.get('launched_process_id'):
+                    if event.get('state') == 'OWNER_RUNNING':
+                        return {'state': 'MAINTENANCE_START_IN_PROGRESS',
+                                'maintenance_phase': event.get('maintenance_phase')}
+                    marker.update(
+                        phase='START_FAILED',
+                        state=event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
+                        failed_at_utc=datetime.now(timezone.utc).isoformat(),
+                    )
+                    write_maintenance_marker(folder, marker)
+                    return {'state': event.get('state', 'MAINTENANCE_RESTART_BLOCKED'),
+                            'maintenance_phase': event.get('maintenance_phase')}
+                break
+            if owner_state not in {'RUNNING', 'FREE'}:
+                marker.update(state='OWNER_STATE_UNAVAILABLE')
+                write_maintenance_marker(folder, marker)
+                return {'state': 'OWNER_STATE_UNAVAILABLE'}
+            wait(min(0.5, max(0, deadline - monotonic())))
+        else:
+            marker.update(state='RELEASE_TIMEOUT')
+            write_maintenance_marker(folder, marker)
+            return {'state': 'MAINTENANCE_RELEASE_TIMEOUT'}
 
     startup_deadline = monotonic() + startup_timeout_seconds
     while monotonic() <= startup_deadline:

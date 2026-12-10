@@ -317,6 +317,36 @@ class CollectorSupervisorTests(unittest.TestCase):
             ),
             'MAINTENANCE_RELEASE_UNCONFIRMED',
         )
+        lifecycle.update(
+            exit_code=1,
+            exit_reason='SETUP_INCOMPLETE',
+            error_type=None,
+            broker_authentication_state='VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+        )
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+            ),
+            'LEGACY_OWNER_RELEASE_REQUIRES_MAINTENANCE',
+        )
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+                maintenance_phase='REQUESTED',
+            ),
+            'MAINTENANCE_RELEASE_UNCONFIRMED',
+        )
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+                maintenance_phase='REQUESTED',
+                maintenance_release_confirmed=True,
+            ),
+            'START_REQUIRED',
+        )
 
     def test_maintenance_restart_drains_and_restarts_through_supervisor(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -386,6 +416,105 @@ class CollectorSupervisorTests(unittest.TestCase):
             self.assertEqual(result['state'], 'MAINTENANCE_RESTART_VERIFIED')
             self.assertEqual(result['process_id'], 456)
             self.assertEqual(len(launches), 1)
+
+    def test_maintenance_restart_bootstraps_verified_legacy_owner_release(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'runtime/local-swing-data/strategy-radar'
+            queue = folder / 'viewpoint-requests'
+            queue.mkdir(parents=True)
+            now = datetime.now(timezone.utc)
+            old_start = now - timedelta(hours=2)
+            _record_collector_lifecycle(
+                folder, state='EXITED', stage='serve chart requests',
+                started_at_utc=old_start.isoformat(),
+                broker_authentication_state='VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+                exit_code=1, exit_reason='SETUP_INCOMPLETE',
+            )
+            lifecycle_path = folder / 'viewpoint-collector-lifecycle.json'
+            lifecycle = json.loads(lifecycle_path.read_text(encoding='utf-8'))
+            lifecycle['process_id'] = 123
+            lifecycle_path.write_text(json.dumps(lifecycle), encoding='utf-8')
+            state_path = folder / 'viewpoint-supervisor-state.json'
+            state_path.write_text(json.dumps({
+                'schema': 'viewpoint-supervisor-state-v1',
+                'date_sast': now.astimezone(SAST).date().isoformat(),
+                'attempts': 1,
+                'last_start_at_utc': (now - timedelta(hours=1)).isoformat(),
+            }), encoding='utf-8')
+            owner_calls = []
+            launches = []
+
+            def owner_probe(_lock_path):
+                owner_calls.append(True)
+                return 'RUNNING' if len(owner_calls) >= 3 else 'FREE'
+
+            def launcher(_root, _log):
+                launches.append(True)
+                marker = read_maintenance_marker(folder)
+                self.assertEqual(marker['phase'], 'RESTARTING')
+                self.assertEqual(marker['state'], 'RESTARTING')
+                _record_collector_lifecycle(
+                    folder, state='PANEL_VERIFIED', stage='serve chart requests',
+                    started_at_utc=datetime.now(timezone.utc).isoformat(),
+                    broker_authentication_state='VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+                )
+                lifecycle = json.loads(lifecycle_path.read_text(encoding='utf-8'))
+                lifecycle['process_id'] = 456
+                lifecycle_path.write_text(json.dumps(lifecycle), encoding='utf-8')
+                heartbeat = queue / 'heartbeat'
+                heartbeat.write_text('collector-owned', encoding='utf-8')
+                os.utime(heartbeat, None)
+                return 789
+
+            result = request_maintenance_restart(
+                root,
+                owner_probe=owner_probe,
+                browser_probe=lambda _profile: 'NONE',
+                launcher=launcher,
+                process_probe=lambda pid: (
+                    'PROCESS_NOT_FOUND' if pid == 123
+                    else 'COLLECTOR_PROCESS_VERIFIED'
+                ),
+                wait=lambda _seconds: None,
+            )
+            self.assertEqual(result['state'], 'MAINTENANCE_RESTART_VERIFIED')
+            self.assertEqual(result['process_id'], 456)
+            self.assertEqual(len(launches), 1)
+
+    def test_maintenance_restart_rejects_unverified_legacy_release_or_pending_request(self):
+        for pending_request in (False, True):
+            with self.subTest(pending_request=pending_request):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    folder = root / 'runtime/local-swing-data/strategy-radar'
+                    queue = folder / 'viewpoint-requests'
+                    queue.mkdir(parents=True)
+                    now = datetime.now(timezone.utc)
+                    _record_collector_lifecycle(
+                        folder, state='EXITED', stage='serve chart requests',
+                        started_at_utc=(now - timedelta(hours=2)).isoformat(),
+                        broker_authentication_state='VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+                        exit_code=1,
+                        exit_reason=('SETUP_INCOMPLETE' if pending_request else 'OTHER'),
+                    )
+                    lifecycle_path = folder / 'viewpoint-collector-lifecycle.json'
+                    lifecycle = json.loads(lifecycle_path.read_text(encoding='utf-8'))
+                    lifecycle['process_id'] = 123
+                    lifecycle_path.write_text(json.dumps(lifecycle), encoding='utf-8')
+                    if pending_request:
+                        (queue / ('a' * 32 + '.json')).write_text('{}', encoding='utf-8')
+                    launches = []
+                    result = request_maintenance_restart(
+                        root,
+                        owner_probe=lambda _path: 'FREE',
+                        browser_probe=lambda _profile: 'NONE',
+                        launcher=lambda *_: launches.append(True),
+                        process_probe=lambda _pid: 'PROCESS_NOT_FOUND',
+                        wait=lambda _seconds: None,
+                    )
+                    self.assertEqual(result['state'], 'LEGACY_OWNER_RELEASE_NOT_VERIFIED')
+                    self.assertEqual(launches, [])
 
     def test_maintenance_request_stops_at_bounded_timeout_without_force(self):
         with tempfile.TemporaryDirectory() as temporary:
