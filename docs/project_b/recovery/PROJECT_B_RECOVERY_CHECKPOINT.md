@@ -1,5 +1,32 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 13:07 SAST — P03B worktree amalgamation review
+
+The six-file dirty `codex/p03b-mtn-recovery` worktree is based on a commit 26
+commits behind current `master`. Its chart-candle reader and rendering,
+per-symbol partial receipt handling, 150-second collection window,
+blank-previous-chart handling, monitor cadence, and associated native-bar test
+are already present in the current checkout. Current-master regression checks
+passed: 14 intraday integration tests, 14 monitor tests, and the previously
+reported 42 collector/supervisor/dashboard tests. No P03B hunks needed porting.
+
+A whole-branch merge would remove newer M6 recovery, supervisor, dashboard,
+portfolio and authentication safeguards. One remaining API delta removes the
+current trade-plan instrument eligibility check; it is excluded. The original
+dirty worktree and branch remain untouched. At 13:07, operational health is
+`ok` on `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, `SHADOW`, live execution
+false, PostgreSQL `localhost:5433/trading`; collector auth is `UNVERIFIED`,
+heartbeat `MISSING`. The 13:05:05 supervisor check still returned scheduler
+result `0`; current code remains undeployed.
+
+Result details: [`PROJECT_B_TAKEOVER_RESULT_2026-12-10.md`](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+
+**Single next executable task:** trace the 10 December 07:30 swing-data task
+failure and Project B snapshot gates using redacted metadata and read-only
+queries, then decide whether any retained-input handoff fix is safe to promote.
+
+---
+
 ## 10 December 2026, 13:03 SAST — browser-close diagnostics
 
 The candidate instruments the existing collector context with page-close,

@@ -1,5 +1,31 @@
 # Project B takeover result — 10 December 2026
 
+## Package 4 — P03B worktree amalgamation review
+
+**Time:** 13:07 SAST.
+
+### Changed files
+
+- `docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md`: record branch ancestry, integrated features, excluded regressions, runtime state, and next action.
+- This result file: add the package evidence.
+- No code was ported from `codex/p03b-mtn-recovery`. Its original dirty worktree remains untouched.
+
+### Verification and review
+
+- The P03B branch tip is 26 commits behind `origin/master`; its worktree has six modified files.
+- Current master already contains the retained native candle API and chart renderer, per-symbol partial receipts and checkpoints, the longer request window, blank-chart recovery, start-anchored monitor cadence, and native-candle integration test.
+- Current checkout: `test_strategy_radar_intraday_integration.py` 14 passed; `test_strategy_radar_monitor.py` 14 passed; earlier collector/supervisor/dashboard-control suite 42 passed.
+- A whole-branch merge would remove newer M6 collector/supervisor/dashboard/portfolio protections. The changed trade-plan endpoint also removes the instrument-eligibility check. These changes were excluded.
+- Operational health at 13:07 SAST is `ok` on `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, `SHADOW`, live execution false, database `localhost:5433/trading`. Collector auth is `UNVERIFIED`; heartbeat is `MISSING`. The 13:05:05 supervisor state remains `DAILY_ATTEMPT_LIMIT` while the task result is `0`. No operational change was made.
+
+### Limitation
+
+The stale worktree's historical code is not a safe merge base for current master. The native UI/API integration is covered by automated tests but has not had the requested real-browser visual check because both Playwright and the computer-use browser host are unavailable.
+
+### Single next executable task
+
+Trace the 10 December 07:30 swing-data task failure and Project B snapshot gates using redacted metadata and read-only queries, then decide whether any retained-input handoff fix is safe to promote.
+
 ## Package 3 — collector browser-close diagnostics
 
 **Time:** 13:03 SAST.
