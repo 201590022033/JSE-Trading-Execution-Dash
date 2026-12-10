@@ -17,13 +17,13 @@ confirms that an unconfirmed exit remains blocked. Final recovery commit
 At 10:40 SAST the live collector was still PID 6472, `PANEL_VERIFIED`, with
 fresh heartbeat and zero unresolved requests. Its authentication state was
 verified at startup, not re-read during this check. No operational activation
-or restart occurred. Native futures/equity observations and validated PB01
-fields remain unavailable; current research remains missing after
-`OST_EXPORTS_EXPIRED`. The dedicated collector console was not available
-through the approved computer-use path, so no console input or process
-control was sent. Fresh native futures/equity observations and validated PB01
-fields remain unverified; the retained delayed/unknown ALSIMN capture is not
-live evidence. **M6 remains open.**
+or restart occurred. Fresh native futures/equity observations, chart refresh,
+hypothesis consumption, and validated PB01 fields remain unverified. The
+retained delayed/unknown ALSIMN capture is not live evidence. Current research
+remains missing after `OST_EXPORTS_EXPIRED`. The dedicated collector console
+was not available through the approved computer-use path, so no console input
+or process control was sent. The operational checkout is still clean at
+`20a7390`; the maintenance script is not installed there. **M6 remains open.**
 
 | Requirement | Status |
 |---|---|
@@ -34,9 +34,11 @@ live evidence. **M6 remains open.**
 | Current research inputs | Unavailable; retained 30 October data remains historical. |
 | Overall M6 acceptance | Open; operational and native evidence remain outstanding. |
 
-**Single next executable action:** gracefully release the dedicated legacy
-collector at an idle boundary, then run the updated maintenance script once
-from the operational checkout and verify its bounded startup result.
+**Single next executable action:** execute the selective activation
+procedure by promoting candidate
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, gracefully releasing the legacy
+collector from its dedicated console at an idle boundary, then running the
+maintenance script once and verifying its bounded startup result.
 
 ## 10 December 2026 — navigation and maintenance correction tested
 

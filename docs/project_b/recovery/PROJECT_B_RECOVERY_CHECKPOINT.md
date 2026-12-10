@@ -12,6 +12,9 @@ validated.
 The dedicated collector console was not accessible through the approved
 computer-use path, so no console keystroke, control event, or process
 termination was attempted.
+The operational checkout remains clean at
+`20a7390400f1abb7a364fbfc366d3ef45aa81b6c`; the maintenance script is not
+installed there and the candidate is not operationally activated.
 
 The collector predates the maintenance marker and cannot release itself when
 that marker is written. The bootstrap now allows one supervisor restart only
@@ -36,11 +39,12 @@ hypothesis consumption, and a validated PB01 snapshot remain unverified.
 Research is still unavailable after `OST_EXPORTS_EXPIRED`; the 30 October
 dataset remains historical. M6 remains open.
 
-**Single next executable action:** at a confirmed idle boundary, gracefully
-exit only the dedicated legacy collector from its own console, then invoke
-the updated bounded maintenance script once from the operational checkout;
-it will recheck ownership, heartbeat, queue, process identity, cooldown,
-profile and startup before reporting success.
+**Single next executable action:** execute the selective activation
+procedure: promote only candidate `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`
+to the clean operational checkout, gracefully exit only the legacy collector
+from its dedicated console at an idle boundary, then run the installed
+maintenance script once. It rechecks ownership, heartbeat, queue, process
+identity, cooldown, profile and startup.
 
 ## 10 December 2026, 10:27 SAST — navigation and maintenance package tested
 

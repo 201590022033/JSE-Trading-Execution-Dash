@@ -52,7 +52,9 @@ event, or process termination was attempted.
 - **Implementation:** complete.
 - **Synthetic browser verification:** complete.
 - **Operational activation:** pending the one-time graceful release of the
-  legacy collector from its dedicated console.
+  legacy collector from its dedicated console. Operational remains clean at
+  `20a7390400f1abb7a364fbfc366d3ef45aa81b6c`; the maintenance script is not
+  installed there.
 - **Native verification:** incomplete. Fresh ALSI/ALMI, equity continuity,
   chart refresh, hypothesis consumption, and validated PB01 remain unverified.
 - **Current research:** unavailable after `OST_EXPORTS_EXPIRED`; retained
@@ -61,9 +63,10 @@ event, or process termination was attempted.
 
 ## Single next executable action
 
-At a confirmed idle boundary, gracefully exit only the legacy collector from
-its dedicated PowerShell console, then run
-`scripts\maintain_viewpoint_collector.ps1` once from the operational checkout.
-The updated command will fail closed unless lifecycle, process, heartbeat,
-queue, profile, cooldown, and startup checks pass. Do not force-stop the
-process or open another broker session.
+Execute the selective activation procedure: promote only candidate
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7` to the clean operational
+checkout, gracefully exit only the legacy collector from its dedicated
+PowerShell console at a confirmed idle boundary, then run
+`scripts\maintain_viewpoint_collector.ps1` once. The command fails closed
+unless lifecycle, process, heartbeat, queue, profile, cooldown, and startup
+checks pass. Do not force-stop the process or open another broker session.

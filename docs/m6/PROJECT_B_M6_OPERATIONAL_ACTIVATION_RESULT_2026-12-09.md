@@ -35,12 +35,16 @@ research remains unavailable after `OST_EXPORTS_EXPIRED`; retained 30 October
 research is historical. No order action, email send, login, database change,
 or schedule change occurred. The dedicated collector console could not be
 accessed through the approved computer-use path; no console input, control
-event, or process termination was attempted. **M6 remains open.**
+event, or process termination was attempted. The operational checkout remains
+clean at `20a7390400f1abb7a364fbfc366d3ef45aa81b6c` and does not yet contain
+the maintenance script. **M6 remains open.**
 
-**Single next executable action:** after confirming an idle boundary, perform
-one graceful exit of the legacy collector from its dedicated console, then
-run the updated maintenance script once from the operational checkout; do not
-force-stop the process or create another broker session.
+**Single next executable action:** execute the selective activation
+procedure: promote only candidate
+`9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`, gracefully exit the legacy
+collector from its dedicated console at an idle boundary, then run the
+maintenance script once. Do not force-stop the process or create another
+broker session.
 
 ## 10 December 2026, 10:27 SAST — navigation and maintenance candidate tested
 
