@@ -1,6 +1,6 @@
 # Project B M6 controlled operational activation result
 
-## 10 December 2026, 11:37 SAST — automatic restart ended at OST launch
+## 10 December 2026, 11:41 SAST — scheduled retry blocked by daily limit
 
 The collector PID 6472 exited with `COLLECTOR_ERROR` /
 `TargetClosedError` (exit code 1), not the guarded graceful legacy-exit
@@ -12,13 +12,17 @@ were entered.
 
 At 11:37:12, no collector process, heartbeat, queued UUID request, or
 maintenance marker was present. Task Scheduler’s 0 result at 11:35:35
-indicates task completion only, not collector readiness. Runtime activation,
-normal authentication, native futures/equity verification and PB01 remain
-incomplete. Current research remains unavailable; M6 remains open.
+indicates task completion only, not collector readiness. The 11:40:40
+supervisor run recorded `DAILY_ATTEMPT_LIMIT` and did not launch another
+collector. Runtime activation, normal authentication, native futures/equity
+verification and PB01 remain incomplete. Current research remains unavailable;
+M6 remains open.
 
-**Single next executable action:** inspect one receipt at the next eligible
-existing supervisor run. Do not run the maintenance command against this
-failed lifecycle, repeat authentication, or create another collector.
+**Single next executable action:** restore normal authentication once in the
+existing dedicated OST/ViewPoint browser profile, without creating a competing
+session; then let one existing scheduled supervisor run verify authenticated
+startup. Do not run maintenance against this failed lifecycle or change the
+schedule.
 
 ## 10 December 2026, 11:26 SAST — no safe automated shutdown path
 

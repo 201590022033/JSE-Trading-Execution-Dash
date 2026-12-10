@@ -1,6 +1,6 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
-## 10 December 2026, 11:37 SAST — scheduled restart failed before authentication
+## 10 December 2026, 11:41 SAST — scheduled retry blocked by daily limit
 
 The collector PID 6472 exited with lifecycle `COLLECTOR_ERROR` /
 `TargetClosedError` at 11:33:28 SAST, stage `serve chart requests`, exit
@@ -15,9 +15,12 @@ browser`, authentication `UNVERIFIED`, then exited at 11:37:03 SAST with
 `COLLECTOR_ERROR` / `TargetClosedError` at stage `OST launch`. The bounded
 startup log displayed a sign-in prompt; no credentials were entered. At
 11:37:12 the process was absent, heartbeat missing, UUID queue empty, and
-maintenance marker absent. The Task Scheduler result 0 indicates its
-supervisor action ran, not successful collector startup; next scheduled run
-is 11:40:40.
+maintenance marker absent. At the 11:40:40 scheduled invocation, the supervisor
+receipt reported `DAILY_ATTEMPT_LIMIT` (checked at 11:40:01): owner `FREE`,
+heartbeat `MISSING`, authentication `UNVERIFIED`; it did not launch another
+collector. The process remains absent, the lifecycle remains the failed PID
+6160 `OST launch` exit, and the UUID queue is empty. Task Scheduler result 0
+means the supervisor ran, not that a collector started.
 
 The on-disk/published release remains `9b4e3dff6dbceabb64d4aca0eae4206c9282f9f7`.
 Runtime activation and normal authentication are **not verified**. No native
@@ -26,11 +29,11 @@ is established. The last portfolio result remains
 `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`; research remains
 unavailable after `OST_EXPORTS_EXPIRED`. M6 remains open.
 
-**Single next executable action:** do not run the maintenance script against
-this `COLLECTOR_ERROR` lifecycle or repeat a login. At the next eligible
-existing supervisor run, inspect its single receipt for authenticated
-`PANEL_VERIFIED` startup; stop if startup again fails or requests sign-in.
-Do not start a competing collector or change the schedule.
+**Single next executable action:** restore normal authentication once in the
+existing dedicated OST/ViewPoint browser profile, without creating a competing
+session; then let one existing scheduled supervisor run verify authenticated
+startup and a fresh heartbeat. Do not run maintenance against this
+`COLLECTOR_ERROR` lifecycle or change the schedule.
 
 ## 10 December 2026, 11:26 SAST — no permitted automatic legacy shutdown
 

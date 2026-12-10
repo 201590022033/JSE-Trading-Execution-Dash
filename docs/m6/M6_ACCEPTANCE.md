@@ -2,7 +2,7 @@
 
 **Current owner directive (5 December 2026):** [Issue #1](https://github.com/201590022033/JSE-Trading-Execution-Dash/issues/1) supersedes any historical dependency below that blocks implementation on another owner login, CSV, or separate written export gate. The retained native futures data is accepted for development. Live operation and broker terms still need truthful runtime status; no order submission is authorized.
 
-## 10 December 2026, 11:37 SAST — automatic restart did not verify authentication
+## 10 December 2026, 11:41 SAST — retry blocked by daily startup limit
 
 The existing supervisor observed the legacy owner free and launched one normal
 collector startup. The new process exited at `OST launch` with
@@ -10,8 +10,10 @@ collector startup. The new process exited at `OST launch` with
 displayed a sign-in prompt. No credentials were entered. The original owner
 also exited with `COLLECTOR_ERROR` / `TargetClosedError`, not the required
 graceful legacy-exit receipt. The maintenance command was therefore not run.
-At the last probe, both process and heartbeat were absent and the UUID queue
-was empty. No authenticated collector is verified.
+At the 11:40:40 scheduled invocation, the supervisor recorded
+`DAILY_ATTEMPT_LIMIT` and did not launch another process. The collector and
+heartbeat remain absent, the UUID queue is empty, and authentication remains
+unverified. No authenticated collector is verified.
 
 | Requirement | Status |
 |---|---|
@@ -22,10 +24,11 @@ was empty. No authenticated collector is verified.
 | Research inputs | Unavailable after `OST_EXPORTS_EXPIRED`; retained 30 October data is historical. |
 | Overall M6 acceptance | Open. |
 
-**Single next executable action:** inspect the next eligible existing
-supervisor receipt once. Do not run maintenance against the failed lifecycle,
-repeat login, or start a competing collector; stop if the supervisor requires
-sign-in.
+**Single next executable action:** restore normal authentication once in the
+existing dedicated OST/ViewPoint browser profile, without creating a competing
+session; then let one existing scheduled supervisor run verify authenticated
+startup. Do not run maintenance against the failed lifecycle or change the
+schedule.
 
 ## 10 December 2026, 11:26 SAST — runtime activation blocked at legacy exit
 

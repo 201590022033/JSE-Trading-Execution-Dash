@@ -1,6 +1,6 @@
 # Project B M6 collector recovery result — 10 December 2026
 
-## 11:37 SAST — supervisor relaunch failed; activation remains incomplete
+## 11:41 SAST — scheduled retry blocked by daily limit
 
 The old collector PID 6472 exited at 11:33:28 SAST with
 `COLLECTOR_ERROR` / `TargetClosedError`, exit code 1. The lifecycle did not
@@ -14,8 +14,10 @@ collector PID 6160). The new process remained `STARTING` with authentication
 `TargetClosedError`. Its bounded startup log displayed a sign-in prompt; no
 credentials were entered. At 11:37:12 the process and heartbeat were absent,
 the UUID queue was empty, and no maintenance marker existed. The 11:35
-scheduled-task result 0 did not indicate successful startup; the next task
-run is 11:40:40 SAST.
+scheduled-task result 0 did not indicate successful startup. At 11:40:40, the
+next supervisor invocation recorded `DAILY_ATTEMPT_LIMIT` and did not launch
+another collector. The process and heartbeat remain absent; authentication is
+unverified and the UUID queue remains empty.
 
 **Status:** implementation and synthetic verification remain complete.
 Operational release is published, but runtime activation and normal
@@ -24,11 +26,11 @@ dashboard chart refresh, hypothesis consumption and a validated PB01 snapshot
 remain incomplete. Current research remains unavailable after
 `OST_EXPORTS_EXPIRED`. M6 remains open.
 
-**Single next executable action:** inspect one receipt from the existing
-supervisor at its next eligible run. Do not call the maintenance command for
-the failed lifecycle, make another login attempt, or start a competing
-collector. If the receipt again reports an authentication/OST-launch failure,
-stop without further retries.
+**Single next executable action:** restore normal authentication once in the
+existing dedicated OST/ViewPoint browser profile, without creating a competing
+session; then let one existing scheduled supervisor run verify authenticated
+startup and heartbeat. Do not call maintenance for the failed lifecycle or
+alter the schedule.
 
 ## 11:26 SAST — automatic transition is unsupported under current restrictions
 
