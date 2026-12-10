@@ -6,6 +6,33 @@ records the transition and current runtime evidence. This procedure remains
 the governing reference for its backups, safe transition and rollback steps;
 it does not authorize repeating the activation.
 
+## Controlled collector-only maintenance restart
+
+The owner authorized one bounded maintenance restart on 10 December 2026.
+After installing the reviewed selective collector payload in the operational
+checkout, invoke the existing script once:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\maintain_viewpoint_collector.ps1
+```
+
+The command requires the lifecycle PID to match the running collector module,
+a fresh heartbeat, the held owner lock, and an available supervisor
+cooldown/start allowance. It writes an atomic maintenance request; the
+collector finishes requests already admitted, stops accepting new work,
+closes only its own persistent browser context, and releases ownership. The
+existing supervisor then verifies the dedicated profile and starts that same
+collector once. Request admission and the marker share a short process lock,
+so no new API or automatic request is queued after maintenance begins.
+
+The drain is bounded to 120 seconds and startup verification to 60 seconds.
+No process is forcibly terminated and no automatic OST login is attempted.
+If the owner does not release, the profile remains in use, or the restored
+ViewPoint panel is unauthenticated, the command returns a non-success status
+with the precise lifecycle state. Do not retry repeatedly or launch a
+competing browser; preserve the profile and let the existing supervisor
+resume normal operation.
+
 ## Ongoing dashboard-only restart
 
 For an authorized maintenance restart, use the existing operational checkout

@@ -18,6 +18,11 @@ from .intraday_store import IntradayCache
 from .viewpoint_inbox import _EXPORT, _MAX_BYTES
 from .viewpoint_export_coord import (automatic_futures_slot, export_lock, next_request,
                                      request_kind, validate_futures_download, FUTURES_IDS)
+from .viewpoint_maintenance import (
+    read_maintenance_marker,
+    request_admission_lock,
+    write_maintenance_marker,
+)
 
 VIEWPOINT = 'https://viewpoint.iress.co.za/st/'
 
@@ -177,6 +182,60 @@ def _activate(locator, *, key='Enter', timeout_ms=None):
         locator.press(key, no_wait_after=True)
 
 
+def _optional_unique_visible(locator, description):
+    visible = [locator.nth(index) for index in range(locator.count())
+               if locator.nth(index).is_visible()]
+    if len(visible) > 1:
+        raise ValueError(f'Ambiguous ViewPoint {description}')
+    return visible[0] if visible else None
+
+
+def _clear_security_search(field):
+    field.focus()
+    field.press('Control+A')
+    field.press('Backspace')
+    if field.input_value() != '':
+        raise ValueError('ViewPoint security search did not clear')
+
+
+def _original_worksheet(page, tabs, folder):
+    tab_list = tabs.locator('[role="tab"]')
+    for selector in ('[role="tab"][aria-selected="true"]',
+                     '[role="tab"][aria-current="page"]'):
+        selected = tabs.locator(selector)
+        if selected.count() == 1:
+            selected_index = selected.evaluate(
+                "(element) => Array.from(element.closest('#worksheetTabs')"
+                ".querySelectorAll('[role=tab]')).indexOf(element)"
+            )
+            if isinstance(selected_index, int) and 0 <= selected_index < tab_list.count():
+                return tab_list.nth(selected_index)
+        if selected.count() > 1:
+            return None
+
+    manifest_path = folder / 'viewpoint-chart-targets.json'
+    if not manifest_path.is_file():
+        return None
+    targets = json.loads(manifest_path.read_text(encoding='utf-8'))
+    candidates = []
+    for kind in ('futures', 'equity'):
+        target = targets.get(kind, {})
+        expected = target.get('worksheet_name')
+        widget_id = target.get('widget_id')
+        if (not isinstance(expected, str) or not isinstance(widget_id, str)
+                or not re.fullmatch(r'Chart_\d+', widget_id)):
+            continue
+        worksheet = tabs.get_by_role(
+            'tab', name=re.compile(r'^' + re.escape(expected) + r'(?:\s|$)'))
+        if worksheet.count() != 1 or not worksheet.is_visible():
+            continue
+        widget = page.locator(target.get('widget_selector') or f'#{widget_id}')
+        if (widget.count() == 1 and widget.is_visible()
+                and widget.get_attribute(target.get('widget_id_attribute') or 'id') == widget_id):
+            candidates.append(worksheet)
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _download_table(page, dialog):
     from playwright.sync_api import TimeoutError
 
@@ -257,9 +316,18 @@ def _export(page, symbol, *, root=None, futures=False, capture_clocks=False):
         if not search.is_visible():
             _step('open security search', lambda: _activate(root.get_by_role('button', name='Security Search', exact=True)))
         field = search.get_by_role('combobox', name='Input Search Text')
-        _step('clear security search', lambda: field.fill(''))
+        _step('clear security search', lambda: _clear_security_search(field))
         _step('type security symbol', lambda: field.press_sequentially(symbol))
         _step('select exact security', lambda: _activate(search.get_by_role('list', name='Results').get_by_text(symbol, exact=True)))
+        selected_symbol = root.get_by_role('img', name=re.compile(
+            r'candle chart displays price over time for symbol ' + re.escape(symbol) + r'\b'))
+        _step('verify selected security', lambda: selected_symbol.wait_for(
+            state='visible', timeout=15000))
+        if futures:
+            _step('open periodicity menu', lambda: _activate(
+                root.get_by_role('button', name='Periodicity', exact=True)))
+            _step('select five minute interval', lambda: _activate(
+                root.get_by_role('menuitem', name='5 Min', exact=True)))
     elif search.is_visible():
         _step('close Search for security dialog', lambda: _dismiss(search))
     _step('verify five minute symbol', lambda: chart.wait_for(state='visible', timeout=15000))
@@ -306,6 +374,27 @@ class ViewPointCollector:
         self.service = service
         self.profile = service.folder / 'viewpoint-edge-profile'
 
+    def _enqueue_request(self, queue, request, command):
+        try:
+            with request_admission_lock(self.service.folder):
+                maintenance = read_maintenance_marker(self.service.folder)
+                if maintenance and maintenance.get('phase') in {'REQUESTED', 'RESTARTING'}:
+                    return {
+                        'state': 'COLLECTOR_MAINTENANCE',
+                        'maintenance_phase': maintenance['phase'],
+                        'instruments': {},
+                    }
+                atomic_json(request, command)
+        except TimeoutError:
+            return {'state': 'COLLECTOR_ADMISSION_BUSY', 'instruments': {}}
+        except (OSError, ValueError) as exc:
+            return {
+                'state': 'COLLECTOR_ADMISSION_UNAVAILABLE',
+                'reason': type(exc).__name__,
+                'instruments': {},
+            }
+        return None
+
     def collect(self, watches):
         from instrument_universe import eligible_watches
         watches = eligible_watches(watches)
@@ -329,7 +418,9 @@ class ViewPointCollector:
             request = queue / f'{uuid4().hex}.json'
             response = request.with_suffix('.result')
             partial = request.with_suffix('.partial')
-            atomic_json(request, {'watches': selected})
+            rejected = self._enqueue_request(queue, request, {'watches': selected})
+            if rejected:
+                return rejected
             try:
                 while monotonic() < deadline:
                     if response.exists():
@@ -396,8 +487,11 @@ class ViewPointCollector:
             return {'state': 'COLLECTOR_UNAVAILABLE', 'contract_id': contract_id}
         request = queue / f'{uuid4().hex}.json'
         response = request.with_suffix('.result')
-        atomic_json(request, {'kind': 'futures', 'contract_id': contract_id,
-                              'interval_minutes': 5})
+        rejected = self._enqueue_request(
+            queue, request, {'kind': 'futures', 'contract_id': contract_id,
+                             'interval_minutes': 5})
+        if rejected:
+            return {**rejected, 'contract_id': contract_id}
         try:
             deadline = monotonic() + timeout_seconds
             while monotonic() < deadline:
@@ -429,28 +523,22 @@ class ViewPointCollector:
             return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
 
         tabs = page.locator('#worksheetTabs')
-        original_tab = None
-        if tabs.count() == 1:
-            selected = tabs.locator('[role="tab"][aria-selected="true"]')
-            if selected.count() == 1:
-                tab_list = tabs.locator('[role=tab]')
-                selected_index = selected.evaluate(
-                    "(element) => Array.from(element.closest('#worksheetTabs')"
-                    ".querySelectorAll('[role=tab]')).indexOf(element)"
-                )
-                if isinstance(selected_index, int) and 0 <= selected_index < tab_list.count():
-                    original_tab = tab_list.nth(selected_index)
-        portfolio_tab = tabs.get_by_role('tab', name='Portfolio', exact=True) if tabs.count() == 1 else None
-        portfolio_button = page.get_by_role('button', name='Portfolio', exact=True)
+        original_tab = (_original_worksheet(page, tabs, self.service.folder)
+                        if tabs.count() == 1 else None)
+        portfolio_tab = (_optional_unique_visible(
+            tabs.get_by_role('tab', name='Portfolio', exact=True), 'Portfolio worksheet')
+            if tabs.count() == 1 else None)
+        portfolio_button = _optional_unique_visible(
+            page.get_by_role('button', name='Portfolio', exact=True), 'Portfolio control')
         if original_tab is None:
             snapshot = store.record_attempt(now=now, reason='VIEWPOINT_WORKSHEET_STATE_UNKNOWN')
             return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
         try:
-            if portfolio_tab is not None and portfolio_tab.count() == 1 and portfolio_tab.is_visible():
+            if portfolio_tab is not None:
                 control = portfolio_tab
                 if portfolio_tab.get_attribute('aria-selected') != 'true':
                     _activate(portfolio_tab)
-            elif portfolio_button.count() == 1 and portfolio_button.is_visible():
+            elif portfolio_button is not None:
                 control = portfolio_button
                 _activate(portfolio_button)
             else:
@@ -482,9 +570,9 @@ class ViewPointCollector:
                 'retrieved_at': merged['retrieved_at'],
             }
         finally:
-            if original_tab.count() == 1:
-                if original_tab.get_attribute('aria-selected') != 'true':
-                    _activate(original_tab)
+            if original_tab.count() != 1 or not original_tab.is_visible():
+                raise ValueError('Original ViewPoint worksheet is unavailable for restoration')
+            _activate(original_tab)
 
     def _schedule_portfolio(self, queue, now_utc):
         from .intraday_store import SAST
@@ -815,18 +903,42 @@ class ViewPointCollector:
             while context.pages:
                 heartbeat.write_text(str(monotonic()), encoding='utf-8')
                 try:
-                    self._schedule_futures(queue, datetime.now(timezone.utc))
-                except (OSError, ValueError) as exc:
-                    detail = (str(exc) if isinstance(exc, ValueError)
-                              and str(exc) == 'ISOLATED_FUTURES_STORE_REQUIRED'
-                              else type(exc).__name__)
-                    print('Automatic futures scheduling failed',
-                          type(exc).__name__, detail, flush=True)
-                try:
-                    self._schedule_portfolio(queue, datetime.now(timezone.utc))
-                except (OSError, ValueError) as exc:
-                    print('Portfolio scheduling failed', type(exc).__name__, flush=True)
+                    with request_admission_lock(self.service.folder):
+                        maintenance = read_maintenance_marker(self.service.folder)
+                        maintenance_requested = bool(
+                            maintenance and maintenance.get('phase') == 'REQUESTED')
+                        if not maintenance_requested:
+                            try:
+                                self._schedule_futures(queue, datetime.now(timezone.utc))
+                            except (OSError, ValueError) as exc:
+                                detail = (str(exc) if isinstance(exc, ValueError)
+                                          and str(exc) == 'ISOLATED_FUTURES_STORE_REQUIRED'
+                                          else type(exc).__name__)
+                                print('Automatic futures scheduling failed',
+                                      type(exc).__name__, detail, flush=True)
+                            try:
+                                self._schedule_portfolio(queue, datetime.now(timezone.utc))
+                            except (OSError, ValueError) as exc:
+                                print('Portfolio scheduling failed',
+                                      type(exc).__name__, flush=True)
+                except (OSError, ValueError, TimeoutError) as exc:
+                    print('Collector request admission unavailable',
+                          type(exc).__name__, flush=True)
                 pending = next_request(queue, previous_kind)
+                if pending is None:
+                    try:
+                        with request_admission_lock(self.service.folder):
+                            maintenance = read_maintenance_marker(self.service.folder)
+                            if maintenance and maintenance.get('phase') == 'REQUESTED':
+                                maintenance.update(
+                                    state='RELEASED',
+                                    released_at_utc=datetime.now(timezone.utc).isoformat(),
+                                )
+                                write_maintenance_marker(self.service.folder, maintenance)
+                                return 'MAINTENANCE_REQUESTED'
+                    except (OSError, ValueError, TimeoutError) as exc:
+                        print('Collector maintenance marker is unavailable',
+                              type(exc).__name__, flush=True)
                 if pending:
                     request, command, kind = pending
                     previous_kind = kind
@@ -965,6 +1077,9 @@ def setup():
                         str(collector.profile), channel='msedge', headless=False,
                         chromium_sandbox=True)
                     try:
+                        maintenance = read_maintenance_marker(collector.service.folder)
+                        maintenance_restart = bool(
+                            maintenance and maintenance.get('phase') == 'RESTARTING')
                         existing = [page for page in context.pages
                                     if isinstance(getattr(page, 'url', None), str)
                                     and urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
@@ -972,9 +1087,18 @@ def setup():
                             print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
                             exit_reason = 'AMBIGUOUS_VIEWPOINT_TABS'
                             return 1
-                        if existing and existing[0].locator('#worksheetTabs').count() == 1:
+                        if (existing and existing[0].locator('#worksheetTabs').count() == 1
+                                and (not maintenance_restart
+                                     or not existing[0].locator("input[type='password']").count())):
                             print('Existing ViewPoint tab found. Reusing the signed-in browser context.', flush=True)
                             broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                            if maintenance_restart:
+                                maintenance.update(
+                                    phase='COMPLETED',
+                                    state='PANEL_VERIFIED',
+                                    completed_at_utc=datetime.now(timezone.utc).isoformat(),
+                                )
+                                write_maintenance_marker(collector.service.folder, maintenance)
                             _record_collector_lifecycle(
                                 collector.service.folder, state='PANEL_VERIFIED',
                                 stage='serve existing ViewPoint chart requests',
@@ -982,9 +1106,10 @@ def setup():
                                 broker_authentication_state=broker_authentication_state,
                             )
                             stage = 'serve existing ViewPoint chart requests'
-                            collector.serve(context)
+                            result = collector.serve(context)
                             exit_code = 0
-                            exit_reason = 'COLLECTOR_STOPPED_CLEANLY'
+                            exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                                           else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
                         page = context.pages[0] if context.pages else context.new_page()
                         stage = 'restore ViewPoint session'
@@ -992,9 +1117,18 @@ def setup():
                             page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
                             tabs = page.locator('#worksheetTabs')
                             tabs.wait_for(state='visible', timeout=8000)
-                            if tabs.count() == 1:
+                            if (tabs.count() == 1
+                                    and (not maintenance_restart
+                                         or not page.locator("input[type='password']").count())):
                                 print('ViewPoint session restored from the existing Edge profile.', flush=True)
                                 broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                                if maintenance_restart:
+                                    maintenance.update(
+                                        phase='COMPLETED',
+                                        state='PANEL_VERIFIED',
+                                        completed_at_utc=datetime.now(timezone.utc).isoformat(),
+                                    )
+                                    write_maintenance_marker(collector.service.folder, maintenance)
                                 _record_collector_lifecycle(
                                     collector.service.folder, state='PANEL_VERIFIED',
                                     stage='serve restored ViewPoint chart requests',
@@ -1002,14 +1136,24 @@ def setup():
                                     broker_authentication_state=broker_authentication_state,
                                 )
                                 stage = 'serve restored ViewPoint chart requests'
-                                collector.serve(context)
+                                result = collector.serve(context)
                                 exit_code = 0
-                                exit_reason = 'COLLECTOR_STOPPED_CLEANLY'
+                                exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                                               else 'COLLECTOR_STOPPED_CLEANLY')
                                 return 0
                         except Error:
                             # No usable retained ViewPoint session; use the normal OST
                             # launcher and require the owner's normal sign-in if needed.
                             pass
+                        if maintenance_restart:
+                            exit_reason = 'MAINTENANCE_AUTHENTICATION_REQUIRED'
+                            maintenance.update(
+                                phase='AUTHENTICATION_REQUIRED',
+                                state='VIEWPOINT_PANEL_NOT_VERIFIED',
+                                failed_at_utc=datetime.now(timezone.utc).isoformat(),
+                            )
+                            write_maintenance_marker(collector.service.folder, maintenance)
+                            return 1
                         stage = 'OST launch'
                         page.goto(OST, wait_until='domcontentloaded')
                         print('Sign in to Standard Bank OST in this Edge window. '
