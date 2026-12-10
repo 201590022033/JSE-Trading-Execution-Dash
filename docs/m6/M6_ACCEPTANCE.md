@@ -18,12 +18,27 @@ disabled, `localhost:5433/trading`, and one port-5000 listener. The old master
 is retained at the pushed rollback tag
 `codex/pre-takeover-master-20261210`.
 
-One CSRF-protected failed-collector recovery was accepted. The existing
-supervisor launched the dedicated-profile collector; it advanced to
-`PANEL_VERIFIED` / `serve chart requests` with a fresh heartbeat. The next
-scheduled supervisor check reported `OWNER_RUNNING`, with no second launch.
-Automatic attempts remain 2 and operator recoveries are 1. This verifies one
-authenticated startup/heartbeat, not a current ALSI/ALMI data capture.
+One CSRF-protected failed-collector recovery was accepted. The owner completed
+normal sign-in in the dedicated window. The existing supervisor launched the
+collector, which reached `PANEL_VERIFIED` / `serve chart requests` with a fresh
+heartbeat. Later checks reported `OWNER_RUNNING`, with no second launch.
+Automatic starts remain 2 and operator recoveries are 1.
+
+The existing automatic lane then ingested one `ALSIMN-DEC26.EDM` five-minute
+capture as historical research data: 503 rows, 490 eligible, and 13 outside
+session. The CSV hash matched its provenance receipt and isolated store record.
+The latest source interval started at 14:00 SAST and acquisition was at
+14:17:12 SAST. Its source publication delay is unknown and execution readiness
+is false; it is not live evidence. All three bounded attempts in the next
+automatic slot failed for both registered contracts: `ALSI-DEC26.EDM` timed
+out at `verify selected security`, and `ALSIMN-DEC26.EDM` at `clear security
+search`.
+
+The scheduled portfolio refresh is `UNAVAILABLE` with no successful snapshot;
+PB01 remains unavailable and its consumer stays disabled. No account values
+were read in this audit. The same collector remained running with a fresh
+heartbeat and no pending requests. The subsequent selector failures mean this
+does not satisfy current native data acceptance.
 
 The separate takeover report records runtime and branch evidence:
 [CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md](CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md).
@@ -35,14 +50,15 @@ empirical point-in-time validation remains open. M5's synthetic manual workflow
 is verified, but native account/fill validation is unavailable and order
 submission stays manual-only. M6 engineering, synthetic browser evidence,
 operational deployment, and one authenticated collector cycle are verified;
-overall M6 remains open pending a validated current ALSI/ALMI capture, current
-PB01 evidence, and formal M3/M4 gates. No live-data or profitability claim is
-made.
+overall M6 remains open pending dependable current ALSI/ALMI collection, PB01
+evidence, and formal M3/M4 gates. No live-data or profitability claim is made.
 
-**Single next executable task:** use the already authenticated collector for
-one bounded read-only current ALSI/ALMI capture, preserve source clocks, and
-verify PB01 only if the same collector produces a validated snapshot. Do not
-issue another recovery request or label retained history as live.
+**Single next executable task:** diagnose and repair the pinned-chart search
+and selection timeouts offline using the sanitized failure stages and
+integrity-verified native capture. Preserve the automatic retry limit and
+source lineage, run focused and full offline suites, then observe a naturally
+scheduled slot. Do not request another login, CSV, screenshot, or manual
+recapture.
 
 ## 9 December 2026, 18:30 SAST — current targeted-release status
 

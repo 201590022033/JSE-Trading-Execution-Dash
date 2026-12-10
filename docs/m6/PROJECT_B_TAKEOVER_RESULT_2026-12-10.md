@@ -1,5 +1,54 @@
 # Project B takeover result — 10 December 2026
 
+## Package 7 — authenticated collector receipt audit
+
+**Time:** 14:23 SAST.
+
+### Changed files
+
+- Documentation only: updated the integrated report, M6 acceptance review,
+  canonical recovery checkpoint, and this package result with owner sign-in,
+  receipt integrity, collection outcomes, and current limitations.
+
+### Verification
+
+- The owner confirmed normal sign-in in the existing dedicated Edge window.
+  The verified collector is still `PANEL_VERIFIED`, serving chart requests,
+  with a fresh heartbeat. The 14:10, 14:15, and 14:20 supervisor cycles
+  reported `OWNER_RUNNING`; no second launch occurred. The counters remain two
+  automatic starts and one operator recovery.
+- The normal automatic lane ingested `ALSIMN-DEC26.EDM` as historical five-
+  minute research data: 503 rows, 490 eligible, 13 outside session, expiry
+  17 December 2026. Raw CSV, provenance, and read-only SQLite store hashes
+  agree (`9a6b6119…345693b`). The latest source interval began 14:00 SAST and
+  acquisition completed at 14:17:12 SAST. The source-delay classification is
+  unverified; publication clock unavailable; `execution_ready=false`.
+- In the next automatic slot, all three bounded attempts failed for both
+  contracts: ALSI at `verify selected security` and ALSIMN at `clear security
+  search`. The automatic portfolio refresh returned
+  `PORTFOLIO_CONTROL_UNAVAILABLE`; no successful snapshot exists and PB01
+  remains disabled.
+- The SQLite query used `mode=ro` and `PRAGMA query_only=ON`. This audit read
+  no account/position values and made no database write, manual capture,
+  additional recovery request, order, or email. No source is labelled live.
+
+### Limitations and milestone disposition
+
+One authenticated collector startup and one historical ALMI capture are
+integrity-verified. Stable ALSI collection, current publication-delay
+classification, PB01, M3 formal acceptance, M4 empirical acceptance, native M5
+account/fill verification, and overall M6 acceptance remain open. The previous
+headless journey and full offline suite predate this documentation-only
+package; no tests were rerun because no code changed.
+
+### Single next executable task
+
+Diagnose and repair pinned-chart search/selection timeouts offline, using the
+sanitized failure stages and verified capture. Preserve the automatic retry
+limit and source lineage; run focused and full offline suites, then observe a
+later natural slot. Do not request another login, CSV, screenshot, or manual
+recapture.
+
 ## Package 6 — controlled operational release and one recovery
 
 **Time:** 14:10 SAST.

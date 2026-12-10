@@ -149,10 +149,10 @@ The task action is `collect_swing_data.py` without `--upload`. Its deliberate
 
 | Milestone | Status |
 |---|---|
-| M3 — foundation | Formal acceptance and IT01–IT14 allocation remain open. One authenticated collector startup and heartbeat are now verified; sustained continuity and current source/entitlement evidence remain unestablished. |
+| M3 — foundation | Formal acceptance and IT01–IT14 allocation remain open. One authenticated collector startup, heartbeat, and one native historical capture are verified; sustained continuity and source publication-delay/entitlement evidence remain unestablished. |
 | M4 — research | Retained replay and frozen comparisons are implemented. Empirical, point-in-time, adequately powered out-of-sample acceptance remains open. No profitability claim is made. |
 | M5 — assisted manual workflow | Implementation and synthetic workflow are verified. Native broker/account verification remains unavailable. Order submission remains manual-only. |
-| M6 — regression/integration | Engineering, synthetic browser journey, and operational deployment are verified. One native collector reached `PANEL_VERIFIED` and `serve chart requests` with a fresh heartbeat. M6 remains open pending a validated current equity/futures capture, current PB01 snapshot verification, and the existing formal M3/M4 acceptance gates. |
+| M6 — regression/integration | Engineering, synthetic browser journey, and operational deployment are verified. One native ALMI capture was integrity-checked and ingested as historical, but the next automatic slot failed selector timeouts and source delay remains unverified. M6 remains open pending dependable current equity/futures data, current PB01 snapshot verification, and the existing formal M3/M4 acceptance gates. |
 | Project A M7 | Not started. It remains the next major programme after Project B reaches its existing acceptance gates; no preparation milestone is added. |
 
 ## Operational activation and continuation
@@ -198,15 +198,35 @@ The task action is `collect_swing_data.py` without `--upload`. Its deliberate
   requests`, with `VIEWPOINT_PANEL_VERIFIED_AT_STARTUP` and a fresh heartbeat.
   The 14:10:10 scheduled supervisor check reported `OWNER_RUNNING`, with zero
   pending requests and no second launch. No credentials were entered during
-  this run.
-- The dashboard still has no validated current PB01 snapshot; the shared
-  snapshot remains `UNAVAILABLE` / `VIEWPOINT_WORKSHEET_STATE_UNKNOWN`, and its
-  consumer remains disabled. No current ALSI/ALMI bar capture was verified.
-  Retained historical data is not labelled live. No account values, orders,
-  email, or broker mutations were involved.
+  the collector. The owner later confirmed completing normal sign-in in the
+  dedicated window; no credentials were shared in chat.
+- At 14:17:12 SAST the existing automatic lane ingested one native
+  `ALSIMN-DEC26.EDM` five-minute capture as `INGESTED_HISTORICAL`. The CSV and
+  provenance hashes both matched
+  `9a6b611947a7c5abda5d930a4e2528a6f7637073c12079d7da2a4bade345693b`; the
+  read-only Project B SQLite query confirmed 503 rows, 490 eligible, 13
+  outside-session, expiry 17 December 2026, and `query_only=1`. The latest
+  source interval started at 14:00 SAST and was acquired at 14:17:12 SAST.
+  The stored classification is historical research data, raw index points,
+  `execution_ready=false`, and live-versus-delayed status unknown. The provider
+  publication clock is unavailable; this is not claimed as live data.
+- The following automatic slot (`bar:2026-12-10T12:15:00Z`) exhausted all
+  three bounded attempts for both registered contracts. `ALSI-DEC26.EDM` ended
+  at `verify selected security`; `ALSIMN-DEC26.EDM` ended at `clear security
+  search`. Both report `TimeoutError`; source-delay classification remains
+  unverified. No manual request or additional collector restart was made.
+- The scheduled portfolio refresh returned `UNAVAILABLE` with
+  `PORTFOLIO_CONTROL_UNAVAILABLE`; the shared snapshot has no last success,
+  remains unavailable, and its consumer remains disabled. No account values
+  were read in this audit. At 14:20:20 the supervisor remained ready with
+  result `0`; the same collector had a fresh heartbeat and zero pending
+  requests. Automatic starts remain 2, and operator recoveries remain 1.
+- No orders, email, broker mutations, database migrations, or operational
+  PostgreSQL writes occurred.
 
-**Single next executable task:** use the already authenticated collector for
-one bounded read-only current ALSI/ALMI capture, preserving provider and source
-clocks; validate the saved receipt and visible chart path, then verify PB01
-only if that same collector produces a validated snapshot. Do not issue
-another recovery request or label retained history as live.
+**Single next executable task:** diagnose and repair the pinned-chart search
+and selection timeouts offline, using the sanitized failure stages and the
+integrity-verified native capture as evidence. Preserve the automatic
+three-attempt slot limit and the captured source lineage; then run the focused
+and full offline suites before observing the next naturally scheduled slot.
+Do not request another login, CSV, screenshot, or manual recapture.

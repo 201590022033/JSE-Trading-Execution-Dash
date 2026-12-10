@@ -1,5 +1,50 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 14:23 SAST — native receipt and selector status
+
+The owner confirmed completing normal sign-in in the collector's dedicated
+Edge window. The same verified Python collector remains at `PANEL_VERIFIED`,
+stage `serve chart requests`, with a fresh heartbeat. Supervisor cycles at
+14:10:10, 14:15:15, and 14:20:20 SAST reported `OWNER_RUNNING`; there was no
+second launch. Automatic starts remain 2 and the single operator recovery
+remains 1.
+
+The already configured automatic futures lane ingested one
+`ALSIMN-DEC26.EDM` five-minute capture at 14:17:12 SAST. Its raw CSV and
+provenance receipt both match SHA-256
+`9a6b611947a7c5abda5d930a4e2528a6f7637073c12079d7da2a4bade345693b`. A
+read-only, query-only SQLite inspection confirmed the matching stored capture:
+503 rows, 490 eligible for replay, 13 outside the session, contract expiry
+17 December 2026, and raw index-point units. The latest source interval began
+at 14:00 SAST; acquisition completed at 14:17:12 SAST. The stored status is
+`Historical capture; live versus delayed status unknown`, with the original
+provider publication clock unavailable and `execution_ready=false`. It is
+historical research evidence, not a live quote.
+
+For the following slot beginning 14:15 SAST, the automatic lane exhausted its
+three permitted attempts for both registered contracts. ALSI timed out at
+`verify selected security`; ALSIMN timed out at `clear security search`. Their
+source-delay classification remains unverified. The automatic portfolio
+refresh returned `UNAVAILABLE` / `PORTFOLIO_CONTROL_UNAVAILABLE`; the shared
+snapshot still has no successful retrieval and the PB01 consumer remains
+disabled. This audit did not read account or position values. No manual
+request, CSV import, screenshot, database write, order, email, or broker
+mutation occurred.
+
+Detailed evidence is in the [takeover report](../../m6/CODEX_TAKEOVER_AND_INTEGRATION_REPORT_2026-12-10.md),
+[M6 acceptance review](../../m6/M6_ACCEPTANCE.md), and [package results](../../m6/PROJECT_B_TAKEOVER_RESULT_2026-12-10.md).
+M3, M4, native M5, and overall M6 remain open on their recorded evidence
+gates.
+
+**Single next executable task:** diagnose and repair the pinned-chart search
+and selection timeouts offline using the sanitized error stages and the
+integrity-verified native capture. Keep the three-attempt automatic slot cap
+and preserve source lineage; run focused and full offline suites before
+observing a later naturally scheduled slot. Do not request another login, CSV,
+screenshot, or manual recapture.
+
+---
+
 ## 10 December 2026, 14:10 SAST — controlled release and recovery verified
 
 The reviewed `codex/project-b-takeover-20261210` candidate was fast-forwarded
