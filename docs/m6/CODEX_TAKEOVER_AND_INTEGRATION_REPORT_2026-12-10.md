@@ -152,7 +152,7 @@ The task action is `collect_swing_data.py` without `--upload`. Its deliberate
 | M3 — foundation | Formal acceptance and IT01–IT14 allocation remain open. One authenticated collector startup, heartbeat, and one native historical capture are verified; sustained continuity and source publication-delay/entitlement evidence remain unestablished. |
 | M4 — research | Retained replay and frozen comparisons are implemented. Empirical, point-in-time, adequately powered out-of-sample acceptance remains open. No profitability claim is made. |
 | M5 — assisted manual workflow | Implementation and synthetic workflow are verified. Native broker/account verification remains unavailable. Order submission remains manual-only. |
-| M6 — regression/integration | Engineering, synthetic browser journey, and operational deployment are verified. One native ALMI capture was integrity-checked and ingested as historical, but the next automatic slot failed selector timeouts and source delay remains unverified. M6 remains open pending dependable current equity/futures data, current PB01 snapshot verification, and the existing formal M3/M4 acceptance gates. |
+| M6 — regression/integration | Engineering, synthetic browser journey, and operational deployment are verified. One native ALMI capture was integrity-checked and ingested as historical, but two following automatic slots exhausted all selector retries for both contracts; source delay remains unverified. M6 remains open pending dependable current equity/futures data, current PB01 snapshot verification, and the existing formal M3/M4 acceptance gates. |
 | Project A M7 | Not started. It remains the next major programme after Project B reaches its existing acceptance gates; no preparation milestone is added. |
 
 ## Operational activation and continuation
@@ -210,17 +210,19 @@ The task action is `collect_swing_data.py` without `--upload`. Its deliberate
   The stored classification is historical research data, raw index points,
   `execution_ready=false`, and live-versus-delayed status unknown. The provider
   publication clock is unavailable; this is not claimed as live data.
-- The following automatic slot (`bar:2026-12-10T12:15:00Z`) exhausted all
-  three bounded attempts for both registered contracts. `ALSI-DEC26.EDM` ended
-  at `verify selected security`; `ALSIMN-DEC26.EDM` ended at `clear security
-  search`. Both report `TimeoutError`; source-delay classification remains
+- The following two automatic slots (`bar:2026-12-10T12:15:00Z` and
+  `bar:2026-12-10T12:20:00Z`) each exhausted all three bounded attempts for
+  both registered contracts. `ALSI-DEC26.EDM` repeatedly ended at `verify
+  selected security`; `ALSIMN-DEC26.EDM` repeatedly ended at `clear security
+  search`. All report `TimeoutError`; source-delay classification remains
   unverified. No manual request or additional collector restart was made.
 - The scheduled portfolio refresh returned `UNAVAILABLE` with
   `PORTFOLIO_CONTROL_UNAVAILABLE`; the shared snapshot has no last success,
   remains unavailable, and its consumer remains disabled. No account values
   were read in this audit. At 14:20:20 the supervisor remained ready with
   result `0`; the same collector had a fresh heartbeat and zero pending
-  requests. Automatic starts remain 2, and operator recoveries remain 1.
+  requests. The 14:25:25 supervisor result was `0`. Automatic starts remain
+  2, and operator recoveries remain 1.
 - No orders, email, broker mutations, database migrations, or operational
   PostgreSQL writes occurred.
 

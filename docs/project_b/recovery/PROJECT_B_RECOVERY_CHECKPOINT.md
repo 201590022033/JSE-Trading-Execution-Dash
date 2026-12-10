@@ -1,5 +1,38 @@
 # Current Project B recovery checkpoint — 10 December 2026
 
+## 10 December 2026, 14:28 SAST — selector failure reproduced in second slot
+
+The automatic futures collector reproduced the selector failure in its next
+natural slot. For both `bar:2026-12-10T12:15:00Z` and
+`bar:2026-12-10T12:20:00Z`, each registered contract exhausted the three
+permitted attempts. `ALSI-DEC26.EDM` timed out at `verify selected security`;
+`ALSIMN-DEC26.EDM` timed out at `clear security search`. The source-delay
+classification remains unverified. No manual request, repeated recovery, or
+counter reset occurred.
+
+The same collector remains `PANEL_VERIFIED` at `serve chart requests` with a
+fresh heartbeat and no pending requests. The 14:25:25 supervisor cycle
+reported `OWNER_RUNNING` with result `0`. Automatic starts are still 2 and the
+operator recovery count is 1. `/health` at 14:28:41 reports loaded code
+revision `ca12be520e68e5b8ba7eef4e0e009cba52db5181`, `SHADOW`, live execution
+disabled, `localhost:5433/trading`, and one listener. The documentation-only
+master HEAD is `764a4ee27fe52e3983f42fc037143f6e68629131`; it was not restarted.
+
+The successful 14:10 slot remains the only new accepted capture: one
+integrity-verified `ALSIMN-DEC26.EDM` historical capture with unknown
+live-versus-delayed status. No later slot has been accepted as current data.
+PB01 remains unavailable, with no successful snapshot and its consumer
+disabled. M3 formal acceptance, M4 empirical acceptance, native M5, and overall
+M6 remain open.
+
+**Single next executable task:** diagnose and repair the pinned-chart search
+and selection timeouts offline using the sanitized failure stages and the
+verified capture. Preserve the three-attempt automatic cap and source lineage;
+run focused and full offline suites, then observe a later natural slot. Do not
+request another login, CSV, screenshot, or manual recapture.
+
+---
+
 ## 10 December 2026, 14:23 SAST — native receipt and selector status
 
 The owner confirmed completing normal sign-in in the collector's dedicated

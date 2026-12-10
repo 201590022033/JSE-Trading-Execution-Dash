@@ -1,5 +1,37 @@
 # Project B takeover result — 10 December 2026
 
+## Package 8 — repeated automatic-slot failure check
+
+**Time:** 14:28 SAST.
+
+### Changed files
+
+- Documentation only: appended this result and updated the takeover report,
+  M6 acceptance review, and canonical recovery checkpoint with the next
+  natural automatic-slot outcome.
+
+### Verification
+
+- The 14:20 SAST automatic slot exhausted all three attempts for both
+  contracts. ALSI again timed out at `verify selected security`; ALSIMN again
+  timed out at `clear security search`. These match the preceding 14:15 slot.
+- The 14:25:25 supervisor run returned `0` / `OWNER_RUNNING`. The dashboard
+  still reports `PANEL_VERIFIED`, fresh heartbeat, zero queued requests, two
+  automatic starts, and one operator recovery. `/health` remains `ok` on
+  loaded application revision `ca12be520e68e5b8ba7eef4e0e009cba52db5181`,
+  `SHADOW`, live execution disabled, `localhost:5433/trading`, with one
+  listener. The latest documentation-only master commit is
+  `764a4ee27fe52e3983f42fc037143f6e68629131`; no restart was needed.
+
+### Limitation and single next executable task
+
+The 14:10 ALMI capture remains historical research data with unverified delay;
+the repeated later slots do not establish reliable current ALSI/ALMI collection.
+PB01 remains unavailable. Diagnose and repair the pinned-chart search and
+selection timeouts offline, preserving the retry cap and source lineage, then
+run the focused and full offline suites before observing a later natural slot.
+Do not request another login, CSV, screenshot, or manual recapture.
+
 ## Package 7 — authenticated collector receipt audit
 
 **Time:** 14:23 SAST.
