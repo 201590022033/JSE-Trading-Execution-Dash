@@ -33,15 +33,14 @@ The rollback references remain available at
 do not alter database schema, operational database paths, portfolio snapshot
 reading, order handling, or automatic retry limits.
 
-The first guarded release returned `RESTARTED` at `0a075b0`. The later guarded
-restart returned `RESTARTED` at `034e15d`. Both loaded `SHADOW`, port 5000,
-`localhost:5433/trading`, and `live_execution=false`.
-
-After `bc7501f` and `5d227c7` were cherry-picked, the required
-`scripts/restart_dashboard.ps1 -WhatIf` checks refused because local browser
-requests were active. No forced restart was made. At the latest check the
-operational `master` HEAD is `5d227c7`, while `/health` still reports the
-loaded dashboard revision `034e15d`. Operational `master` has not been pushed.
+The first guarded release returned `RESTARTED` at `0a075b0`; the next returned
+`RESTARTED` at `034e15d`. After the remaining local browser requests drained,
+the final `scripts/restart_dashboard.ps1 -WhatIf` passed and the supported
+graceful restart returned `RESTARTED` at `95a6ac8` at about 13:21 SAST. The
+post-restart `/health` reports `ok`, `SHADOW`, live execution false, and
+`localhost:5433/trading`; exactly one port-5000 listener was present. The
+morning-report task remained `Ready`, and the ViewPoint supervisor task
+remained scheduled. Operational `master` has not been pushed.
 
 ## Collector and source evidence
 
@@ -80,8 +79,8 @@ failed-recovery counters. The new process exited at 13:05 SAST with
 `VIEWPOINT_PANEL_NOT_VERIFIED`; its sanitized diagnostic records
 `NAVIGATION_OR_CHART_TIMEOUT`, page host `OTHER`, no visible authentication
 form and no visible worksheet. The dedicated-profile process and heartbeat are
-now absent. The 13:15 supervisor tick returned `VIEWPOINT_PANEL_NOT_VERIFIED`
-with task result 2; it did not relaunch.
+now absent. The 13:15 and 13:20 supervisor ticks returned
+`VIEWPOINT_PANEL_NOT_VERIFIED` with task result 2; neither relaunched.
 
 Current daily counters are automatic attempts **1**, failed recoveries **1**,
 and planned maintenance restarts **1**. Pending requests are zero. No login,
@@ -95,8 +94,9 @@ migration, or historical database write was performed.
 - Protected-artifact check: **54 checked, 0 failures**; 15 line-ending
   normalizations reported by the checker.
 - `git diff --check`: passed.
-- Dashboard health: `ok`, `SHADOW`, live execution false, one port-5000
-  listener, PostgreSQL `localhost:5433/trading`; loaded revision `034e15d`.
+- Dashboard health after the final restart: `ok`, `SHADOW`, live execution
+  false, one port-5000 listener, PostgreSQL `localhost:5433/trading`; loaded
+  revision `95a6ac8`.
 - The existing morning report task remained `Ready`; its 08:00 run returned
   0. No email was sent.
 

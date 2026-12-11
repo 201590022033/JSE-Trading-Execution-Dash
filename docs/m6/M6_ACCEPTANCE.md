@@ -1,14 +1,12 @@
 # Project B M6 acceptance review
 
-## 11 December 2026, 13:15 SAST - controlled restart and recovery outcome
+## 11 December 2026, 13:21 SAST - controlled restart and recovery outcome
 
-The dashboard restart is confirmed. Operational `master` contains the
-selectively reviewed collector fixes through `5d227c7`, but the running
-dashboard remains on loaded revision `034e15d`: the required later
-`restart_dashboard.ps1 -WhatIf` check refused while local browser requests
-were active, and no forced restart was made. `/health` still reports `ok`,
-`SHADOW`, live execution false, one listener on port 5000 and
-`localhost:5433/trading`.
+The final guarded dashboard restart returned `RESTARTED` at loaded revision
+`95a6ac8`. `/health` reports `ok`, `SHADOW`, live execution false, exactly one
+listener on port 5000, and `localhost:5433/trading`. The operational code and
+documentation are selectively promoted on local `master`; no forced restart
+was used and no push was made.
 
 The existing collector recovered once to a verified ViewPoint panel with a
 fresh heartbeat. Its naturally scheduled ALSI request retained a native
@@ -22,7 +20,8 @@ The one approved maintenance request then exposed a stale handled restore
 timeout; the matching request was relaunched once through the supervisor, but
 its new process timed out before navigation reached the ViewPoint host. The
 current lifecycle is `EXITED` / `VIEWPOINT_PANEL_NOT_VERIFIED`, authentication
-unverified and heartbeat missing. The 13:15 supervisor tick did not relaunch.
+unverified and heartbeat missing. The 13:15 and 13:20 supervisor ticks did not
+relaunch.
 Daily counters remain one automatic attempt, one failed recovery and one
 planned maintenance restart. No further start or login was attempted.
 

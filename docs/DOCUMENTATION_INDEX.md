@@ -4,10 +4,10 @@
 [M6 acceptance review](m6/M6_ACCEPTANCE.md),
 [canonical recovery checkpoint](project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md),
 and [ADR 0109](adr/0109-viewpoint-recovery-after-handled-timeout.md): the
-dashboard restart was confirmed, one native ALSI receipt matched the read-only
-store and API, and the recovered collector later failed to verify its panel.
-Overall M6 remains open; operational master contains the reviewed fixes, while
-the dashboard process still requires a safe idle-window restart.
+dashboard restart is loaded at `95a6ac8`, one native ALSI receipt matched the
+read-only store and API, and the recovered collector later failed to verify
+its panel. Overall M6 remains open; operational master contains the reviewed
+fixes and current recovery record.
 
 ## Strategy Radar M11 freshness and prepared context — 12 November 2026
 

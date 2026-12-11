@@ -1,10 +1,11 @@
-## 11 December 2026, 13:15 SAST - collector restart and selector recovery
+## 11 December 2026, 13:21 SAST - collector restart and selector recovery
 
-The guarded dashboard restart is confirmed at `034e15d`, `SHADOW`, port 5000,
-`localhost:5433/trading`, live execution false. Operational `master` now
-contains reviewed code through `5d227c7`, but the app remains on `034e15d`:
-the later `restart_dashboard.ps1 -WhatIf` stopped at its active-local-request
-guard. The browser was left open and no forced restart was made.
+The final guarded dashboard restart returned `RESTARTED` at `95a6ac8`,
+`SHADOW`, port 5000, `localhost:5433/trading`, live execution false. Health
+reported one port-5000 listener. Operational `master` contains the reviewed
+code and this documentation. An earlier preflight stopped at the active local
+request guard; after requests drained, the standard preflight and graceful
+restart both passed.
 
 The existing collector first recovered to `PANEL_VERIFIED` with fresh
 heartbeat. A natural ALSI request retained native 30-minute bytes with SHA-256
@@ -25,10 +26,10 @@ verified panel and no pending requests; counters were not incremented again.
 That request launched one new process, which exited at 13:05 SAST with
 `VIEWPOINT_PANEL_NOT_VERIFIED`. The safe diagnostic records a navigation
 timeout before the page reached the ViewPoint host; no authentication form was
-visible. The 13:15 task returned exit code 2 and did not relaunch. Current
-status: collector `EXITED`, authentication unverified, heartbeat missing,
-pending requests zero; daily counters are automatic 1, failed recovery 1 and
-planned maintenance 1.
+visible. The 13:15 and 13:20 tasks returned exit code 2 and did not relaunch.
+Current status: collector `EXITED`, authentication unverified, heartbeat
+missing, pending requests zero; daily counters are automatic 1, failed
+recovery 1 and planned maintenance 1.
 
 The final isolated branch passed 85 focused tests and the safe full suite
 passed **2,583 tests with five skipped**. Protected artifacts passed **54/54**.
