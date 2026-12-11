@@ -47,6 +47,11 @@ actual Portfolio navigation. The local click recorder saves a redacted trace
 from the existing ViewPoint chart tab. The isolated Edge test verified the
 click, native account choice, revealed panel and downloaded JSON. The live
 trace is pending the owner's demonstration.
+The owner selected the standalone Standard Bank OST portfolio for the next
+demonstration. The separate `ost-portfolio-recorder.html` in the local
+evidence folder records its read-only section and field structure and can
+resume across full OST page navigation. The Edge fixture passed, including
+redaction of account identifiers, financial values and session URL contents.
 See the [dated implementation and acceptance report](../../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
 
 ## 11 December 2026: Portfolio and morning report follow-up

@@ -125,6 +125,14 @@ account selection, the revealed panel, JSON download and redaction of the
 account number, table values, typed text and URL query. The live navigation
 trace is pending the owner's demonstration.
 
-**Next executable task** — Use the recorded Portfolio control, account
-selector and panel transitions to update the existing Playwright selectors
-and add a replay regression for the demonstrated path.
+The owner then selected the standalone Standard Bank OST portfolio for the
+demonstration. The local `ost-portfolio-recorder.html` opens a dedicated
+recorder for the secure OST site. It records same-origin frame navigation,
+read-only section and field labels, and table headings. Clicking the same
+favorite after a full page load resumes the trace. The isolated Edge fixture
+verified this route, expanded sections, and the redacted JSON export. The
+ViewPoint recorder remains available as a separate source workflow.
+
+**Next executable task** — Review the downloaded `ost-portfolio-navigation.json`
+and use the actual OST clicks and field labels to define and test the native
+read-only OST replay path.
