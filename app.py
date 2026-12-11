@@ -234,6 +234,7 @@ def health():
 @app.get("/api/system/status")
 def status(): return jsonify(service.status())
 from application.bounded_dashboard_read import retained_read
+DATA_FRESHNESS_READ_WAIT_SECONDS = 15
 
 
 @app.get("/api/v1/data-freshness")
@@ -243,7 +244,10 @@ def data_freshness():
     return _local_data_freshness()
 
 
-@retained_read(workers=1)
+# This endpoint performs several retained SQLite/PostgreSQL reads. An uncached
+# operational read took 7.4 seconds, leaving too little margin in the default
+# 8-second window and causing intermittent READ_TIMED_OUT responses.
+@retained_read(workers=1, wait_seconds=DATA_FRESHNESS_READ_WAIT_SECONDS)
 def _local_data_freshness():
     from application.data_freshness import build_dashboard_freshness
     from application.strategy_radar.intraday_store import IntradayCache

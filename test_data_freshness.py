@@ -17,6 +17,11 @@ NOW = datetime(2026, 11, 12, 8, 14, tzinfo=timezone.utc)
 
 
 class DataFreshnessTests(unittest.TestCase):
+    def test_freshness_route_has_a_bounded_window_for_cold_retained_reads(self):
+        import app as application
+
+        self.assertEqual(application.DATA_FRESHNESS_READ_WAIT_SECONDS, 15)
+
     def test_viewpoint_clock_uses_existing_two_interval_stale_rule(self):
         row = {
             'instrument': 'MTN', 'interval_minutes': 5, 'clock_semantics': 'START',
