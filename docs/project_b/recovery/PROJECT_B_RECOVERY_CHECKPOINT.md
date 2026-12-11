@@ -1,4 +1,4 @@
-## 11 December 2026, 13:21 SAST - collector restart and selector recovery
+## 11 December 2026, 13:25 SAST - collector restart and selector recovery
 
 The final guarded dashboard restart returned `RESTARTED` at `95a6ac8`,
 `SHADOW`, port 5000, `localhost:5433/trading`, live execution false. Health
@@ -26,7 +26,8 @@ verified panel and no pending requests; counters were not incremented again.
 That request launched one new process, which exited at 13:05 SAST with
 `VIEWPOINT_PANEL_NOT_VERIFIED`. The safe diagnostic records a navigation
 timeout before the page reached the ViewPoint host; no authentication form was
-visible. The 13:15 and 13:20 tasks returned exit code 2 and did not relaunch.
+visible. The 13:15, 13:20 and 13:25 tasks returned exit code 2 and did not
+relaunch; the supervisor task is `Ready` for its 13:30 check.
 Current status: collector `EXITED`, authentication unverified, heartbeat
 missing, pending requests zero; daily counters are automatic 1, failed
 recovery 1 and planned maintenance 1.

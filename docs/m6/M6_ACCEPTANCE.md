@@ -1,6 +1,6 @@
 # Project B M6 acceptance review
 
-## 11 December 2026, 13:21 SAST - controlled restart and recovery outcome
+## 11 December 2026, 13:25 SAST - controlled restart and recovery outcome
 
 The final guarded dashboard restart returned `RESTARTED` at loaded revision
 `95a6ac8`. `/health` reports `ok`, `SHADOW`, live execution false, exactly one
@@ -20,8 +20,8 @@ The one approved maintenance request then exposed a stale handled restore
 timeout; the matching request was relaunched once through the supervisor, but
 its new process timed out before navigation reached the ViewPoint host. The
 current lifecycle is `EXITED` / `VIEWPOINT_PANEL_NOT_VERIFIED`, authentication
-unverified and heartbeat missing. The 13:15 and 13:20 supervisor ticks did not
-relaunch.
+unverified and heartbeat missing. The 13:15, 13:20 and 13:25 supervisor ticks
+did not relaunch; the task remained `Ready` for its scheduled 13:30 check.
 Daily counters remain one automatic attempt, one failed recovery and one
 planned maintenance restart. No further start or login was attempted.
 

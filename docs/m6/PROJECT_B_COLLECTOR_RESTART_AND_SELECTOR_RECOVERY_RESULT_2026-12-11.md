@@ -79,8 +79,9 @@ failed-recovery counters. The new process exited at 13:05 SAST with
 `VIEWPOINT_PANEL_NOT_VERIFIED`; its sanitized diagnostic records
 `NAVIGATION_OR_CHART_TIMEOUT`, page host `OTHER`, no visible authentication
 form and no visible worksheet. The dedicated-profile process and heartbeat are
-now absent. The 13:15 and 13:20 supervisor ticks returned
-`VIEWPOINT_PANEL_NOT_VERIFIED` with task result 2; neither relaunched.
+now absent. The 13:15, 13:20 and 13:25 supervisor ticks returned
+`VIEWPOINT_PANEL_NOT_VERIFIED` with task result 2; none relaunched. At 13:25
+the supervisor task remained `Ready`, with its next check scheduled for 13:30.
 
 Current daily counters are automatic attempts **1**, failed recoveries **1**,
 and planned maintenance restarts **1**. Pending requests are zero. No login,
