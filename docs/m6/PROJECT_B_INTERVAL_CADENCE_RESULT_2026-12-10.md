@@ -1,5 +1,18 @@
 # Project B interval and cadence correction — 10 December 2026
 
+## 11 December continuation
+
+The next natural slot produced one native ALMI 30-minute receipt and an ALSI
+selection timeout. The receipt is hash-verified in the operational store and
+read-only API; it contains 12 source rows and 10 eligible rows, with a single
+newly completed bar ending 09:00 SAST. The latest 09:00-09:30 bar was
+incomplete at acquisition. Publication delay remains unverified, and the
+capture is labelled historical with live-versus-delayed status unknown.
+ALSI failed at `verify selected security` after 15 seconds. A separate
+development-only follow-up allows futures chart identity up to 30 seconds
+while preserving exact symbol checks and leaving the equity timeout intact.
+See the [selector result](PROJECT_B_SELECTOR_WAIT_RESULT_2026-12-11.md).
+
 ## Finding
 
 The owner's observation that ALSI/ALMI candles appear on a 30-minute

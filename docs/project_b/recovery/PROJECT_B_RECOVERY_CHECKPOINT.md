@@ -1,3 +1,31 @@
+## 11 December 2026, 09:16 SAST - native 30-minute collection partial
+
+The naturally scheduled futures cycle failed ALSI at `verify selected
+security` after its 15-second wait, then retained a native ALSIMN/ALMI
+30-minute CSV at 09:16:42 SAST. Read-only verification confirmed the raw
+SHA-256, 1,113-byte payload, 12 source rows, 10 eligible rows, and matching
+stored receipt. The latest completed bar ended at 09:00 SAST; the following
+09:00-09:30 bar was incomplete at acquisition. Its source publication clock
+is absent, delay is unverified, the replay API labels it stale/historical,
+and execution readiness is false. The replay API and Project B page returned
+HTTP 200; a visual chart check was not performed.
+
+The dev-only selector candidate extends the futures identity wait to 30
+seconds; equity remains at 15 seconds and exact security/table checks remain
+mandatory. It is based on `origin/master` `d61d0c1`; the prior documentation
+branch remains preserved. Focused tests: 162 passed. Full offline suite: 2,574
+passed, five skipped. Nothing was promoted or restarted, and the authenticated
+collector/profile was not touched.
+
+M6 is still open: stable ALSI collection, current equity continuity, PB01,
+formal M3 acceptance, and M4 empirical acceptance remain unverified. Preserve
+manual-only broker submission and the unknown live-versus-delayed status.
+
+**Single next executable task:** review the 30-second futures selector wait
+candidate and, only after a controlled release, observe a natural ALSI slot
+and validate its receipt through provenance, storage, API, and chart. Do not
+request another login, manual capture, or duplicate collector session.
+
 ## 10 December 2026, 16:18 SAST - dashboard active, collector authentication pending
 
 Final verification passed: **91 focused tests** and **2,559 full offline tests (five skipped)**. The headless terminal journey and read-only API checks passed; the futures-store SHA-256 is unchanged. Development commits `132b4d6`, `805582e` and `7630fad` are pushed, and operational `master` is fast-forwarded to `7630fadca073c267a3ebed05fa4baaa2b0cb73c1`. The guarded dashboard restart returned `RESTARTED`. Current `/health` reports `SHADOW`, `live_execution=false`, port 5000, `localhost:5433/trading`, revision `7630fadca073c267a3ebed05fa4baaa2b0cb73c1`.

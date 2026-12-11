@@ -348,8 +348,9 @@ def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
         _step('select exact security', lambda: _activate(search.get_by_role('list', name='Results').get_by_text(symbol, exact=True)))
         selected_symbol = root.get_by_role('img', name=re.compile(
             r'candle chart displays price over time for symbol ' + re.escape(symbol) + r'\b'))
+        selection_timeout_ms = 30000 if futures else 15000
         _step('verify selected security', lambda: selected_symbol.wait_for(
-            state='visible', timeout=15000))
+            state='visible', timeout=selection_timeout_ms))
         if futures:
             _step('open periodicity menu', lambda: _activate(
                 root.get_by_role('button', name='Periodicity', exact=True)))

@@ -688,6 +688,8 @@ class ViewPointCollectorTests(unittest.TestCase):
             periodicity.click.assert_called_once_with(no_wait_after=True)
             thirty_minutes.click.assert_called_once_with(no_wait_after=True)
             self.assertEqual(chart.wait_for.call_count, 2)
+            self.assertEqual(chart.wait_for.call_args_list[0].kwargs['timeout'], 30000)
+            self.assertEqual(chart.wait_for.call_args_list[1].kwargs['timeout'], 15000)
 
     def test_delayed_volume_header_does_not_toggle_enabled_columns(self):
         page = self.export_page()

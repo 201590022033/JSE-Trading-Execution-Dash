@@ -1,5 +1,39 @@
 # Project B M6 acceptance review
 
+## 11 December 2026 - native 30-minute receipt and selector follow-up
+
+At the natural 09:10 SAST futures slot, the ALSI request failed at `verify
+selected security` after the existing 15-second chart-identity wait. The
+serialized request then captured ALSIMN (ALMI) from the native 30-minute chart
+at 09:16:42 SAST. Its raw CSV hash matches the retained 1,113 bytes and the
+read-only operational SQLite receipt: 12 source rows, 10 eligible rows, and
+one newly completed interval ending at 09:00 SAST. The 09:00-09:30 interval
+was incomplete at acquisition. Publication time remains unavailable, delay
+is `UNVERIFIED`, live versus delayed status is unknown, and `execution_ready`
+is false.
+
+Read-only `/api/project-b/replay` returns HTTP 200 with native 30-minute
+source data marked `STALE`; `/project-b` returns HTTP 200. This records the
+API source used by the terminal, not a visual chart review. No ALSI receipt,
+fresh equity continuity, native PB01 snapshot, M3 formal acceptance, or M4
+empirical acceptance was established. Overall M6 remains open.
+
+On a new branch based on `origin/master` `d61d0c1`, the development candidate
+extends only the futures selected-security visibility wait from 15 to 30
+seconds. Equity remains at 15 seconds; exact search-result selection and the
+later exact table-symbol check still gate any export. The focused collector /
+Project B suite passed **162 tests**; the full offline suite passed **2,574
+tests with five skipped**. No code was promoted, and no operational service,
+collector, broker session, or database was restarted or changed.
+
+See the [11 December selector result](PROJECT_B_SELECTOR_WAIT_RESULT_2026-12-11.md).
+
+**Single next executable task:** review this bounded futures wait candidate;
+after any controlled release, verify the next naturally scheduled ALSI
+request through raw provenance, storage, API, and chart. Do not send another
+manual request, ask for another login, or treat the ALMI historical receipt as
+live data.
+
 ## 10 December 2026 — source interval and acquisition cadence follow-up
 
 This entry supersedes the earlier interval-only description below. The owner
