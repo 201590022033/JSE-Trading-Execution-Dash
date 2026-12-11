@@ -53,8 +53,54 @@ order IDs. The current portfolio integration is display-only.
   caught changed dashboard-unreachable wording. The wording was corrected
   and the suite rerun successfully.
 - The protected-artifact checker passed all 54 checks.
+- The final focused release suite passed all 162 portfolio, collector,
+  supervisor, equity roster and Project B manual-workflow tests.
+- The full offline runner executed 2,601 tests. The first run reported one
+  failure and 22 errors because the original ALSI and ALMI export and receipt
+  files are missing from their legacy folder paths. A second full run used
+  temporary fixtures with both exact CSV hashes and the receipts read from
+  the retained store. It finished with 2,594 passes, five skips and two
+  failures, both requiring the original unnormalized ALMI receipt. The store
+  has the normalized receipt with confirmed expiry. The two original-receipt
+  tests remain unverified, and the accepted files and receipts were not changed.
 - The isolated Project B browser journey reached the frozen hypothesis
   matrix, where the read-only request returned HTTP 503. The same request
   returned 503 from the running baseline `eaac941`. Its retained-data
   evaluator raised `Partial bars cannot masquerade as complete timeframes`.
   The portfolio work leaves that evaluator and its evidence unchanged.
+
+## Operational evidence
+
+- The guarded restart completed at 16:52:02 SAST on code `9012175`.
+  `/health` confirmed SHADOW, `live_execution=false`, PostgreSQL
+  `localhost:5433/trading` and one listener at `127.0.0.1:5000`.
+- An isolated Edge context verified HTTP 200 for Portfolio & Demo, Project B,
+  the portfolio unlock and the IG Demo status reader. The displayed manual
+  button returned HTTP 409 `COLLECTOR_UNAVAILABLE` from the new capture
+  endpoint and surfaced the reason. The browser reported zero page errors.
+  The audit browser restricted traffic to the tested loopback routes.
+- Both retained futures contracts returned 12 native 30-minute bars after
+  the restart, with execution readiness false. The revision-aware ALSI read
+  timed out. The ordinary ALSI replay succeeded, and the revision-aware
+  ALMI read succeeded.
+- Local evidence is in `runtime/project-b-audit/p0-ost-portfolio-2026-12-11/`
+  as `live-browser.json` and `portfolio-workspace.png`. The designated portfolio
+  and the access key are configured privately on the host. The key uses the
+  existing `PAPER_CONTROL_TOKEN` setting in `.env.local`.
+- The no-send morning preview completed in `no-send/2026-12-10-20261211T145222999525/`
+  under the same evidence folder. It described the unavailable Portfolio
+  control and reported no portfolio data. Preview snapshot SHA-256
+  `e249c46ce67e730463e01c98936b9188df108446aa843e8d50eadb75c2b78075`.
+  Both output formats showed the reason and made no confirmed-empty claim.
+- The startup, supervisor and morning report tasks are present and Ready.
+  There are zero collector processes and no heartbeat. The last collector
+  process exited with `VIEWPOINT_PANEL_NOT_VERIFIED` and authentication
+  `UNVERIFIED`. The supervisor retains its daily attempt limits.
+- The last successful native portfolio capture is **none recorded**. The
+  operational snapshot bytes still match the baseline 12:51 SAST failure
+  receipt. Native PB01 and M6 remain open.
+
+**Next executable task** — At the next eligible supervisor start, 12 December
+2026 at 07:50 SAST in the existing interactive Windows session, verify the
+collector heartbeat and trace one automatic designated-account snapshot
+through the protected dashboard and a no-send report.

@@ -28,6 +28,19 @@ selection and worksheet restoration. The dashboard package uses an
 authenticated, bounded collector request. Its Playwright fixture verified
 the click, queue admission, receipt polling and rendering of the newly
 persisted snapshot. The scheduled request uses the same collector and store.
+
+The guarded restart loaded `9012175` at 16:52 SAST. The protected
+workspace, unlock, IG Demo status and Project B pages responded successfully.
+The new manual action returned `COLLECTOR_UNAVAILABLE`. The isolated
+no-send report showed the retained portfolio failure. All 162 focused
+release checks passed. The broader suite still has two legacy original ALMI
+receipt failures after recovering the exact accepted CSV bytes to temporary
+fixtures. The existing Project B frozen matrix returned HTTP 503 on the
+unchanged baseline as well.
+
+The ViewPoint collector remains exited with no heartbeat and unverified
+authentication. There is no successful native portfolio capture. The next
+eligible startup is the existing 12 December 07:50 SAST supervisor cycle.
 See the [dated implementation and acceptance report](../../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
 
 ## 11 December 2026: Portfolio and morning report follow-up
