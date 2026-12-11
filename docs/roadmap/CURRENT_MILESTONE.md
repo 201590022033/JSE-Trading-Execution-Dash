@@ -1,3 +1,12 @@
+## Project B Portfolio and email follow-up, 11 December 2026
+
+The guarded dashboard restart loaded `e22fbde`. The same-day collector,
+dashboard and email checks passed with an isolated Portfolio toolbar fixture.
+Retained native ALSI and ALMI replay matches the operational store. Native
+portfolio verification remains open because the collector did not verify its
+ViewPoint startup. See the
+[result and release evidence](../email_report/PB01_PORTFOLIO_REPAIR_AND_TEST_2026-12-11.md).
+
 ## Owner-authorised Top 40 universe — 4 December 2026
 
 Shared selection and collection eligibility is wired in production and development.

@@ -1,5 +1,14 @@
 # Project B M6 acceptance review
 
+## 11 December 2026, Portfolio and morning report follow-up
+
+The [same-day test record](../email_report/PB01_PORTFOLIO_REPAIR_AND_TEST_2026-12-11.md)
+documents the delivered report's missing portfolio section, the toolbar fix
+and its isolated collector-to-dashboard and email test. The operational
+dashboard loaded `e22fbde`. Retained native ALSI and ALMI replay matched the
+raw bytes and stored bars. PB01 still requires a verified native portfolio
+observation. Overall M6 remains open.
+
 ## 11 December 2026, 13:25 SAST - controlled restart and recovery outcome
 
 The final guarded dashboard restart returned `RESTARTED` at loaded revision

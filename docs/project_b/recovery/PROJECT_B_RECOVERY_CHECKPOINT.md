@@ -1,3 +1,17 @@
+## 11 December 2026: Portfolio and morning report follow-up
+
+The 08:00 SAST report went out with no portfolio data. The recovered collector
+later recorded `PORTFOLIO_CONTROL_UNAVAILABLE` and never produced a successful
+snapshot. The toolbar and panel fallback, dashboard refresh, and email state
+corrections passed the isolated Playwright collector-to-dashboard and email
+test. The guarded restart loaded `e22fbde`. Retained ALSI and ALMI raw bytes
+and normalized 30-minute bars matched the operational replay API. Both sources
+remain stale research data.
+
+See [the repair and same-day test record](../../email_report/PB01_PORTFOLIO_REPAIR_AND_TEST_2026-12-11.md)
+for release evidence and the next native portfolio comparison. PB01 and
+overall M6 acceptance remain open.
+
 ## 11 December 2026, 13:25 SAST - collector restart and selector recovery
 
 The final guarded dashboard restart returned `RESTARTED` at `95a6ac8`,
