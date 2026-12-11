@@ -1,3 +1,52 @@
+## 11 December 2026, 13:15 SAST - collector restart and selector recovery
+
+The guarded dashboard restart is confirmed at `034e15d`, `SHADOW`, port 5000,
+`localhost:5433/trading`, live execution false. Operational `master` now
+contains reviewed code through `5d227c7`, but the app remains on `034e15d`:
+the later `restart_dashboard.ps1 -WhatIf` stopped at its active-local-request
+guard. The browser was left open and no forced restart was made.
+
+The existing collector first recovered to `PANEL_VERIFIED` with fresh
+heartbeat. A natural ALSI request retained native 30-minute bytes with SHA-256
+`c1f8ef89236a424f2e8c71b1a126b8f50c92d8a506dfd28d9703965eff657ac5` (1,319
+bytes; 14 source rows, 12 eligible). The read-only SQLite record and
+`/api/project-b/replay` agree; latest eligible interval 09:30-10:00 UTC is
+labelled `STALE`/`RESEARCH_DATA`, with live-versus-delayed status unknown,
+`execution_ready=false`, and trade workflow disabled. `/project-b` returned
+200; the chart was not visually inspected.
+
+ALMI failed three times within one bounded slot: once while clearing search
+and twice while verifying the selected chart. No ALMI receipt was produced in
+that slot. The same planned maintenance request ID
+`0495c46e127e19b0e1a1e3ca05231f96` first failed its release handshake because a
+handled restore `TimeoutError` remained in the lifecycle. The narrow correction
+accepted only the same request/process with exit code 0, clean serve exit,
+verified panel and no pending requests; counters were not incremented again.
+That request launched one new process, which exited at 13:05 SAST with
+`VIEWPOINT_PANEL_NOT_VERIFIED`. The safe diagnostic records a navigation
+timeout before the page reached the ViewPoint host; no authentication form was
+visible. The 13:15 task returned exit code 2 and did not relaunch. Current
+status: collector `EXITED`, authentication unverified, heartbeat missing,
+pending requests zero; daily counters are automatic 1, failed recovery 1 and
+planned maintenance 1.
+
+The final isolated branch passed 85 focused tests and the safe full suite
+passed **2,583 tests with five skipped**. Protected artifacts passed **54/54**.
+See the [11 December result](../../m6/PROJECT_B_COLLECTOR_RESTART_AND_SELECTOR_RECOVERY_RESULT_2026-12-11.md),
+[ADR 0109](../../adr/0109-viewpoint-recovery-after-handled-timeout.md), and
+[M6 acceptance review](../../m6/M6_ACCEPTANCE.md).
+
+M6 remains open: stable current ALSI/ALMI collection, current equity
+continuity, native PB01, formal M3 and empirical M4 acceptance remain
+unverified. Do not manually start the collector or sign in; leave the existing
+scheduled supervisor and its recorded daily caps in control.
+
+**Single next executable task:** at the first normal supervisor check on the
+next SAST day, verify startup of the existing dedicated profile. If it reaches
+`PANEL_VERIFIED` with a fresh heartbeat, observe one natural 30-minute futures
+slot and validate raw bytes, read-only storage, replay API and visible chart.
+Do not request another login or manual capture.
+
 ## 11 December 2026, 09:16 SAST - native 30-minute collection partial
 
 The naturally scheduled futures cycle failed ALSI at `verify selected

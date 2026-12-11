@@ -1,3 +1,14 @@
+## Project B M6 collector restart and selector recovery - 11 December 2026
+
+[Collector restart and selector result](m6/PROJECT_B_COLLECTOR_RESTART_AND_SELECTOR_RECOVERY_RESULT_2026-12-11.md),
+[M6 acceptance review](m6/M6_ACCEPTANCE.md),
+[canonical recovery checkpoint](project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md),
+and [ADR 0109](adr/0109-viewpoint-recovery-after-handled-timeout.md): the
+dashboard restart was confirmed, one native ALSI receipt matched the read-only
+store and API, and the recovered collector later failed to verify its panel.
+Overall M6 remains open; operational master contains the reviewed fixes, while
+the dashboard process still requires a safe idle-window restart.
+
 ## Strategy Radar M11 freshness and prepared context — 12 November 2026
 
 [M11 brief](strategy-radar/milestones/M11.md),
