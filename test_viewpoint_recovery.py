@@ -611,6 +611,65 @@ class CollectorSupervisorTests(unittest.TestCase):
                         self.assertEqual(event['state'], 'MAINTENANCE_RELEASE_UNCONFIRMED')
                         self.assertEqual(launches, [])
 
+    def test_matching_clean_release_accepts_only_recoverable_restore_timeout(self):
+        for error_type in ('TimeoutError', 'TargetClosedError'):
+            with self.subTest(error_type=error_type), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                folder = root / 'runtime/local-swing-data/strategy-radar'
+                (folder / 'viewpoint-requests').mkdir(parents=True)
+                request_id = 'c' * 32
+                lifecycle = {
+                    'schema': 'viewpoint-collector-lifecycle-v1',
+                    'state': 'EXITED',
+                    'stage': 'serve restored ViewPoint chart requests',
+                    'started_at_utc': (NOW - timedelta(minutes=4)).isoformat(),
+                    'process_id': 456,
+                    'broker_authentication_state': 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP',
+                    'exit_code': 0,
+                    'error_type': error_type,
+                    'exit_reason': 'COLLECTOR_STOPPED_CLEANLY',
+                }
+                (folder / 'viewpoint-collector-lifecycle.json').write_text(
+                    json.dumps(lifecycle), encoding='utf-8')
+                write_maintenance_marker(folder, {
+                    'schema': 'viewpoint-maintenance-v1',
+                    'phase': 'REQUESTED',
+                    'state': 'RELEASE_TIMEOUT',
+                    'request_id': request_id,
+                    'collector_process_id': 456,
+                })
+                state_path = folder / 'viewpoint-supervisor-state.json'
+                state_path.write_text(json.dumps({
+                    'schema': 'viewpoint-supervisor-state-v1',
+                    'date_sast': NOW.astimezone(SAST).date().isoformat(),
+                    'attempts': MAX_START_ATTEMPTS_PER_DAY,
+                    'maintenance_restarts_today': 1,
+                    'maintenance_request_id': request_id,
+                    'last_start_at_utc': (NOW - timedelta(minutes=4)).isoformat(),
+                }), encoding='utf-8')
+                launches = []
+                confirmed = _planned_maintenance_release_confirmed(
+                    read_maintenance_marker(folder), lifecycle,
+                    json.loads(state_path.read_text(encoding='utf-8')))
+
+                event = run_once(
+                    root, now=NOW, owner_probe=lambda _path: 'FREE',
+                    browser_probe=lambda _profile: 'NONE',
+                    launcher=lambda *_: launches.append(789) or 789,
+                )
+
+                if error_type == 'TimeoutError':
+                    self.assertTrue(confirmed)
+                    self.assertEqual(event['state'], 'START_REQUIRED')
+                    self.assertEqual(launches, [789])
+                    updated = json.loads(state_path.read_text(encoding='utf-8'))
+                    self.assertEqual(updated['attempts'], MAX_START_ATTEMPTS_PER_DAY)
+                    self.assertEqual(updated['maintenance_restarts_today'], 1)
+                else:
+                    self.assertFalse(confirmed)
+                    self.assertEqual(event['state'], 'MAINTENANCE_RELEASE_UNCONFIRMED')
+                    self.assertEqual(launches, [])
+
     def test_maintenance_restart_bootstraps_verified_legacy_owner_release(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

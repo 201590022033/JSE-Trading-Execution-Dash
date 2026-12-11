@@ -1308,6 +1308,7 @@ def setup():
                         if (existing and _visible_viewpoint_panel(existing[0])
                                 and not _visible_broker_auth_form(existing[0])):
                             print('Existing ViewPoint tab found. Reusing the signed-in browser context.', flush=True)
+                            error_type = None
                             broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                             if maintenance_restart:
                                 maintenance.update(
@@ -1367,6 +1368,7 @@ def setup():
                                     and (not maintenance_restart
                                          or not _visible_broker_auth_form(page))):
                                 print('ViewPoint session restored from the existing Edge profile.', flush=True)
+                                error_type = None
                                 broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                                 if maintenance_restart:
                                     maintenance.update(
@@ -1440,6 +1442,7 @@ def setup():
                                 chart = _wait_for_ost_launch(
                                     context, page, timeout_seconds=1800)
                                 if chart:
+                                    error_type = None
                                     broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                                     maintenance.update(
                                         phase='COMPLETED', state='PANEL_VERIFIED',
@@ -1493,6 +1496,7 @@ def setup():
                               'Open a chart in ViewPoint if needed.', flush=True)
                         if _wait_for_ost_launch(context, page, timeout_seconds=1800):
                             print('ViewPoint chart verified. Leave this Edge window and terminal open for Radar.', flush=True)
+                            error_type = None
                             broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                             _record_collector_lifecycle(
                                 collector.service.folder, state='PANEL_VERIFIED',

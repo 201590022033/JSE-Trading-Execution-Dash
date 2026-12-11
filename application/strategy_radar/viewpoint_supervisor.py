@@ -461,7 +461,11 @@ def _planned_maintenance_release_confirmed(marker, lifecycle, state):
             or marker.get('state') not in {'RELEASED', 'RELEASE_TIMEOUT'}
             or not lifecycle or lifecycle.get('state') != 'EXITED'
             or lifecycle.get('exit_code') != 0
-            or lifecycle.get('error_type') is not None
+            # A recoverable worksheet-restore timeout can remain in this field
+            # after setup later verifies the panel and enters the serve stage.
+            # The clean exit, verified authentication, serve stage and matching
+            # request/process checks below still gate this narrow case.
+            or lifecycle.get('error_type') not in (None, 'TimeoutError')
             or lifecycle.get('exit_reason') not in {
                 'MAINTENANCE_REQUESTED', 'COLLECTOR_STOPPED_CLEANLY'}
             or lifecycle.get('broker_authentication_state')
