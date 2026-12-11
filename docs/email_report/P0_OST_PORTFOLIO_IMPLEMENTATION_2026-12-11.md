@@ -100,7 +100,23 @@ order IDs. The current portfolio integration is display-only.
   operational snapshot bytes still match the baseline 12:51 SAST failure
   receipt. Native PB01 and M6 remain open.
 
-**Next executable task** — At the next eligible supervisor start, 12 December
-2026 at 07:50 SAST in the existing interactive Windows session, verify the
-collector heartbeat and trace one automatic designated-account snapshot
-through the protected dashboard and a no-send report.
+## Native acceptance follow-through
+
+The renewed check after the 17:00 SAST supervisor run found the same-day
+startup refusal, no heartbeat and no successful portfolio snapshot. Both
+one-shot recovery budgets remain spent. The next eligible existing collector
+start is 12 December at 07:50 SAST in its interactive Windows session.
+
+The local one-shot task `JSE P0 OST Portfolio Native Acceptance 20261212`
+is Ready for 12 December at 08:00 SAST under the same Windows owner. Its
+15-minute window checks the automatic collector receipt, verified account,
+section freshness, protected dashboard API, and no-send report rendering.
+It only reads the existing integration and writes redacted evidence. The
+live smoke returned `WAITING_FOR_VERIFIED_COLLECTOR`; the isolated passing
+fixture exercised matching account data and rendered both report formats.
+The probe and its receipt are `verify-native-portfolio.py` and
+`native-acceptance.json` under the local evidence folder listed above.
+
+**Next executable task** — Review the one-shot acceptance receipt after the
+scheduled supervisor cycle and reconcile native PB01 against the recorded
+capture and section results.
