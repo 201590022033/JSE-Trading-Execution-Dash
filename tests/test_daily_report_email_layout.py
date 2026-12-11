@@ -134,6 +134,32 @@ class EmailLayoutTests(unittest.TestCase):
         self.assertIn(expected, plain)
         self.assertIn(expected, html)
 
+    def test_retained_portfolio_remains_visible_when_the_dashboard_is_unavailable(self):
+        sources = {
+            "health": {"state": "UNAVAILABLE"},
+            "portfolio_status": {
+                "state": "AVAILABLE",
+                "reason": "PORTFOLIO_READ_FAILED",
+                "data": {
+                    "source_label": "Standard Bank ViewPoint", "broker_data": True,
+                    "account_currency": "ZAR", "cash_balance": 18500,
+                    "connection_state": "UNAVAILABLE", "freshness": "STALE",
+                    "retrieved_at": "2026-12-02T07:50:00+02:00",
+                    "positions_state": "UNAVAILABLE", "positions_freshness": "STALE",
+                    "open_positions": [{"ticker": "ALSI", "qty": 2}],
+                    "working_orders_state": "AVAILABLE", "working_orders_freshness": "STALE",
+                    "working_orders": [],
+                },
+            },
+        }
+        report = build(sources, datetime(2026, 12, 2, 6, tzinfo=timezone.utc))
+        for body in render_email(report)[1:]:
+            self.assertIn("ZAR 18,500.00", body)
+            self.assertIn("Last-known open positions", body)
+            self.assertIn("The last ViewPoint Portfolio read failed.", body)
+            self.assertIn("Working orders unavailable or not collected.", body)
+            self.assertNotIn("No working orders (complete broker observation).", body)
+
     def test_news_conditions_and_candidates_use_existing_values_only(self):
         conditions = [
             {"id": "ema_uptrend", "state": "PASS"},

@@ -12,6 +12,7 @@ from application.daily_report.portfolio_contract import clean_portfolio_status
 from application.daily_report.sources import read_portfolio_status
 from application.portfolio_snapshot import (
     PortfolioSnapshotStore, empty_snapshot, freshness, merge_observation,
+    portfolio_account_key,
 )
 from application.strategy_radar.intraday_store import SAST
 from application.strategy_radar.viewpoint_collector import ViewPointCollector
@@ -22,57 +23,21 @@ from connected_portfolio_api import create_connected_blueprint
 
 
 NOW = datetime(2026, 12, 8, 6, 0, tzinfo=timezone.utc)
-
-
-class Collection:
-    def __init__(self, items):
-        self.items = items
-
-    def count(self):
-        return len(self.items)
-
-    def nth(self, index):
-        return self.items[index]
-
-
-class Cell:
-    def __init__(self, text):
-        self.text = text
-
-    def inner_text(self):
-        return self.text
-
-
-class Row:
-    def __init__(self, cells):
-        self.cells = [Cell(value) for value in cells]
-
-    def locator(self, _selector):
-        return Collection(self.cells)
+EXPECTED_PORTFOLIO = "0099887766.FUT-TEST"
 
 
 class Table:
-    def __init__(self, rows, visible=True):
-        self.rows = [Row(row) for row in rows]
+    def __init__(self, rows, visible=True, *, name='', scope=None, incomplete=False):
+        self.data = dict(rows=rows, name=name, scope=scope, incomplete=incomplete)
         self.visible = visible
-
-    def is_visible(self):
-        return self.visible
-
-    def locator(self, selector):
-        if selector == "tr":
-            return Collection(self.rows)
-        raise AssertionError(selector)
 
 
 class PortfolioPage:
     def __init__(self, tables):
         self.tables = tables
 
-    def locator(self, selector):
-        if selector == "table":
-            return Collection(self.tables)
-        raise AssertionError(selector)
+    def evaluate(self, _dom_reader):
+        return [table.data for table in self.tables if table.visible]
 
 
 class PortfolioSnapshotTests(unittest.TestCase):
@@ -184,6 +149,69 @@ class PortfolioSnapshotTests(unittest.TestCase):
         self.assertEqual(uncollected["positions"]["state"], "PARTIAL")
         self.assertEqual(uncollected["positions"]["rows"], [])
 
+    def test_order_headers_classify_once_and_duplicate_order_ids_are_deduplicated(self):
+        order = ["order-1", "ALSI", "1", "WORKING"]
+        page = PortfolioPage([
+            Table([["Portfolio ID", EXPECTED_PORTFOLIO], ["Cash Balance", "ZAR 0.00"]]),
+            Table([["Order ID", "Instrument", "Quantity", "Status"], order, order,
+                   ["order-filled", "ALMI", "1", "FILLED"]]),
+            Table([["Instrument", "Quantity"], ["ALSI", "1"]], name="Trade History"),
+        ])
+        result = extract_portfolio_tables(page, retrieved_at=NOW,
+                                          expected_portfolio_id=EXPECTED_PORTFOLIO)
+        self.assertTrue(result["account_verified"])
+        self.assertEqual(result["positions"]["state"], "UNAVAILABLE")
+        self.assertEqual(len(result["working_orders"]["rows"]), 1)
+
+    def test_wrong_account_never_publishes_and_switch_requires_row_or_grid_scope(self):
+        wrong = PortfolioPage([
+            Table([["Portfolio ID", EXPECTED_PORTFOLIO + "-OTHER"], ["Cash Balance", "R 999"]]),
+        ])
+        result = extract_portfolio_tables(wrong, retrieved_at=NOW,
+                                          expected_portfolio_id=EXPECTED_PORTFOLIO)
+        self.assertEqual(result["reason"], "PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+        self.assertFalse(result["account_verified"])
+        self.assertEqual(result["accounts"]["rows"], [])
+        page = PortfolioPage([
+            Table([["Portfolio ID", EXPECTED_PORTFOLIO], ["Cash Balance", "R 100"]]),
+            Table([["Instrument", "Quantity", "Account"], ["ALSI", "1", "other-account"]]),
+            Table([["Instrument", "Quantity"], ["ALMI", "2"]]),
+        ])
+        result = extract_portfolio_tables(page, retrieved_at=NOW,
+                                          expected_portfolio_id=EXPECTED_PORTFOLIO,
+                                          after_account_switch=True)
+        self.assertEqual(result["positions"]["state"], "PARTIAL")
+        self.assertEqual(result["positions"]["rows"], [])
+        self.assertEqual(result["accounts"]["rows"][0]["cash_balance"], 100)
+
+    def test_verified_store_retains_same_account_history_only_and_rejects_legacy(self):
+        def observation(account_id, position_grid=None, *, time=NOW):
+            account = Table([["Portfolio ID", account_id], ["Cash Balance", "R 100"]])
+            page = PortfolioPage([account] + ([position_grid] if position_grid else []))
+            return extract_portfolio_tables(page, retrieved_at=time, expected_portfolio_id=account_id)
+
+        target_path = self.path.with_name("target.json")
+        target_path.write_text(json.dumps({"portfolio_id": EXPECTED_PORTFOLIO}), encoding="utf-8")
+        legacy = merge_observation(empty_snapshot(NOW), extract_portfolio_tables(
+            self.fixture_page(), retrieved_at=NOW))
+        self.store.write(legacy)
+        self.assertEqual(self.store.report_status(NOW)["reason"], "PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+        original = merge_observation(empty_snapshot(NOW), observation(
+            EXPECTED_PORTFOLIO, Table([["Instrument", "Quantity"], ["ALSI", "1"]])))
+        self.store.write(original)
+        self.assertTrue(self.store.read()["account_verified"])
+        later = NOW + timedelta(seconds=10)
+        same = merge_observation(self.store.read(), observation(EXPECTED_PORTFOLIO, time=later))
+        self.store.write(same)
+        section = self.store.report_status(later)["positions"]
+        self.assertEqual(section["rows"][0]["instrument_name"], "ALSI")
+        self.assertEqual(section["last_successful_at"], NOW.isoformat())
+        self.assertEqual(section["freshness"], "STALE")
+        new_account = "1122334455.FUT-TEST-02"
+        changed = merge_observation(self.store.read(), observation(new_account, time=later))
+        self.assertEqual(changed["account_id"], portfolio_account_key(new_account))
+        self.assertEqual(changed["positions"]["rows"], [])
+
     def test_atomic_snapshot_partial_failure_and_last_known_rows(self):
         observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=NOW)
         first = merge_observation(empty_snapshot(NOW), observed, attempted_at=NOW)
@@ -196,6 +224,7 @@ class PortfolioSnapshotTests(unittest.TestCase):
             **extract_portfolio_tables(PortfolioPage([
                 Table([["Instrument ID", "Quantity"], ["ALSI", "1"]])
             ]), retrieved_at=later),
+            "account_id": first["account_id"],
             "accounts": {"state": "UNAVAILABLE", "reason": "BALANCE_PANEL_MISSING", "rows": []},
             "positions": {"state": "AVAILABLE", "rows": [{"instrument_id": "ALSI", "quantity": 1}]},
         }
@@ -269,7 +298,7 @@ class PortfolioSnapshotTests(unittest.TestCase):
             "data": {
                 "broker_data": True, "source_label": "FIXTURE ONLY",
                 "account_currency": "ZAR", "verified": True,
-                "positions_state": "AVAILABLE", "open_positions": [],
+                "positions_state": "AVAILABLE", "positions_freshness": "FRESH", "open_positions": [],
                 "working_orders_state": "UNAVAILABLE", "working_orders": [],
             },
         }

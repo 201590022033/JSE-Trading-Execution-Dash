@@ -1,3 +1,35 @@
+## 11 December 2026 — P0 OST Portfolio continuation
+
+The interrupted session left collector, portfolio parser and storage, queue,
+dashboard API, and report changes in the single operational checkout. The
+continuation preserved these changes on `master`. Rollback reference
+`rollback/pre-p0-ost-portfolio-20261211` points at the original clean base
+`eaac941`.
+
+The recovery agent repaired the startup path in the existing persistent
+browser context. A failed pre-commit ViewPoint navigation can fall back
+once through the normal OST launcher. Diagnostics distinguish navigation,
+the visible broker authentication form and worksheet discovery. Its 95
+focused collector, recovery, supervisor and equity roster tests passed.
+The previous failed process remains `EXITED` with an unverified session
+and no heartbeat. The supervisor's 11 December restart limits still apply.
+
+The morning report reads the shared protected snapshot and retains the
+portfolio section if the dashboard research endpoints become unavailable.
+Stale sections are labelled in both output formats, and only a fresh,
+complete section can establish an empty portfolio section. The 93 focused
+morning-report tests passed after restoring the existing unreachable-status
+wording expected by two assertions on the initial run.
+
+The extraction package verifies the designated account before publishing an
+atomic snapshot. Positions and orders have separate classification and
+same-account retention. The browser fixture verified delayed account
+selection and worksheet restoration. The dashboard package uses an
+authenticated, bounded collector request. Its Playwright fixture verified
+the click, queue admission, receipt polling and rendering of the newly
+persisted snapshot. The scheduled request uses the same collector and store.
+See the [dated implementation and acceptance report](../../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
+
 ## 11 December 2026: Portfolio and morning report follow-up
 
 The 08:00 SAST report went out with no portfolio data. The recovered collector

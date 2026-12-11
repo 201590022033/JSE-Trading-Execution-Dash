@@ -25,6 +25,7 @@ class PortfolioPosition(TypedDict, total=False):
     market_value: int | float
     notional_exposure: int | float
     unrealised_pnl: int | float
+    realised_pnl: int | float
     margin_allocated: int | float
     opened_at: str
 
@@ -81,6 +82,15 @@ PORTFOLIO_UNAVAILABLE_DETAILS = {
     "PORTFOLIO_PANEL_UNAVAILABLE": "The ViewPoint collector could not open the Portfolio view.",
     "PORTFOLIO_LAYOUT_UNSUPPORTED": "The ViewPoint collector could not read the Portfolio view.",
     "PORTFOLIO_READ_FAILED": "The last ViewPoint Portfolio read failed.",
+    "PORTFOLIO_TARGET_NOT_CONFIGURED": "The designated ViewPoint portfolio is unconfigured.",
+    "PORTFOLIO_TARGET_INVALID": "The designated ViewPoint portfolio setting could not be read.",
+    "PORTFOLIO_ACCOUNT_NOT_VERIFIED": "The collector could not verify the designated ViewPoint portfolio.",
+    "PORTFOLIO_WORKSHEET_RESTORE_FAILED": "The collector could not restore the original ViewPoint worksheet.",
+    "PORTFOLIO_DIALOG_CLOSE_FAILED": "The collector could not close the ViewPoint Portfolio panel.",
+    "VIEWPOINT_PAGE_UNAVAILABLE": "The ViewPoint collector could not find its broker page.",
+    "VIEWPOINT_PAGE_AMBIGUOUS": "The collector found more than one ViewPoint broker page.",
+    "VIEWPOINT_WORKSHEET_STATE_UNKNOWN": "The collector could not identify the original ViewPoint worksheet.",
+    "ACCOUNT_IDENTITY_UNAVAILABLE": "The saved ViewPoint portfolio has no verified account identity.",
     "SNAPSHOT_INVALID": "The saved ViewPoint portfolio could not be read.",
     "AUTHENTICATION_REQUIRED": "The ViewPoint collector session requires authentication.",
 }
@@ -135,7 +145,7 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
             "ticker", "qty", "entry", "last", "stop", "target", "pnl_zar", "pnl_r",
             "status", "instrument_name", "instrument_type", "direction", "contract_id",
             "contract_expiry", "currency", "price_unit", "market_value",
-            "notional_exposure", "unrealised_pnl", "margin_allocated", "opened_at",
+            "notional_exposure", "unrealised_pnl", "realised_pnl", "margin_allocated", "opened_at",
         ),
         "closed_today": ("ticker", "qty", "entry", "exit", "pnl_zar", "pnl_r"),
     }

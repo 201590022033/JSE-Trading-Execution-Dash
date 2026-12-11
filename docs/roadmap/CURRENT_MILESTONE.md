@@ -1,3 +1,12 @@
+## Project B P0 OST portfolio integration, 11 December 2026
+
+The P0 continuation uses the existing ViewPoint supervisor and the single
+operational `master` checkout. The recovery, verified portfolio read,
+protected dashboard refresh and shared morning-report changes are tracked in
+the [implementation and acceptance record](../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
+Native PB01 and overall M6 remain open pending a successful read of the
+designated broker portfolio.
+
 ## Project B Portfolio and email follow-up, 11 December 2026
 
 The guarded dashboard restart loaded `e22fbde`. The same-day collector,

@@ -115,6 +115,25 @@ class FailedCollectorRecoveryTests(unittest.TestCase):
             self.root, now=self.now, owner_probe=self.owner_probe,
             browser_probe=self.browser_probe)
 
+    def test_status_only_includes_sanitized_failure_for_current_startup(self):
+        started = '2026-12-10T10:28:00+00:00'
+        lifecycle = json.loads(self.lifecycle_path.read_text(encoding='utf-8'))
+        self.write_json(self.lifecycle_path, {**lifecycle, 'started_at_utc': started})
+        diagnostic = self.folder / 'viewpoint-startup-diagnostic.json'
+        base = {'process_id': lifecycle['process_id'], 'recorded_at_utc': started}
+        for data, expected in (
+            ({**base, 'failure_class': 'WORKSHEET_NOT_DISCOVERED'}, 'WORKSHEET_NOT_DISCOVERED'),
+            ({**base, 'failure_class': 'AUTHENTICATION_FORM_VISIBLE'}, 'AUTHENTICATION_FORM_VISIBLE'),
+            ({**base, 'process_id': 10, 'failure_class': 'OST_NAVIGATION_NOT_COMMITTED'}, None),
+            ({**base, 'recorded_at_utc': '2026-12-10T10:10:00+00:00',
+              'failure_class': 'AUTHENTICATION_FORM_VISIBLE'}, None),
+            ({**base, 'failure_class': 'untrusted broker data'}, None),
+        ):
+            self.write_json(diagnostic, data)
+            status = viewpoint_supervisor.failed_collector_recovery_status(self.root, now=self.now)
+            self.assertEqual(status['startup_failure_class'], expected)
+            self.assertEqual(status['broker_authentication_state'], 'UNVERIFIED')
+
     def test_one_recovery_is_consumed_without_resetting_automatic_attempts(self):
         requested = self.request()
         self.assertEqual(requested['state'], 'FAILED_RECOVERY_REQUESTED')

@@ -79,9 +79,15 @@ def build(sources, now, previous=None):
     session = latest_expected_session(now)
     if not session:
         raise ValueError('JSE calendar not verified for this date')
+    portfolio = sources.get('portfolio_status') or {}
+    portfolio_fields = {
+        'portfolio_status': clean_portfolio_status(portfolio),
+        'portfolio_unavailable_detail': PORTFOLIO_UNAVAILABLE_DETAILS.get(str(portfolio.get('reason'))),
+    }
     if not _data(sources, 'health'):
         return {'schema': 'daily-report-v1', 'generated_at': now.isoformat(), 'session': session,
-                'dashboard_unreachable': True, 'warnings': ['Dashboard unreachable; report data unavailable.']}
+                'dashboard_unreachable': True, 'warnings': ['Dashboard unreachable; research data unavailable.'],
+                **portfolio_fields}
     watch_rows = _data(sources, 'watches').get('watches', [])
     watch_rows = sorted((w for w in watch_rows if w.get('in_top5') or w.get('pinned')),
                         key=lambda w: (not bool(w.get('in_top5')), w.get('rank') or 999, w.get('instrument', '')))
@@ -335,9 +341,7 @@ def build(sources, now, previous=None):
             'health': health,
             'paper_fills': paper_fills if paper_source.get('mode') == 'PAPER' and isinstance(paper_source.get('recent_fills'), list) else None,
             'trades': trades if journal.get('state') in ('AVAILABLE', 'PARTIAL') else None,
-            'portfolio_status': clean_portfolio_status(sources.get('portfolio_status')),
-            'portfolio_unavailable_detail': PORTFOLIO_UNAVAILABLE_DETAILS.get(
-                str((sources.get('portfolio_status') or {}).get('reason'))),
+            **portfolio_fields,
             'trade_gap': 'Manual journal unavailable or only partially available.' if journal.get('state') != 'AVAILABLE' else None,
             'source_states': {k: (sources.get(k) or {}).get('state', 'UNAVAILABLE') for k in
                               ('watches', 'swing', 'monitor', 'freshness', 'news', 'calendar')}}

@@ -51,6 +51,8 @@ REQUEST_ORDER = ("equity", "futures", "portfolio")
 MAX_EXPORT_BYTES = 8 * 1024 * 1024
 FUTURES_HEADERS = ["Date", "Open", "High", "Low", "Close", "% Change",
                    "% Change vs Average", "Volume"]
+MANUAL_PORTFOLIO_REASON = "MANUAL_REFRESH"
+PORTFOLIO_QUEUE_LIMIT_SECONDS = 180
 
 
 def futures_source_interval(contract_id):
@@ -125,6 +127,38 @@ def request_kind(command):
     return kind
 
 
+def manual_portfolio_expired(command, now):
+    if (command.get("kind") != "portfolio"
+            or command.get("priority_reason") != MANUAL_PORTFOLIO_REASON):
+        return False
+    from application.portfolio_snapshot import parse_instant
+    requested = parse_instant(command.get("scheduled_at"))
+    return (requested is None or not timedelta(0) <= now - requested
+            < timedelta(seconds=PORTFOLIO_QUEUE_LIMIT_SECONDS))
+
+
+def read_portfolio_command(path):
+    """Read only the existing portfolio request protocol."""
+    if not re.fullmatch(r"[0-9a-f]{32}", path.stem):
+        return None
+    try:
+        command = json.loads(path.read_text(encoding="utf-8"))
+        if request_kind(command) == "portfolio":
+            return command
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def pending_portfolio_requests(queue, now):
+    for path in queue.glob("*.json"):
+        if path.with_suffix(".result").exists():
+            continue
+        command = read_portfolio_command(path)
+        if command is not None and not manual_portfolio_expired(command, now):
+            yield path, command
+
+
 def next_request(queue, previous_kind=None):
     """Oldest waiting kind wins, alternating after each completed request.
 
@@ -132,12 +166,15 @@ def next_request(queue, previous_kind=None):
     A single browser owner invokes this while holding its profile process lock.
     """
     buckets = {kind: [] for kind in REQUEST_ORDER}
+    now = datetime.now(timezone.utc)
     for path in queue.glob("*.json"):
         if not re.fullmatch(r"[0-9a-f]{32}", path.stem) or path.with_suffix(".result").exists():
             continue
         try:
             command = json.loads(path.read_text(encoding="utf-8"))
             kind = request_kind(command)
+            if manual_portfolio_expired(command, now):
+                continue
             buckets[kind].append((path.stat().st_mtime_ns, path.name, path, command))
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue

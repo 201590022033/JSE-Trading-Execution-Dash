@@ -148,6 +148,21 @@ def _broker_order_text(order, currency):
     return " · ".join(part for part in (" · ".join(details), " / ".join(prices)) if part)
 
 
+def _broker_collection_note(portfolio, section, label, has_rows):
+    state = portfolio.get(f"{section}_state")
+    freshness = portfolio.get(f"{section}_freshness")
+    if has_rows:
+        if freshness == "STALE":
+            return f"Last-known {label}. The current collection is stale or unavailable."
+        if state != "AVAILABLE" or freshness != "FRESH":
+            return f"The {label} collection is incomplete."
+        return None
+    if (state == "AVAILABLE" and freshness == "FRESH"
+            and portfolio.get("connection_state", "AVAILABLE") == "AVAILABLE"):
+        return f"No {label} (complete broker observation)."
+    return f"{label.capitalize()} unavailable or not collected."
+
+
 def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=None):
     portfolio = _portfolio_status(portfolio_status)
     if not portfolio:
@@ -182,6 +197,7 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
             for label, key in metrics if _number(portfolio.get(key)) is not None
         )
         positions = portfolio.get("open_positions") or []
+        position_note = _broker_collection_note(portfolio, "positions", "open positions", bool(positions))
         if positions:
             rows = "".join(
                 "<tr>" + "".join(
@@ -207,21 +223,18 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
                           ("Instrument", "Contract", "Type", "Direction", "Qty", "Entry", "Current", "P&amp;L", "Status"))
                 + "</tr>" + rows + "</table>"
             )
-        elif (portfolio.get("positions_state") == "AVAILABLE"
-              and portfolio.get("positions_freshness") != "STALE"):
-            positions_html = "<p>No open positions (complete broker observation).</p>"
         else:
-            positions_html = "<p>Open positions unavailable or not collected.</p>"
+            positions_html = ""
+        if position_note:
+            positions_html = f"<p>{escape(position_note)}</p>" + positions_html
         orders = portfolio.get("working_orders") or []
+        order_note = _broker_collection_note(portfolio, "working_orders", "working orders", bool(orders))
         orders_html = ("<ul>" + "".join(
             "<li>" + escape(_broker_order_text(item, currency)) + "</li>"
             for item in orders
-        ) + "</ul>") if orders else (
-            "<p>No working orders (complete broker observation).</p>"
-            if (portfolio.get("working_orders_state") == "AVAILABLE"
-                and portfolio.get("working_orders_freshness") != "STALE")
-            else "<p>Working orders unavailable or not collected.</p>"
-        )
+        ) + "</ul>") if orders else ""
+        if order_note:
+            orders_html = f"<p>{escape(order_note)}</p>" + orders_html
         session_text = ("Market report session: " + _text(report_session, 20)
                         if report_session else "Market report session: unavailable")
         valuation = (_sast_stamp(portfolio.get("valuation_at"))
@@ -235,9 +248,10 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
             f"positions {escape(_text(portfolio.get('positions_state'), 20) or 'UNAVAILABLE')}, "
             f"working orders {escape(_text(portfolio.get('working_orders_state'), 20) or 'UNAVAILABLE')}</p>"
         )
+        collection_detail = f"<p>{escape(unavailable_detail)}</p>" if unavailable_detail else ""
         return (
             '<div style="border:1px solid #D5DAE6;border-radius:8px;padding:12px">'
-            f"<p>{escape(session_text)}</p>{provenance}"
+            f"<p>{escape(session_text)}</p>{provenance}{collection_detail}"
             f"<table width=\"100%\">{metric_rows}</table>"
             "<strong>Open positions</strong>" + positions_html
             + "<strong>Working orders</strong>" + orders_html + "</div>"
@@ -427,6 +441,8 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
     if portfolio.get("broker_data"):
         currency = portfolio.get("account_currency")
         lines.append("Market report session: " + (_text(report_session, 20) or "unavailable"))
+        if unavailable_detail:
+            lines.append(unavailable_detail)
         for label, key in (
             ("Total portfolio value", "account_value"),
             ("Account balance", "account_balance"),
@@ -446,6 +462,9 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
                 lines.append(f"{label}: {_broker_money(portfolio[key], currency)}")
         positions = portfolio.get("open_positions") or []
         lines.append("Open positions")
+        position_note = _broker_collection_note(portfolio, "positions", "open positions", bool(positions))
+        if position_note:
+            lines.append(position_note)
         if positions:
             for row in positions:
                 instrument = _ticker(row.get("ticker")) or _text(row.get("instrument_name"), 80) or "Unavailable"
@@ -467,21 +486,13 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
                     f"P&L {_broker_money(row.get('unrealised_pnl'), row.get('currency') or currency)} · "
                     f"{_text(row.get('status'), 40) or 'Status unavailable'}"
                 )
-        elif (portfolio.get("positions_state") == "AVAILABLE"
-              and portfolio.get("positions_freshness") != "STALE"):
-            lines.append("No open positions (complete broker observation).")
-        else:
-            lines.append("Open positions unavailable or not collected.")
         lines.append("Working orders")
         orders = portfolio.get("working_orders") or []
-        if orders:
-            for row in orders:
-                lines.append(_broker_order_text(row, currency))
-        elif (portfolio.get("working_orders_state") == "AVAILABLE"
-              and portfolio.get("working_orders_freshness") != "STALE"):
-            lines.append("No working orders (complete broker observation).")
-        else:
-            lines.append("Working orders unavailable or not collected.")
+        order_note = _broker_collection_note(portfolio, "working_orders", "working orders", bool(orders))
+        if order_note:
+            lines.append(order_note)
+        for row in orders:
+            lines.append(_broker_order_text(row, currency))
         lines.append(
             f"Source: {_text(portfolio.get('source_label'), 120) or 'Unavailable'} · "
             f"retrieved {_sast_stamp(portfolio.get('retrieved_at'))} · "

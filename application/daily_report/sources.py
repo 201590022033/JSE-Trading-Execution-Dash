@@ -64,30 +64,32 @@ def read_portfolio_status():
     account_section = snapshot.get("accounts", {})
     account_rows = account_section.get("rows", [])
     account = account_rows[0] if account_rows else {}
+    if not account.get("account_id"):
+        return {"state": "UNAVAILABLE", "reason": "ACCOUNT_IDENTITY_UNAVAILABLE"}
     positions_section = snapshot.get("positions", {})
     orders_section = snapshot.get("working_orders", {})
     positions = []
-    if positions_section.get("state") in {"AVAILABLE", "PARTIAL"}:
-        for row in positions_section.get("rows", []):
-            positions.append({
-                "ticker": row.get("instrument_id") or row.get("instrument_name"),
-                "instrument_name": row.get("instrument_name"),
-                "instrument_type": row.get("instrument_type"),
-                "direction": row.get("direction"),
-                "qty": row.get("quantity"),
-                "entry": row.get("entry_price"),
-                "last": row.get("current_price"),
-                "market_value": row.get("market_value"),
-                "notional_exposure": row.get("notional_exposure"),
-                "unrealised_pnl": row.get("unrealised_pnl"),
-                "margin_allocated": row.get("margin_allocated"),
-                "currency": row.get("currency"),
-                "price_unit": row.get("price_unit"),
-                "contract_id": row.get("contract_id"),
-                "contract_expiry": row.get("contract_expiry"),
-                "opened_at": row.get("opened_at"),
-                "status": row.get("status"),
-            })
+    for row in positions_section.get("rows", []):
+        positions.append({
+            "ticker": row.get("instrument_id") or row.get("instrument_name"),
+            "instrument_name": row.get("instrument_name"),
+            "instrument_type": row.get("instrument_type"),
+            "direction": row.get("direction"),
+            "qty": row.get("quantity"),
+            "entry": row.get("entry_price"),
+            "last": row.get("current_price"),
+            "market_value": row.get("market_value"),
+            "notional_exposure": row.get("notional_exposure"),
+            "unrealised_pnl": row.get("unrealised_pnl"),
+            "realised_pnl": row.get("realised_pnl"),
+            "margin_allocated": row.get("margin_allocated"),
+            "currency": row.get("currency"),
+            "price_unit": row.get("price_unit"),
+            "contract_id": row.get("contract_id"),
+            "contract_expiry": row.get("contract_expiry"),
+            "opened_at": row.get("opened_at"),
+            "status": row.get("status"),
+        })
     data = {
         "broker_data": True,
         "source_label": snapshot.get("source"),
@@ -119,10 +121,9 @@ def read_portfolio_status():
         "open_positions": positions,
         "working_orders_state": orders_section.get("state", "UNAVAILABLE"),
         "working_orders_freshness": orders_section.get("freshness"),
-        "working_orders": orders_section.get("rows", [])
-        if orders_section.get("state") in {"AVAILABLE", "PARTIAL"} else [],
+        "working_orders": orders_section.get("rows", []),
     }
-    return {"state": "AVAILABLE", "data": data}
+    return {"state": "AVAILABLE", "reason": snapshot.get("reason"), "data": data}
 
 
 def collect(session=None, journal_token=None):

@@ -10,7 +10,9 @@ import sqlite3
 import unittest
 from unittest.mock import MagicMock, patch
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import sync_playwright
 
 from application.strategy_radar import viewpoint_collector as collector
 
@@ -76,6 +78,116 @@ class ViewPointCollectorTests(unittest.TestCase):
         with self.assertRaises(PlaywrightTimeoutError):
             collector._open_ost_login_page(page)
 
+    def test_ost_navigation_timeout_rejects_untrusted_web_page(self):
+        page = MagicMock()
+        page.goto.side_effect = PlaywrightTimeoutError('navigation timed out')
+        page.is_closed.return_value = False
+        page.url = 'https://example.test/unrelated'
+
+        with self.assertRaises(PlaywrightTimeoutError):
+            collector._open_ost_login_page(page)
+
+    def test_startup_uses_ost_launcher_after_uncommitted_viewpoint_timeout(self):
+        page = MagicMock()
+        page.url = 'about:blank'
+        page.is_closed.return_value = False
+        page.locator.return_value.count.return_value = 0
+        restored = MagicMock()
+
+        def navigate(url, **_options):
+            if url == collector.VIEWPOINT:
+                raise PlaywrightTimeoutError('navigation did not commit')
+            self.assertEqual(url, collector.OST)
+            page.url = collector.OST
+
+        page.goto.side_effect = navigate
+        context = SimpleNamespace(pages=[page])
+        with patch.object(collector, '_wait_for_ost_launch', return_value=restored) as launch:
+            result = collector._restore_viewpoint_session(context, page)
+
+        self.assertEqual(result, (restored, True, None, None))
+        self.assertEqual([call.args[0] for call in page.goto.call_args_list],
+                         [collector.VIEWPOINT, collector.OST])
+        launch.assert_called_once_with(context, page, timeout_seconds=20, launch_state=None)
+
+    def test_edge_fallback_waits_for_error_page_then_uses_same_context(self):
+        popup = collector.VIEWPOINT + 'fixture'
+        sign_in = collector.VIEWPOINT + 'auth-fixture'
+        documents = {
+            collector.OST: f'<a href="{popup}" target="_blank">ViewPoint</a>',
+            popup: '<nav id="worksheetTabs"><button role="tab">COLLECTOR</button></nav>',
+            sign_in: '<form><label>Password <input type="password"></label></form>',
+        }
+        navigations = []
+
+        def intercept(route):
+            request = route.request
+            if request.is_navigation_request():
+                navigations.append(request.url)
+                if request.url in documents:
+                    route.fulfill(content_type='text/html', body=documents[request.url])
+                    return
+            route.abort('failed')
+
+        with sync_playwright() as playwright:
+            try:
+                browser = playwright.chromium.launch(channel='msedge', headless=True)
+            except PlaywrightError:
+                self.skipTest('Headless Edge is unavailable')
+            try:
+                with browser.new_context() as context:
+                    context.route('**/*', intercept)
+                    ost = context.new_page()
+                    restored, verified, failure, error = collector._restore_viewpoint_session(
+                        context, ost)
+                    self.assertEqual((verified, failure, error), (True, None, None))
+                    self.assertEqual([page.url for page in context.pages], [collector.OST, popup])
+                    restored.goto(sign_in)
+                    result = collector._restore_viewpoint_session(context, restored)
+                    self.assertEqual(result, (restored, False, 'AUTHENTICATION_FORM_VISIBLE', None))
+            finally:
+                browser.close()
+        self.assertEqual(navigations, [collector.VIEWPOINT, collector.OST, popup, sign_in])
+
+    def test_follow_up_wait_does_not_activate_ost_launcher_twice(self):
+        ost = MagicMock()
+        ost.url = collector.OST
+        ost.is_closed.return_value = False
+        context = SimpleNamespace(pages=[ost])
+        with patch.object(collector, 'monotonic', side_effect=[0, 0, 1]):
+            self.assertIsNone(collector._wait_for_ost_launch(
+                context, ost, timeout_seconds=1, launch_state={'activated': True}))
+        ost.locator.assert_not_called()
+
+    def test_startup_rejects_worksheet_match_after_cross_host_redirect(self):
+        page = MagicMock()
+        page.url = collector.VIEWPOINT
+        tabs = MagicMock()
+        tabs.count.return_value = 1
+        tabs.is_visible.return_value = True
+        password = MagicMock()
+        password.count.return_value = 0
+        page.locator.side_effect = lambda selector: tabs if selector == '#worksheetTabs' else password
+        tabs.wait_for.side_effect = lambda **_: setattr(page, 'url', 'https://example.test/unrelated')
+
+        result = collector._restore_viewpoint_session(SimpleNamespace(pages=[page]), page)
+
+        self.assertEqual(result, (page, False, 'VIEWPOINT_NAVIGATION_INTERRUPTED', None))
+        page.goto.assert_not_called()
+
+    def test_authentication_probe_checks_only_visible_broker_frames(self):
+        page, outside, allowed = MagicMock(), MagicMock(), MagicMock()
+        page.url = collector.OST
+        page.locator.return_value.count.return_value = 0
+        outside.url = 'https://example.test/unrelated'
+        allowed.url = 'https://securities.standardbank.co.za/ost/login'
+        allowed.locator.return_value.count.return_value = 1
+        page.frames = [outside, allowed]
+
+        self.assertTrue(collector._visible_broker_auth_form(page))
+        outside.locator.assert_not_called()
+        allowed.locator.assert_called_once_with("input[type='password']:visible")
+
     def test_viewpoint_navigation_timeout_keeps_committed_page_open(self):
         page = MagicMock()
         page.goto.side_effect = PlaywrightTimeoutError('DOM did not finish')
@@ -134,7 +246,9 @@ class ViewPointCollectorTests(unittest.TestCase):
             playwright = MagicMock()
             browser = playwright.__enter__.return_value
             context = browser.chromium.launch_persistent_context.return_value
-            context.pages = [MagicMock()]
+            page = MagicMock()
+            page.url = 'about:blank'
+            context.pages = [page]
             with patch('application.strategy_radar.service.RadarService', return_value=service), \
                     patch('playwright.sync_api.sync_playwright', return_value=playwright), \
                     patch.object(collector, 'process_lock'), \
@@ -155,7 +269,13 @@ class ViewPointCollectorTests(unittest.TestCase):
             playwright = MagicMock()
             browser = playwright.__enter__.return_value
             context = browser.chromium.launch_persistent_context.return_value
-            context.pages = [MagicMock()]
+            page = MagicMock()
+            page.url = 'about:blank'
+            page.goto.side_effect = lambda url, **_: setattr(page, 'url', url)
+            unset = MagicMock()
+            unset.count.return_value = 0
+            page.locator.return_value = unset
+            context.pages = [page]
             with patch('application.strategy_radar.service.RadarService', return_value=service), \
                     patch('playwright.sync_api.sync_playwright', return_value=playwright), \
                     patch.object(collector, 'process_lock'), \
@@ -212,7 +332,8 @@ class ViewPointCollectorTests(unittest.TestCase):
             marker = collector.read_maintenance_marker(Path(folder))
             self.assertEqual(marker['phase'], 'AUTHENTICATION_REQUIRED')
             self.assertEqual(marker['state'], 'OWNER_SIGN_IN_PENDING')
-            wait.assert_called_once_with(context, page, timeout_seconds=1800)
+            wait.assert_called_once_with(context, page, timeout_seconds=1800,
+                                         launch_state={'activated': False})
             context.close.assert_called_once_with()
 
     def test_maintenance_preserves_visible_viewpoint_authentication_form(self):
@@ -243,7 +364,8 @@ class ViewPointCollectorTests(unittest.TestCase):
                 self.assertEqual(collector.setup(), 1)
 
             page.goto.assert_not_called()
-            wait.assert_called_once_with(context, page, timeout_seconds=1800)
+            wait.assert_called_once_with(context, page, timeout_seconds=1800,
+                                         launch_state={'activated': False})
             diagnostic = json.loads(
                 (Path(folder) / 'viewpoint-startup-diagnostic.json')
                 .read_text(encoding='utf-8'))
@@ -274,7 +396,8 @@ class ViewPointCollectorTests(unittest.TestCase):
                     patch('builtins.print'):
                 self.assertEqual(collector.setup(), 1)
             page.goto.assert_not_called()
-            wait.assert_called_once_with(context, page, timeout_seconds=30)
+            wait.assert_called_once_with(context, page, timeout_seconds=20,
+                                         launch_state={'activated': False})
             marker = collector.read_maintenance_marker(Path(folder))
             self.assertEqual(marker['phase'], 'START_FAILED')
             self.assertEqual(marker['failure_class'], 'OST_LAUNCHER_NOT_VERIFIED')

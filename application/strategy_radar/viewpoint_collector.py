@@ -146,28 +146,50 @@ def _git_checkout(path):
     return None
 
 
-def _wait_for_ost_launch(context, ost_page, *, timeout_seconds):
-    """Follow the normal OST launcher and detect either a popup or same-tab chart."""
+def _viewpoint_pages(context):
+    return [page for page in context.pages
+            if _safe_browser_page_host(page) == 'viewpoint.iress.co.za']
+
+
+def _wait_for_ost_launch(context, ost_page, *, timeout_seconds, launch_state=None):
+    """Follow the normal OST launcher and verify its popup or same-tab worksheet."""
+    from playwright.sync_api import Error
+
     deadline = monotonic() + timeout_seconds
-    launched = False
+    if launch_state is None:
+        launch_state = {'activated': False}
     while monotonic() < deadline:
-        chart = _viewpoint_chart(context)
-        if chart:
-            return chart
-        if not launched and not ost_page.is_closed():
+        candidates = _viewpoint_pages(context)
+        if len(candidates) > 1:
+            return None
+        if (candidates and _visible_viewpoint_panel(candidates[0])
+                and not _visible_broker_auth_form(candidates[0])):
+            return candidates[0]
+        if (not launch_state['activated'] and not candidates and not ost_page.is_closed()
+                and not _visible_broker_auth_form(ost_page)):
             for frame in ost_page.frames:
-                if urlsplit(frame.url).hostname != 'securities.standardbank.co.za':
+                if _safe_browser_page_host(frame) != 'securities.standardbank.co.za':
                     continue
-                link = frame.get_by_role('link', name='ViewPoint', exact=True)
-                if link.count() == 1 and link.is_visible():
-                    _activate(link, timeout_ms=2000)
-                    launched = True
-                    break
+                try:
+                    link = frame.get_by_role('link', name='ViewPoint', exact=True)
+                    if link.count() == 1 and link.is_visible():
+                        launch_state['activated'] = True
+                        _activate(link, timeout_ms=2000)
+                        break
+                except Error:
+                    # The launcher could replace the frame before the click returns.
+                    # A dispatched click is still counted as this attempt's launch.
+                    if launch_state['activated']:
+                        break
         pages = context.pages
         if not pages:
             break
         # Pump browser events while waiting for the OST sign-in or its popup.
-        pages[0].wait_for_timeout(500)
+        try:
+            pages[0].wait_for_timeout(500)
+        except Error:
+            if pages[0] in context.pages:
+                raise
     return None
 
 
@@ -182,9 +204,8 @@ def _open_ost_login_page(page, *, timeout_ms=15000):
         # window. A closed page or a non-web placeholder remains a real error.
         if page.is_closed():
             raise
-        current_url = page.url
-        if (not isinstance(current_url, str)
-                or urlsplit(current_url).scheme not in {'http', 'https'}):
+        host = _safe_browser_page_host(page)
+        if not _is_standardbank_host(host) and host != 'viewpoint.iress.co.za':
             raise
     return 'AUTHENTICATION_PENDING'
 
@@ -201,6 +222,76 @@ def _open_viewpoint_page(page, *, timeout_ms=15000):
         if _safe_browser_page_host(page) != 'viewpoint.iress.co.za':
             raise
     return 'VIEWPOINT_NAVIGATION_PENDING'
+
+
+def _restore_viewpoint_session(context, page, *, launch_state=None):
+    """Restore through the existing profile, with one normal OST fallback."""
+    from playwright.sync_api import Error, TimeoutError
+
+    host = _safe_browser_page_host(page)
+    if host != 'viewpoint.iress.co.za' and not _is_standardbank_host(host):
+        original_url = page.url
+        try:
+            _open_viewpoint_page(page, timeout_ms=10000)
+        except Error as exc:
+            if page.is_closed():
+                return page, False, 'VIEWPOINT_NAVIGATION_NOT_COMMITTED', type(exc).__name__
+            # Let Chromium finish committing its error page before attempting
+            # the OST navigation in the same tab.
+            try:
+                page.wait_for_url(lambda current: current != original_url,
+                                  wait_until='commit', timeout=1000)
+            except TimeoutError:
+                pass
+            except Error:
+                return page, False, 'VIEWPOINT_NAVIGATION_NOT_COMMITTED', type(exc).__name__
+        host = _safe_browser_page_host(page)
+        if host != 'viewpoint.iress.co.za' and not _is_standardbank_host(host):
+            try:
+                _open_ost_login_page(page, timeout_ms=12000)
+            except Error as exc:
+                return page, False, 'OST_NAVIGATION_NOT_COMMITTED', type(exc).__name__
+            host = _safe_browser_page_host(page)
+            if host != 'viewpoint.iress.co.za' and not _is_standardbank_host(host):
+                return page, False, 'OST_NAVIGATION_NOT_COMMITTED', 'OSTHostNotObserved'
+
+    if _visible_broker_auth_form(page):
+        return page, False, 'AUTHENTICATION_FORM_VISIBLE', None
+
+    if _is_standardbank_host(host):
+        try:
+            restored = _wait_for_ost_launch(
+                context, page, timeout_seconds=20, launch_state=launch_state)
+        except Error as exc:
+            return page, False, 'OST_LAUNCHER_NOT_VERIFIED', type(exc).__name__
+        if restored:
+            return restored, True, None, None
+        candidates = _viewpoint_pages(context)
+        if len(candidates) > 1:
+            return page, False, 'AMBIGUOUS_VIEWPOINT_TABS', None
+        # A launcher can open an unauthenticated or partially rendered popup.
+        # Diagnose the popup itself instead of the original OST launcher tab.
+        if not candidates:
+            return page, False, 'OST_LAUNCHER_NOT_VERIFIED', 'ViewPointLaunchNotObserved'
+        page = candidates[0]
+
+    if _safe_browser_page_host(page) == 'viewpoint.iress.co.za':
+        error_type = None
+        try:
+            page.locator('#worksheetTabs').wait_for(state='visible', timeout=8000)
+        except Error as exc:
+            error_type = type(exc).__name__
+        if _visible_broker_auth_form(page):
+            return page, False, 'AUTHENTICATION_FORM_VISIBLE', None
+        if len(_viewpoint_pages(context)) > 1:
+            return page, False, 'AMBIGUOUS_VIEWPOINT_TABS', None
+        if _visible_viewpoint_panel(page):
+            return page, True, None, None
+        if _safe_browser_page_host(page) == 'viewpoint.iress.co.za':
+            return page, False, 'WORKSHEET_NOT_DISCOVERED', error_type
+        return page, False, 'VIEWPOINT_NAVIGATION_INTERRUPTED', error_type
+
+    return page, False, 'OST_LAUNCHER_NOT_VERIFIED', None
 
 
 
@@ -227,17 +318,16 @@ def _optional_unique_visible(locator, description):
 
 
 def _portfolio_control(page, tabs):
-    if tabs.count() == 1:
-        tab = _optional_unique_visible(
-            tabs.get_by_role('tab', name='Portfolio', exact=True), 'Portfolio worksheet')
-        if tab is not None:
-            return tab, True
-    # ViewPoint may present Portfolio as a toolbar action instead of a worksheet.
+    # The operator's ViewPoint layout exposes a grey Portfolio toolbar action.
     controls = page.get_by_role('button', name='Portfolio', exact=True).or_(
         page.get_by_role('link', name='Portfolio', exact=True)).or_(
         page.get_by_role('menuitem', name='Portfolio', exact=True)).or_(
         page.locator('[title="Portfolio"], [aria-label="Portfolio"][tabindex]'))
-    return _optional_unique_visible(controls, 'Portfolio control'), False
+    toolbar = _optional_unique_visible(controls, 'Portfolio control')
+    if toolbar is not None:
+        return toolbar, False
+    return _optional_unique_visible(
+        tabs.get_by_role('tab', name='Portfolio', exact=True), 'Portfolio worksheet'), True
 
 
 def _portfolio_panel(page, control):
@@ -252,6 +342,45 @@ def _portfolio_panel(page, control):
             return panel, False
     panels = page.get_by_role('tabpanel', name='Portfolio', exact=True)
     return _optional_unique_visible(panels, 'Portfolio panel'), False
+
+
+def _select_portfolio_account(page, panel, expected):
+    name = re.compile(r'^(portfolio|portfolio account|select portfolio|account|account number)$', re.I)
+    selectors = panel.get_by_role('combobox', name=name).or_(
+        panel.get_by_role('button', name=name).and_(panel.locator('[aria-haspopup="listbox"]')))
+    selector = _optional_unique_visible(selectors, 'Portfolio account selector')
+    if selector is None:
+        return False  # An already selected account still needs exact rendered data evidence.
+    expected_label = re.compile(r'^\s*' + re.escape(expected) + r'\s*$', re.I)
+    if selector.evaluate("element => element.tagName === 'SELECT'"):
+        matches = selector.get_by_role('option', name=expected_label, include_hidden=True)
+        if matches.count() != 1:
+            raise ValueError('PORTFOLIO_ACCOUNT_NOT_VERIFIED')
+        changed = not matches.evaluate('option => option.selected')
+        if changed:
+            label = matches.evaluate('option => option.label')
+            selector.select_option(label=label, timeout=3000)
+        if not matches.evaluate('option => option.selected'):
+            raise ValueError('PORTFOLIO_ACCOUNT_NOT_VERIFIED')
+        return changed
+    selected = selector.evaluate("element => element.value || element.innerText || ''")
+    if expected_label.fullmatch(selected):
+        return False
+    if selector.get_attribute('aria-expanded') != 'true':
+        _activate(selector, timeout_ms=3000)
+    popup_id = selector.get_attribute('aria-controls') or selector.get_attribute('aria-owns')
+    popup = (page.locator(f'#{popup_id}')
+             if popup_id and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', popup_id) else panel)
+    options = popup.get_by_role('option', name=expected_label)
+    for _ in range(12):
+        option = _optional_unique_visible(options, 'Portfolio account option')
+        if option is not None:
+            _activate(option, timeout_ms=3000)
+            return True  # The data panel must also confirm the selection after it loads.
+        page.wait_for_timeout(250)
+    if selector.get_attribute('aria-expanded') == 'true':
+        selector.press('Escape', timeout=1500)
+    raise ValueError('PORTFOLIO_ACCOUNT_NOT_VERIFIED')
 
 
 def _clear_security_search(field):
@@ -324,6 +453,21 @@ def _original_worksheet(page, tabs, folder):
                 and widget.get_attribute(target.get('widget_id_attribute') or 'id') == widget_id):
             candidates.append(worksheet)
     return candidates[0] if len(candidates) == 1 else None
+
+
+def _restore_portfolio_worksheet(page, tabs, original_tab, folder):
+    if original_tab.count() != 1 or not original_tab.is_visible():
+        raise ValueError('Original ViewPoint worksheet is unavailable for restoration')
+    original = original_tab.element_handle(timeout=2000)
+    for attempt in range(13):
+        active = _original_worksheet(page, tabs, folder)
+        if active is not None and active.evaluate('(tab, original) => tab === original', original):
+            return
+        if attempt == 0:
+            _activate(original_tab, timeout_ms=3000)
+        else:
+            page.wait_for_timeout(250)
+    raise ValueError('Original ViewPoint worksheet could not be verified after restoration')
 
 
 def _download_table(page, dialog):
@@ -648,52 +792,89 @@ class ViewPointCollector:
             response.unlink(missing_ok=True)
 
     def collect_portfolio(self, context):
+        from playwright.sync_api import Error
         from .viewpoint_portfolio import extract_portfolio_tables
         from application.portfolio_snapshot import (
-            PortfolioSnapshotStore, merge_observation,
+            PortfolioSnapshotStore, merge_observation, portfolio_target,
         )
 
         store = PortfolioSnapshotStore(self.service.root / 'runtime/portfolio/snapshot.json')
         now = datetime.now(timezone.utc)
+
+        def unavailable(reason):
+            snapshot = store.record_attempt(now=now, reason=reason)
+            return {'state': snapshot['connection_state'], 'reason': snapshot['reason'],
+                    'last_successful_at': snapshot.get('last_successful_at')}
+
         pages = [page for page in context.pages
                  if urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
         if len(pages) != 1:
-            snapshot = store.record_attempt(
-                now=now, reason='VIEWPOINT_PAGE_AMBIGUOUS' if pages else 'VIEWPOINT_PAGE_UNAVAILABLE')
-            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+            return unavailable('VIEWPOINT_PAGE_AMBIGUOUS' if pages else 'VIEWPOINT_PAGE_UNAVAILABLE')
         page = pages[0]
-        if page.locator("input[type='password']").count():
-            snapshot = store.record_attempt(now=now, reason='AUTHENTICATION_REQUIRED')
-            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+        if page.locator("input[type='password']:visible").count():
+            return unavailable('AUTHENTICATION_REQUIRED')
+        try:
+            expected = portfolio_target(store.path)
+        except ValueError:
+            return unavailable('PORTFOLIO_TARGET_INVALID')
+        if expected is None:
+            return unavailable('PORTFOLIO_TARGET_NOT_CONFIGURED')
 
         tabs = page.locator('#worksheetTabs')
         original_tab = (_original_worksheet(page, tabs, self.service.folder)
                         if tabs.count() == 1 else None)
         if original_tab is None:
-            snapshot = store.record_attempt(now=now, reason='VIEWPOINT_WORKSHEET_STATE_UNKNOWN')
-            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
-        control, is_worksheet = _portfolio_control(page, tabs)
-        if control is None:
-            snapshot = store.record_attempt(now=now, reason='PORTFOLIO_CONTROL_UNAVAILABLE')
-            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+            return unavailable('VIEWPOINT_WORKSHEET_STATE_UNKNOWN')
+        tab_id = original_tab.get_attribute('id')
+        if tab_id and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', tab_id):
+            original_tab = tabs.locator(f'#{tab_id}')
+        else:
+            tab_name = original_tab.get_attribute('aria-label') or original_tab.inner_text().strip()
+            original_tab = tabs.get_by_role('tab', name=tab_name, exact=True)
+        if original_tab.count() != 1 or not original_tab.is_visible():
+            return unavailable('VIEWPOINT_WORKSHEET_STATE_UNKNOWN')
+        reason = 'PORTFOLIO_CONTROL_UNAVAILABLE'
+        touched = False
+        panel = None
+        close_dialog = False
+        observation = None
         try:
-            if not is_worksheet or control.get_attribute('aria-selected') != 'true':
-                _activate(control, timeout_ms=3000)
-            panel, is_dialog = None, False
             for _ in range(12):
-                panel, is_dialog = _portfolio_panel(page, control)
-                if panel is not None:
+                control, is_worksheet = _portfolio_control(page, tabs)
+                if control is not None:
                     break
                 page.wait_for_timeout(250)
-            if panel is None:
-                snapshot = store.record_attempt(now=now, reason='PORTFOLIO_PANEL_UNAVAILABLE')
-                return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+            if control is not None:
+                reason = 'PORTFOLIO_PANEL_UNAVAILABLE'
+                panel, is_dialog = _portfolio_panel(page, control)
+                if panel is None:
+                    touched = True
+                    if not is_worksheet or control.get_attribute('aria-selected') != 'true':
+                        _activate(control, timeout_ms=3000)
+                    for _ in range(16):
+                        panel, is_dialog = _portfolio_panel(page, control)
+                        if panel is not None:
+                            break
+                        page.wait_for_timeout(250)
+                    close_dialog = is_dialog
+                if panel is not None:
+                    reason = 'PORTFOLIO_ACCOUNT_NOT_VERIFIED'
+                    changed_account = _select_portfolio_account(page, panel, expected)
+                    for _ in range(24):
+                        if (panel.get_attribute('aria-busy') != 'true'
+                                and not panel.locator('[aria-busy="true"]:visible').count()):
+                            observation = extract_portfolio_tables(
+                                panel, retrieved_at=datetime.now(timezone.utc),
+                                expected_portfolio_id=expected, after_account_switch=changed_account)
+                            reason = observation['reason']
+                            if observation['connection_state'] == 'AVAILABLE':
+                                break
+                        page.wait_for_timeout(250)
+        except (Error, ValueError):
+            reason = reason or 'PORTFOLIO_READ_FAILED'
+        finally:
             try:
-                panel.locator('table:visible').first.wait_for(state='visible', timeout=3000)
-                observation = extract_portfolio_tables(
-                    panel, retrieved_at=datetime.now(timezone.utc))
-            finally:
-                if is_dialog:
+                if close_dialog:
                     close = _optional_unique_visible(
                         panel.get_by_role('button', name='Close', exact=True),
                         'Portfolio dialog close control')
@@ -701,25 +882,25 @@ class ViewPointCollector:
                         raise ValueError('ViewPoint Portfolio dialog has no unique close control')
                     _activate(close, timeout_ms=3000)
                     panel.wait_for(state='hidden', timeout=3000)
-            if observation.get('connection_state') != 'AVAILABLE':
-                snapshot = store.record_attempt(
-                    now=now, reason=observation.get('reason') or 'PORTFOLIO_LAYOUT_UNSUPPORTED')
-                return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
-            merged = merge_observation(store.read(), observation, attempted_at=now)
-            store.write(merged)
-            return {
-                'state': merged['connection_state'],
-                'accounts': merged['accounts']['state'],
-                'positions': merged['positions']['state'],
-                'working_orders': merged['working_orders']['state'],
-                'retrieved_at': merged['retrieved_at'],
-            }
-        finally:
-            if original_tab.count() != 1 or not original_tab.is_visible():
-                raise ValueError('Original ViewPoint worksheet is unavailable for restoration')
-            if (original_tab.get_attribute('aria-selected') != 'true'
-                    and original_tab.get_attribute('aria-current') != 'page'):
-                _activate(original_tab, timeout_ms=3000)
+            except (Error, ValueError):
+                reason = 'PORTFOLIO_DIALOG_CLOSE_FAILED'
+            try:
+                if touched or panel is not None:
+                    _restore_portfolio_worksheet(page, tabs, original_tab, self.service.folder)
+            except (Error, ValueError):
+                reason = 'PORTFOLIO_WORKSHEET_RESTORE_FAILED'
+        if reason or not observation:
+            return unavailable(reason or 'PORTFOLIO_READ_FAILED')
+        merged = merge_observation(store.read(), observation, attempted_at=now)
+        store.write(merged)
+        return {
+            'state': merged['connection_state'],
+            'accounts': merged['accounts']['state'],
+            'positions': merged['positions']['state'],
+            'working_orders': merged['working_orders']['state'],
+            'retrieved_at': merged['retrieved_at'],
+            'last_successful_at': merged['last_successful_at'],
+        }
 
     def _schedule_portfolio(self, queue, now_utc):
         from .intraday_store import SAST
@@ -732,17 +913,8 @@ class ViewPointCollector:
             status = {}
         if not isinstance(status, dict):
             status = {}
-        pending = False
-        for path in queue.glob('*.json'):
-            if not re.fullmatch(r'[0-9a-f]{32}', path.stem):
-                continue
-            try:
-                command = json.loads(path.read_text(encoding='utf-8'))
-                pending = pending or (
-                    isinstance(command, dict) and command.get('kind') == 'portfolio')
-            except (OSError, ValueError):
-                continue
-        if pending:
+        from .viewpoint_export_coord import pending_portfolio_requests
+        if next(pending_portfolio_requests(queue, now_utc), None) is not None:
             return
         now = now_utc.astimezone(timezone.utc)
         local = now.astimezone(SAST)
@@ -775,7 +947,7 @@ class ViewPointCollector:
         })
 
     @staticmethod
-    def _record_auto_portfolio(queue, command, result):
+    def _record_auto_portfolio(queue, command, result, *, request_id=None):
         from .intraday_store import SAST
         path = queue / 'portfolio-auto-status.json'
         try:
@@ -788,6 +960,9 @@ class ViewPointCollector:
         local_day = datetime.now(timezone.utc).astimezone(SAST).date().isoformat()
         status.update(last_attempted_at=stamp, last_result=result.get('state'),
                       last_reason=command.get('priority_reason'))
+        status.update(last_request_id=request_id, last_error=result.get('reason'),
+                      last_sections={key: result[key] for key in (
+                          'accounts', 'positions', 'working_orders') if key in result})
         if 'MORNING_REPORT' in command.get('priority_reason', ''):
             status['priority_day'] = local_day
         if 'MARKET_CLOSE' in command.get('priority_reason', ''):
@@ -1179,7 +1354,8 @@ class ViewPointCollector:
                         if command.get('auto'):
                             try:
                                 if kind == 'portfolio':
-                                    self._record_auto_portfolio(queue, command, result)
+                                    self._record_auto_portfolio(
+                                        queue, command, result, request_id=request.stem)
                                 else:
                                     self._record_auto_futures(queue, command, result, request)
                                 request.unlink(missing_ok=True)
@@ -1221,14 +1397,15 @@ def _record_collector_lifecycle(folder, *, state, stage, started_at_utc,
 
 def _safe_browser_page_host(page):
     try:
-        host = urlsplit(page.url).hostname
+        url = urlsplit(page.url)
+        host = url.hostname if url.scheme == 'https' else None
     except Exception:
         return 'UNKNOWN'
     if (host == 'viewpoint.iress.co.za'
             or host == 'standardbank.co.za'
             or isinstance(host, str) and host.endswith('.standardbank.co.za')):
         return host
-    return 'OTHER' if host else 'UNKNOWN'
+    return 'OTHER' if url.scheme else 'UNKNOWN'
 
 
 def _is_standardbank_host(host):
@@ -1243,9 +1420,16 @@ def _visible_broker_auth_form(page):
     if host != 'viewpoint.iress.co.za' and not _is_standardbank_host(host):
         return False
     try:
-        return page.locator("input[type='password']:visible").count() > 0
+        if page.locator("input[type='password']:visible").count() > 0:
+            return True
+        for frame in getattr(page, 'frames', ()):
+            frame_host = _safe_browser_page_host(frame)
+            if (frame_host == 'viewpoint.iress.co.za' or _is_standardbank_host(frame_host)):
+                if frame.locator("input[type='password']:visible").count() > 0:
+                    return True
     except Exception:
         return False
+    return False
 
 
 def _visible_viewpoint_panel(page):
@@ -1343,9 +1527,7 @@ def setup():
                         maintenance = read_maintenance_marker(collector.service.folder)
                         maintenance_restart = bool(
                             maintenance and maintenance.get('phase') == 'RESTARTING')
-                        existing = [page for page in context.pages
-                                    if isinstance(getattr(page, 'url', None), str)
-                                    and urlsplit(page.url).hostname == 'viewpoint.iress.co.za']
+                        existing = _viewpoint_pages(context)
                         if len(existing) > 1:
                             print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
                             exit_reason = 'AMBIGUOUS_VIEWPOINT_TABS'
@@ -1374,93 +1556,53 @@ def setup():
                             exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
                                            else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
-                        page = (existing[0] if existing else
-                                context.pages[0] if context.pages else context.new_page())
+                        ost_pages = [page for page in context.pages
+                                     if _is_standardbank_host(_safe_browser_page_host(page))]
+                        if not existing and len(ost_pages) > 1:
+                            print('Multiple Standard Bank tabs found; OST launcher is ambiguous.', flush=True)
+                            exit_reason = 'AMBIGUOUS_OST_TABS'
+                            return 1
+                        retained = existing or ost_pages
+                        page = (retained[0] if retained else next(
+                            (page for page in context.pages if page.url == 'about:blank'), None))
+                        if page is None:
+                            page = context.new_page()
                         stage = 'restore ViewPoint session'
-                        restore_error_type = None
-                        restore_error_class = 'WORKSHEET_NOT_DISCOVERED'
-                        tabs = None
-                        try:
-                            page_host = _safe_browser_page_host(page)
-                            if page_host == 'viewpoint.iress.co.za':
-                                if _visible_broker_auth_form(page):
-                                    restore_error_class = 'AUTHENTICATION_FORM_VISIBLE'
-                                else:
-                                    tabs = page.locator('#worksheetTabs')
-                                    tabs.wait_for(state='visible', timeout=8000)
-                            elif _is_standardbank_host(page_host):
-                                if maintenance_restart and not _visible_broker_auth_form(page):
-                                    chart = _wait_for_ost_launch(
-                                        context, page, timeout_seconds=30)
-                                    if chart:
-                                        page = chart
-                                        tabs = page.locator('#worksheetTabs')
-                                        tabs.wait_for(state='visible', timeout=8000)
-                                    else:
-                                        restore_error_type = 'ViewPointLaunchNotObserved'
-                                        restore_error_class = 'OST_LAUNCHER_NOT_VERIFIED'
-                                else:
-                                    restore_error_class = (
-                                        'AUTHENTICATION_FORM_VISIBLE'
-                                        if _visible_broker_auth_form(page)
-                                        else 'OST_LAUNCHER_NOT_VERIFIED'
-                                    )
-                            else:
-                                _open_viewpoint_page(page)
-                                tabs = page.locator('#worksheetTabs')
-                                tabs.wait_for(state='visible', timeout=8000)
-                            if (tabs is not None and tabs.count() == 1
-                                    and (not maintenance_restart
-                                         or not _visible_broker_auth_form(page))):
-                                print('ViewPoint session restored from the existing Edge profile.', flush=True)
-                                error_type = None
-                                broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
-                                if maintenance_restart:
-                                    maintenance.update(
-                                        phase='COMPLETED',
-                                        state='PANEL_VERIFIED',
-                                        completed_at_utc=datetime.now(timezone.utc).isoformat(),
-                                    )
-                                    write_maintenance_marker(collector.service.folder, maintenance)
-                                _record_collector_lifecycle(
-                                    collector.service.folder, state='PANEL_VERIFIED',
-                                    stage='serve restored ViewPoint chart requests',
-                                    started_at_utc=started_at_utc,
-                                    broker_authentication_state=broker_authentication_state,
+                        launch_state = {'activated': False}
+                        page, verified, restore_error_class, restore_error_type = (
+                            _restore_viewpoint_session(context, page, launch_state=launch_state)
+                        )
+                        if verified:
+                            print('ViewPoint session restored from the existing Edge profile.', flush=True)
+                            broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                            if maintenance_restart:
+                                maintenance.update(
+                                    phase='COMPLETED', state='PANEL_VERIFIED',
+                                    completed_at_utc=datetime.now(timezone.utc).isoformat(),
                                 )
-                                stage = 'serve restored ViewPoint chart requests'
-                                result = collector.serve(context)
-                                exit_code = 0
-                                exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
-                                               else 'COLLECTOR_STOPPED_CLEANLY')
-                                return 0
-                        except Error as exc:
-                            restore_error_type = type(exc).__name__
-                            error_type = restore_error_type
-                            restore_error_class = (
-                                'NAVIGATION_OR_CHART_TIMEOUT'
-                                if 'Timeout' in restore_error_type
-                                else 'BROWSER_RESTORE_ERROR'
+                                write_maintenance_marker(collector.service.folder, maintenance)
+                            stage = 'serve restored ViewPoint chart requests'
+                            _record_collector_lifecycle(
+                                collector.service.folder, state='PANEL_VERIFIED', stage=stage,
+                                started_at_utc=started_at_utc,
+                                broker_authentication_state=broker_authentication_state,
                             )
+                            result = collector.serve(context)
+                            exit_code = 0
+                            exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                                           else 'COLLECTOR_STOPPED_CLEANLY')
+                            return 0
+                        error_type = restore_error_type
+                        auth_form_visible = _visible_broker_auth_form(page)
+                        _record_startup_diagnostic(
+                            collector.service.folder, stage=stage,
+                            failure_class=('AUTHENTICATION_FORM_VISIBLE' if auth_form_visible
+                                           else restore_error_class),
+                            page_host=_safe_browser_page_host(page),
+                            authentication_form_visible=auth_form_visible,
+                            worksheet_visible=_visible_viewpoint_panel(page),
+                        )
                         if maintenance_restart:
-                            auth_form_visible = _visible_broker_auth_form(page)
-                            worksheet_visible = False
-                            try:
-                                worksheet_visible = bool(
-                                    tabs and tabs.count() == 1 and tabs.is_visible())
-                            except Error:
-                                pass
-                            _record_startup_diagnostic(
-                                collector.service.folder,
-                                stage='restore ViewPoint session',
-                                failure_class=(
-                                    'AUTHENTICATION_FORM_VISIBLE' if auth_form_visible
-                                    else restore_error_class
-                                ),
-                                page_host=_safe_browser_page_host(page),
-                                authentication_form_visible=auth_form_visible,
-                                worksheet_visible=worksheet_visible,
-                            )
                             if auth_form_visible:
                                 broker_authentication_state = 'AUTHENTICATION_REQUIRED'
                                 exit_reason = 'AUTHENTICATION_PENDING_WINDOW_ENDED'
@@ -1485,7 +1627,8 @@ def setup():
                                     flush=True,
                                 )
                                 chart = _wait_for_ost_launch(
-                                    context, page, timeout_seconds=1800)
+                                    context, page, timeout_seconds=1800,
+                                    launch_state=launch_state)
                                 if chart:
                                     error_type = None
                                     broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
@@ -1522,10 +1665,10 @@ def setup():
                         page_host = _safe_browser_page_host(page)
                         if (not _is_standardbank_host(page_host)
                                 and page_host != 'viewpoint.iress.co.za'):
-                            _open_ost_login_page(page)
-                        authentication_required = _visible_broker_auth_form(page)
+                            exit_reason = 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                            return 1
                         authentication_state = (
-                            'AUTHENTICATION_REQUIRED' if authentication_required
+                            'AUTHENTICATION_REQUIRED' if auth_form_visible
                             else 'AUTHENTICATION_PENDING')
                         broker_authentication_state = authentication_state
                         stage = 'waiting for normal OST authentication'
@@ -1536,10 +1679,14 @@ def setup():
                             started_at_utc=started_at_utc,
                             broker_authentication_state=broker_authentication_state,
                         )
-                        print('Sign in to Standard Bank OST in this Edge window. '
-                              'The script will open ViewPoint when the launcher appears. '
-                              'Open a chart in ViewPoint if needed.', flush=True)
-                        if _wait_for_ost_launch(context, page, timeout_seconds=1800):
+                        if auth_form_visible:
+                            print('The normal broker sign-in form is visible in the dedicated Edge window.',
+                                  flush=True)
+                        else:
+                            print('Waiting for the ViewPoint worksheet in the dedicated Edge window.',
+                                  flush=True)
+                        if _wait_for_ost_launch(context, page, timeout_seconds=1800,
+                                                launch_state=launch_state):
                             print('ViewPoint chart verified. Leave this Edge window and terminal open for Radar.', flush=True)
                             error_type = None
                             broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'

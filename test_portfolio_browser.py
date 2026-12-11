@@ -26,6 +26,7 @@ except ImportError:
 
 
 ROOT = Path(__file__).resolve().parent
+SYNTHETIC_PORTFOLIO = "0099887766.FUT-TEST"
 HTML = """<!doctype html>
 <meta charset="utf-8">
 <button id="refresh-connected" type="button">Refresh</button>
@@ -73,7 +74,14 @@ VIEWPOINT_HTML = """<!doctype html>
 </div>
 <section id="chartPanel" role="tabpanel">Synthetic chart worksheet</section>
 <section id="portfolioPanel" role="tabpanel" hidden>
+  <label for="brokerPortfolio">Portfolio account</label>
+  <select id="brokerPortfolio">
+    <option>0099887766.FUT-TEST-OTHER</option>
+    <option>0099887766.FUT-TEST</option>
+  </select>
+  <div id="brokerData" aria-busy="false" data-portfolio-id="0099887766.FUT-TEST-OTHER">
   <table>
+    <tr><td>Portfolio ID</td><td id="selectedPortfolio">0099887766.FUT-TEST-OTHER</td></tr>
     <tr><td>Account Number</td><td>0099887766</td></tr>
     <tr><td>Currency</td><td>ZAR</td></tr>
     <tr><td>Account Balance</td><td>R 24,500.00</td></tr>
@@ -88,8 +96,19 @@ VIEWPOINT_HTML = """<!doctype html>
     <tr><th>Order ID</th><th>Instrument</th><th>Order Type</th><th>Direction</th><th>Quantity</th><th>Trigger Price</th><th>Limit Price</th><th>Status</th></tr>
     <tr><td>synthetic-stop</td><td>ALSI</td><td>STOP</td><td>SELL</td><td>1</td><td>101,700</td><td>101,710</td><td>WORKING</td></tr>
   </table>
+  </div>
 </section>
 <script>
+document.querySelector('#brokerPortfolio').addEventListener('change', event => {
+  const data = document.querySelector('#brokerData');
+  const selection = event.target.selectedOptions[0].textContent;
+  data.setAttribute('aria-busy', 'true');
+  setTimeout(() => {
+    document.querySelector('#selectedPortfolio').textContent = selection;
+    data.dataset.portfolioId = selection;
+    data.setAttribute('aria-busy', 'false');
+  }, 350);
+});
 document.querySelectorAll('[role="tab"]').forEach(tab => tab.addEventListener('click', () => {
   document.querySelectorAll('[role="tab"]').forEach(item => item.setAttribute('aria-selected', 'false'));
   document.querySelectorAll('[role="tabpanel"]').forEach(panel => panel.hidden = true);
@@ -133,6 +152,13 @@ class _BrokerPageProxy:
 class _BrokerContextProxy:
     def __init__(self, page):
         self.pages = [_BrokerPageProxy(page)]
+
+
+def _configure_portfolio(root):
+    folder = root / 'runtime/portfolio'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'target.json').write_text(json.dumps({'portfolio_id': SYNTHETIC_PORTFOLIO}),
+                                       encoding='utf-8')
 
 
 def _snapshot(now, *, account_state="AVAILABLE", positions_state="AVAILABLE",
@@ -254,7 +280,8 @@ class PortfolioBrowserTests(unittest.TestCase):
                         store.write(_snapshot(now))
                         page.goto(base + "/synthetic-dashboard", wait_until="domcontentloaded")
                         page.wait_for_function(
-                            "() => document.querySelector('#connected-detail').innerText.includes('ALSI · STOP · SELL')"
+                            "() => document.querySelector('#connected-detail').innerText.includes('trigger ZAR')",
+                            timeout=5000,
                         )
 
                         def refresh_and_wait(expected):
@@ -279,14 +306,14 @@ class PortfolioBrowserTests(unittest.TestCase):
                             now, account_state="PARTIAL", positions=[],
                             account_values={"available_funds": 0.0},
                         ))
-                        text = refresh_and_wait("Account information partial")
+                        text = refresh_and_wait("Account values are")
                         self.assertIn("ZAR 0,00", " ".join(text.split()))
                         self.assertIn("No open positions (complete broker observation).", text)
 
                         store.write(_snapshot(
                             now, positions_state="UNAVAILABLE", positions=[],
                         ))
-                        text = refresh_and_wait("Open positions POSITIONS_NOT_COLLECTED")
+                        text = refresh_and_wait("Current open positions could not be verified")
                         self.assertNotIn("No open positions (complete broker observation).", text)
 
                         stale = _snapshot(now - timedelta(minutes=6))
@@ -303,11 +330,14 @@ class PortfolioBrowserTests(unittest.TestCase):
                         observe_errors(broker_page)
                         broker_page.goto(base + "/synthetic-viewpoint", wait_until="domcontentloaded")
                         collector_root = Path(directory) / "collector-root"
+                        _configure_portfolio(collector_root)
                         collector = ViewPointCollector(SimpleNamespace(
                             root=collector_root, folder=collector_root,
                         ))
                         result = collector.collect_portfolio(_BrokerContextProxy(broker_page))
                         self.assertEqual(result["state"], "AVAILABLE")
+                        self.assertEqual(broker_page.locator("#brokerPortfolio").input_value(),
+                                         SYNTHETIC_PORTFOLIO)
                         self.assertEqual(broker_page.locator("#chartTab").get_attribute("aria-selected"), "true")
                         persisted = PortfolioSnapshotStore(
                             collector_root / "runtime/portfolio/snapshot.json"
@@ -316,6 +346,8 @@ class PortfolioBrowserTests(unittest.TestCase):
                         self.assertEqual(persisted["accounts"]["rows"][0]["account_balance"], 24500.0)
                         self.assertEqual(persisted["positions"]["rows"][0]["instrument_name"], "ALSI")
                         self.assertEqual(persisted["working_orders"]["rows"][0]["order_type"], "STOP")
+                        self.assertEqual(len(persisted["positions"]["rows"]), 1)
+                        self.assertTrue(persisted["account_verified"])
 
                         broker_page.close()
                         unmarked_page = context.new_page()
@@ -325,7 +357,7 @@ class PortfolioBrowserTests(unittest.TestCase):
                             wait_until="domcontentloaded",
                         )
                         fallback_root = Path(directory) / "collector-root-no-selection"
-                        fallback_root.mkdir()
+                        _configure_portfolio(fallback_root)
                         (fallback_root / "viewpoint-chart-targets.json").write_text(
                             json.dumps({
                                 "futures": {

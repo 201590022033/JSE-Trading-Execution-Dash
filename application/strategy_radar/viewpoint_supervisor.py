@@ -295,14 +295,42 @@ def _write_event(folder, event):
 
 
 def _pending_request_count(folder):
+    from .viewpoint_export_coord import manual_portfolio_expired, read_portfolio_command
+
     queue = Path(folder) / 'viewpoint-requests'
     if not queue.is_dir():
         return 0
+    now = datetime.now(timezone.utc)
     return sum(
         1 for path in queue.glob('*.json')
         if re.fullmatch(r'[0-9a-f]{32}', path.stem)
         and not path.with_suffix('.result').exists()
+        and not manual_portfolio_expired(read_portfolio_command(path) or {}, now)
     )
+
+
+def _startup_failure_class(folder, lifecycle):
+    if lifecycle.get('state') not in {'EXITED', 'AUTHENTICATION_REQUIRED'}:
+        return None
+    try:
+        diagnostic = _read_json(folder / 'viewpoint-startup-diagnostic.json') or {}
+    except (OSError, TypeError, ValueError):
+        return None
+    started = _timestamp(lifecycle.get('started_at_utc'))
+    recorded = _timestamp(diagnostic.get('recorded_at_utc'))
+    if (type(lifecycle.get('process_id')) is not int
+            or diagnostic.get('process_id') != lifecycle['process_id']
+            or started is None or recorded is None or recorded < started):
+        return None
+    failure = diagnostic.get('failure_class')
+    return failure if isinstance(failure, str) and failure in {
+        'AUTHENTICATION_FORM_VISIBLE', 'WORKSHEET_NOT_DISCOVERED',
+        'VIEWPOINT_NAVIGATION_NOT_COMMITTED', 'VIEWPOINT_NAVIGATION_INTERRUPTED',
+        'OST_NAVIGATION_NOT_COMMITTED', 'OST_LAUNCHER_NOT_VERIFIED',
+        'AMBIGUOUS_VIEWPOINT_TABS',
+        # Earlier releases use the combined class for a pre-commit timeout.
+        'NAVIGATION_OR_CHART_TIMEOUT', 'BROWSER_RESTORE_ERROR',
+    } else None
 
 
 def failed_collector_recovery_status(root=ROOT, *, now=None):
@@ -325,6 +353,7 @@ def failed_collector_recovery_status(root=ROOT, *, now=None):
             'state': lifecycle.get('state', 'UNKNOWN'),
             'exit_reason': lifecycle.get('exit_reason'),
             'error_type': lifecycle.get('error_type'),
+            'startup_failure_class': _startup_failure_class(folder, lifecycle),
             'broker_authentication_state': lifecycle.get(
                 'broker_authentication_state', 'UNVERIFIED'),
             'heartbeat': heartbeat_state(

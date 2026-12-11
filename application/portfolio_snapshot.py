@@ -1,9 +1,12 @@
 """Private, read-only broker portfolio snapshot shared by dashboard and report."""
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_PATH = ROOT / "runtime" / "portfolio" / "snapshot.json"
@@ -29,6 +32,29 @@ ORDER_FIELDS = (
     "updated_at", "position_id",
 )
 SECTIONS = ("accounts", "positions", "working_orders")
+
+
+def normalize_account_identity(value):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(value))).casefold()
+
+
+def portfolio_account_key(value):
+    return "SB-" + sha256(normalize_account_identity(value).encode("utf-8")).hexdigest()[:16]
+
+
+def portfolio_target(snapshot_path):
+    """Read the locally configured, exact broker portfolio ID without logging it."""
+    path = Path(snapshot_path).with_name("target.json")
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ValueError("PORTFOLIO_TARGET_INVALID") from exc
+    value = settings.get("portfolio_id") if isinstance(settings, dict) else None
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,79}", value):
+        raise ValueError("PORTFOLIO_TARGET_INVALID")
+    return value
 
 
 def parse_instant(value):
@@ -82,7 +108,7 @@ def validate_snapshot(value):
             if not isinstance(row, dict):
                 raise ValueError("Portfolio row must be an object")
             cleaned.append({key: _json_value(val) for key, val in row.items() if key in allowed})
-        item["rows"] = cleaned
+        result[section] = {**item, "rows": cleaned}
     return result
 
 
@@ -117,8 +143,17 @@ def freshness(snapshot, now=None):
     return "FRESH" if age <= timedelta(seconds=FRESH_SECONDS) else "STALE"
 
 
+def _snapshot_account_id(snapshot):
+    explicit = snapshot.get("account_id")
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    account_ids = {row["account_id"] for row in snapshot.get("accounts", {}).get("rows", [])
+                   if isinstance(row.get("account_id"), str) and row["account_id"]}
+    return next(iter(account_ids)) if len(account_ids) == 1 else None
+
+
 def merge_observation(previous, observed, *, attempted_at=None):
-    """Replace only sections actually read; keep other last-known rows explicit."""
+    """Replace the verified sections and retain only same-account historical rows."""
     previous = validate_snapshot(previous)
     if not isinstance(observed, dict):
         raise ValueError("Portfolio observation must be an object")
@@ -126,36 +161,54 @@ def merge_observation(previous, observed, *, attempted_at=None):
     if observed_at is None:
         raise ValueError("Portfolio observation needs a retrieval timestamp")
     attempted = (attempted_at or observed_at).astimezone(timezone.utc).isoformat()
-    result = dict(previous)
+    account_id = _snapshot_account_id(observed)
+    verified = observed.get("account_verified") is True
+    if verified and (not account_id or any(
+        row.get("account_id") != account_id
+        for section in SECTIONS for row in observed.get(section, {}).get("rows", [])
+    )):
+        raise ValueError("PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+    same_account = (account_id is not None and account_id == _snapshot_account_id(previous)
+                    and (not verified or previous.get("account_verified") is True))
+    result = dict(previous if same_account else empty_snapshot(observed_at))
     result.update(
         schema_version=SCHEMA_VERSION,
         source="Standard Bank ViewPoint",
-        retrieved_at=attempted,
+        retrieved_at=observed_at.isoformat(),
         last_attempted_at=attempted,
         connection_state=observed.get("connection_state", "UNAVAILABLE"),
         reason=observed.get("reason"),
     )
+    if account_id is not None:
+        result.update(account_id=account_id, account_verified=verified)
     updated_any = False
     for section in SECTIONS:
         current = observed.get(section) or {}
         state = current.get("state")
-        if state in {"AVAILABLE", "PARTIAL"}:
+        current_rows = current.get("rows", [])
+        prior = result[section]
+        if state == "AVAILABLE" or (state == "PARTIAL" and current_rows and not verified):
             result[section] = {
                 "state": state,
                 "reason": current.get("reason"),
                 "retrieved_at": observed_at.isoformat(),
                 "last_successful_at": observed_at.isoformat(),
-                "rows": current.get("rows", []),
+                "rows": current_rows,
             }
             updated_any = True
-        elif section not in result or not result[section].get("rows"):
-            result[section] = {
-                "state": "UNAVAILABLE", "reason": current.get("reason") or "NOT_COLLECTED",
-                "retrieved_at": attempted, "last_successful_at": None, "rows": [],
-            }
         else:
-            result[section] = dict(result[section])
-            result[section].update(state="UNAVAILABLE", reason=current.get("reason") or "NOT_COLLECTED")
+            retained_rows = prior["rows"]
+            if section == "accounts" and verified and not retained_rows and current_rows:
+                # The exact account can be shown while its balances await a
+                # complete observation. Other incomplete data stays unpublished.
+                identity_fields = {"account_id", "account_label", "account_type", "currency"}
+                retained_rows = [{key: value for key, value in row.items()
+                                  if key in identity_fields} for row in current_rows]
+            result[section] = {
+                **prior, "state": "PARTIAL" if state == "PARTIAL" else "UNAVAILABLE",
+                "reason": current.get("reason") or "NOT_COLLECTED",
+                "rows": retained_rows,
+            }
     if updated_any:
         result["last_successful_at"] = observed_at.isoformat()
         result["freshness"] = freshness(result)
@@ -171,11 +224,24 @@ class PortfolioSnapshotStore:
     def read(self):
         try:
             value = json.loads(self.path.read_text(encoding="utf-8"))
-            return validate_snapshot(value)
+            snapshot = validate_snapshot(value)
         except FileNotFoundError:
             return empty_snapshot()
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
             return empty_snapshot(reason="SNAPSHOT_INVALID")
+        try:
+            target = portfolio_target(self.path)
+        except ValueError:
+            return empty_snapshot(reason="PORTFOLIO_TARGET_INVALID")
+        if target and (snapshot.get("last_successful_at") or
+                       any(snapshot[section]["rows"] for section in SECTIONS)):
+            account_id = portfolio_account_key(target)
+            if (snapshot.get("account_verified") is not True
+                    or snapshot.get("account_id") != account_id
+                    or any(row.get("account_id") != account_id
+                           for section in SECTIONS for row in snapshot[section]["rows"])):
+                return empty_snapshot(reason="PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+        return snapshot
 
     def write(self, snapshot):
         value = validate_snapshot(snapshot)
@@ -196,7 +262,6 @@ class PortfolioSnapshotStore:
         stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
         previous = self.read()
         previous["last_attempted_at"] = stamp
-        previous["retrieved_at"] = stamp
         previous["connection_state"] = "UNAVAILABLE"
         previous["freshness"] = "STALE" if previous.get("last_successful_at") else "UNAVAILABLE"
         previous["reason"] = reason
@@ -216,7 +281,7 @@ class PortfolioSnapshotStore:
         for section in SECTIONS:
             item = value.get(section, {})
             item["freshness"] = (
-                "STALE" if item.get("last_successful_at") and item.get("state") == "UNAVAILABLE"
+                "STALE" if item.get("last_successful_at") and item.get("state") != "AVAILABLE"
                 else freshness({"last_successful_at": item.get("last_successful_at")}, now)
             )
         return value

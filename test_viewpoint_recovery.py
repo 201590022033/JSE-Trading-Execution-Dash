@@ -242,6 +242,11 @@ class ViewPointStartupTests(unittest.TestCase):
             def get_by_role(self, *_args, **_kwargs):
                 return Locator(visible=self.visible)
 
+            def locator(self, selector):
+                if selector == '#worksheetTabs':
+                    return Locator(visible=self.visible)
+                return SimpleNamespace(count=lambda: 0)
+
             def wait_for_timeout(self, _milliseconds):
                 return None
 

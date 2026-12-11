@@ -93,6 +93,27 @@ def cached_ig_status():
         return _cached
 
 
+def _portfolio_for_account(portfolio, account_id):
+    result = dict(portfolio)
+    account_section = portfolio.get('accounts', {})
+    account_rows = account_section.get('rows', [])
+    result['accounts'] = {**account_section, 'rows': [
+        row for row in account_rows if row.get('account_id') == account_id
+    ]}
+    unscoped_legacy = (not portfolio.get('account_verified')
+                       and len(account_rows) == 1
+                       and account_rows[0].get('account_id') == account_id)
+    for name in ('positions', 'working_orders'):
+        section = portfolio.get(name, {})
+        rows = section.get('rows', [])
+        owned = [row for row in rows if row.get('account_id') == account_id
+                 or (not row.get('account_id') and unscoped_legacy)]
+        if len(owned) != len(rows):
+            result[name] = {**section, 'rows': owned, 'state': 'PARTIAL',
+                            'reason': 'PORTFOLIO_ROW_ACCOUNT_UNVERIFIED'}
+    return result
+
+
 def connected_snapshot():
     status = cached_ig_status()
     accounts = []
@@ -128,9 +149,10 @@ def connected_snapshot():
             'daily_pnl': row.get('daily_pnl'),
             'total_pnl': row.get('total_pnl'),
             'valuation_at': row.get('valuation_at'),
-            'retrieved_at': row.get('retrieved_at') or portfolio.get('retrieved_at'),
+            'retrieved_at': (row.get('retrieved_at') or account_section.get('last_successful_at')
+                             or portfolio.get('last_successful_at')),
             'freshness': account_freshness,
-            'portfolio': portfolio,
+            'portfolio': _portfolio_for_account(portfolio, row['account_id']),
         })
     rates = {}
     if any(a.get('account_currency') == 'USD' for a in accounts):

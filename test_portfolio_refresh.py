@@ -1,0 +1,198 @@
+"""Bounded dashboard portfolio admission and browser receipt integration."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from unittest.mock import patch
+
+from flask import Flask, Response
+from werkzeug.serving import make_server
+
+from application.opportunities.ost_data import atomic_json
+from application.portfolio_snapshot import PortfolioSnapshotStore, empty_snapshot, merge_observation
+from application.strategy_radar.viewpoint_collector import ViewPointCollector
+from application.strategy_radar.viewpoint_export_coord import (
+    MANUAL_PORTFOLIO_REASON, PORTFOLIO_QUEUE_LIMIT_SECONDS, next_request,
+)
+from application.strategy_radar.viewpoint_portfolio_requests import (
+    portfolio_refresh_status, request_portfolio_refresh,
+)
+from application.strategy_radar.viewpoint_supervisor import _pending_request_count
+from connected_accounts import _portfolio_for_account
+from connected_portfolio_api import create_connected_blueprint
+from test_portfolio_browser import HTML, ROOT, sync_playwright
+
+
+_AUTH = {"Authorization": "Bearer synthetic-portfolio-operator"}
+_ORIGIN = {**_AUTH, "Origin": "http://localhost"}
+_PATH = "/api/portfolio/accounts/standard-bank/refresh"
+
+
+class PortfolioRefreshTests(unittest.TestCase):
+    def setUp(self):
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.queue = self.root / "runtime/local-swing-data/strategy-radar/viewpoint-requests"
+        self.queue.mkdir(parents=True)
+        self.heartbeat = self.queue / "heartbeat"
+        self.heartbeat.touch()
+        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
+            "state": "PANEL_VERIFIED",
+            "broker_authentication_state": "VIEWPOINT_PANEL_VERIFIED_AT_STARTUP",
+        })
+        environment = patch.dict(os.environ, {"PAPER_CONTROL_TOKEN": "synthetic-portfolio-operator"})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.app = Flask(__name__, static_folder=str(ROOT / "static"))
+        self.app.secret_key = "synthetic-browser-only"
+        self.app.register_blueprint(create_connected_blueprint(lambda: None, root=self.root))
+        self.client = self.app.test_client()
+
+    def test_boundary_and_unavailable_collector(self):
+        self.assertEqual(self.client.post(_PATH, json={}).status_code, 401)
+        self.assertEqual(self.client.post(_PATH, json={}, headers=_AUTH).status_code, 403)
+        self.assertEqual(self.client.post(
+            _PATH, json={}, headers={**_AUTH, "Origin": "https://other.example"}
+        ).status_code, 403)
+        self.assertEqual(self.client.post(_PATH, json={"account": "override"}, headers=_ORIGIN).status_code, 400)
+        self.heartbeat.unlink()
+        response = self.client.post(_PATH, json={}, headers=_ORIGIN)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json["state"], "COLLECTOR_UNAVAILABLE")
+        self.assertEqual(list(self.queue.glob("*.json")), [])
+
+    def test_queue_coalesces_and_protects_receipts(self):
+        first = self.client.post(_PATH, json={}, headers=_ORIGIN)
+        self.assertEqual(first.status_code, 202)
+        ticket = first.json["request_id"]
+        second = self.client.post(_PATH, json={}, headers=_ORIGIN)
+        self.assertEqual(second.json, {"state": "QUEUED", "request_id": ticket, "coalesced": True})
+        request, command, kind = next_request(self.queue)
+        self.assertEqual((request.stem, command["priority_reason"], kind),
+                         (ticket, MANUAL_PORTFOLIO_REASON, "portfolio"))
+        status_url = f"{_PATH}/{ticket}"
+        self.assertEqual(self.client.get(status_url).status_code, 401)
+        self.assertEqual(self.client.get(status_url, headers=_AUTH).json["state"], "QUEUED")
+        atomic_json(request.with_suffix(".result"), {
+            "state": "UNAVAILABLE",
+            "reason": "PORTFOLIO_ACCOUNT_NOT_VERIFIED",
+            "account_id": "never served by this endpoint",
+        })
+        receipt = self.client.get(status_url, headers=_AUTH)
+        self.assertEqual(receipt.json, {
+            "state": "FAILED", "request_id": ticket, "reason": "PORTFOLIO_ACCOUNT_NOT_VERIFIED",
+        })
+        self.assertEqual(receipt.headers["Cache-Control"], "no-store")
+        self.assertEqual(self.client.post(_PATH, json={}, headers=_ORIGIN).status_code, 429)
+
+    def test_automatic_request_can_satisfy_manual_refresh(self):
+        scheduled = self.queue / ("d" * 32 + ".json")
+        command = {
+            "kind": "portfolio", "auto": True, "priority_reason": "MORNING_REPORT",
+            "scheduled_at": datetime.now(timezone.utc).isoformat(),
+        }
+        atomic_json(scheduled, command)
+        response = self.client.post(_PATH, json={}, headers=_ORIGIN)
+        self.assertEqual(response.json["request_id"], scheduled.stem)
+        self.assertTrue(response.json["coalesced"])
+        ViewPointCollector._record_auto_portfolio(self.queue, command, {
+            "state": "AVAILABLE", "accounts": "AVAILABLE", "positions": "PARTIAL",
+        }, request_id=scheduled.stem)
+        scheduled.unlink()
+        receipt = self.client.get(f"{_PATH}/{scheduled.stem}", headers=_AUTH)
+        self.assertEqual(receipt.json["state"], "PARTIAL")
+
+    def test_expired_request_does_not_block_work_or_maintenance(self):
+        now = datetime.now(timezone.utc)
+        expired = self.queue / ("b" * 32 + ".json")
+        atomic_json(expired, {
+            "kind": "portfolio", "priority_reason": MANUAL_PORTFOLIO_REASON,
+            "scheduled_at": (now - timedelta(seconds=PORTFOLIO_QUEUE_LIMIT_SECONDS + 1)).isoformat(),
+        })
+        self.assertEqual(portfolio_refresh_status(self.root, expired.stem, now=now)["state"], "EXPIRED")
+        self.assertIsNone(next_request(self.queue))
+        self.assertEqual(_pending_request_count(self.queue.parent), 0)
+        result = request_portfolio_refresh(self.root, now=now)
+        self.assertEqual(result["state"], "QUEUED")
+        self.assertFalse(expired.exists())
+        self.assertNotEqual(result["request_id"], expired.stem)
+
+    def test_account_projection_rejects_foreign_or_unscoped_rows(self):
+        portfolio = {
+            "account_verified": True, "account_id": "SB-verified",
+            "accounts": {"rows": [{"account_id": "SB-verified"}]},
+            "positions": {"state": "AVAILABLE", "rows": [{"account_id": "SB-foreign"}]},
+            "working_orders": {"state": "AVAILABLE", "rows": [{"order_id": "unknown-owner"}]},
+        }
+        scoped = _portfolio_for_account(portfolio, "SB-verified")
+        for section in ("positions", "working_orders"):
+            self.assertEqual(scoped[section]["state"], "PARTIAL")
+            self.assertEqual(scoped[section]["rows"], [])
+
+    @unittest.skipIf(sync_playwright is None, "Playwright is not installed")
+    def test_click_queues_capture_and_renders_the_new_persisted_snapshot(self):
+        browser_html = HTML.replace('<section id="connected-detail"></section>', '''
+<section id="connected-detail"></section>
+<div id="standard-bank-capture" hidden>
+  <button id="request-portfolio-refresh" type="button" disabled>Refresh Standard Bank portfolio</button>
+  <span id="portfolio-refresh-status" role="status"></span>
+</div>''')
+        self.app.add_url_rule("/", endpoint="portfolio_test",
+                              view_func=lambda: Response(browser_html, mimetype="text/html"))
+        self.app.add_url_rule("/favicon.ico", endpoint="portfolio_test_icon",
+                              view_func=lambda: Response(status=204))
+        server = make_server("127.0.0.1", 0, self.app, threaded=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        snapshot_path = self.root / "snapshot.json"
+        try:
+            with patch("application.portfolio_snapshot.SNAPSHOT_PATH", snapshot_path), patch(
+                    "connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}), sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+                try:
+                    page = browser.new_page(extra_http_headers=_AUTH)
+                    page.goto(f"http://127.0.0.1:{server.server_port}/")
+                    button = page.get_by_role("button", name="Refresh Standard Bank portfolio")
+                    with page.expect_response(lambda response: response.url.endswith(_PATH)
+                                              and response.request.method == "POST") as submitted:
+                        button.click()
+                    self.assertEqual(submitted.value.status, 202)
+                    ticket = submitted.value.json()["request_id"]
+                    page.get_by_text("Standard Bank portfolio capture queued.").wait_for()
+                    self.assertTrue(button.is_disabled())
+                    request, command, kind = next_request(self.queue)
+                    self.assertEqual((request.stem, command["priority_reason"], kind),
+                                     (ticket, MANUAL_PORTFOLIO_REASON, "portfolio"))
+                    now = datetime.now(timezone.utc)
+                    account_id = "SB-1234567890abcdef"
+                    captured = merge_observation(empty_snapshot(now), {
+                        "retrieved_at": now.isoformat(), "connection_state": "AVAILABLE",
+                        "account_id": account_id, "account_verified": True,
+                        "accounts": {"state": "AVAILABLE", "rows": [{
+                            "account_id": account_id, "currency": "ZAR", "available_funds": 321.50,
+                            "retrieved_at": now.isoformat(),
+                        }]},
+                        "positions": {"state": "AVAILABLE", "rows": []},
+                        "working_orders": {"state": "AVAILABLE", "rows": []},
+                    }, attempted_at=now)
+                    PortfolioSnapshotStore(snapshot_path).write(captured)
+                    atomic_json(request.with_suffix(".result"), {
+                        "state": "AVAILABLE", "accounts": "AVAILABLE",
+                        "positions": "AVAILABLE", "working_orders": "AVAILABLE",
+                    })
+                    page.get_by_text("Standard Bank portfolio captured.", exact=True).wait_for()
+                    details = page.locator("#connected-detail")
+                    details.get_by_text("No open positions (complete broker observation).").wait_for()
+                    self.assertIn("ZAR 321,50", details.inner_text())
+                    self.assertIn("Last successful update", details.inner_text())
+                    self.assertTrue(button.is_enabled())
+                finally:
+                    browser.close()
+        finally:
+            server.shutdown()
+            thread.join(timeout=10)
+            server.server_close()

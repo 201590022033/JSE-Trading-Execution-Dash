@@ -1,10 +1,93 @@
 /* Broker cash is a display aggregate. This journal never places orders. */
 let connected=null, selectedAccount=null, entryId=crypto.randomUUID(), accountsBusy=false, accountsRefreshPending=false;
+let portfolioCaptureBusy=false;
+const portfolioCaptureUrl='/api/portfolio/accounts/standard-bank/refresh';
+const portfolioCaptureMessages={
+  PORTFOLIO_CONTROL_UNAVAILABLE:'The collector could not find the ViewPoint Portfolio button.',
+  PORTFOLIO_PANEL_UNAVAILABLE:'The collector could not open the ViewPoint Portfolio panel.',
+  PORTFOLIO_TARGET_NOT_CONFIGURED:'The designated ViewPoint portfolio is not configured.',
+  PORTFOLIO_TARGET_INVALID:'The designated ViewPoint portfolio configuration could not be read.',
+  PORTFOLIO_ACCOUNT_NOT_VERIFIED:'The collector could not verify the designated ViewPoint portfolio.',
+  PORTFOLIO_ROW_ACCOUNT_UNVERIFIED:'Some rows could not be attributed to this account.',
+  PORTFOLIO_WORKSHEET_RESTORE_FAILED:'The collector could not restore the original ViewPoint worksheet.',
+  PORTFOLIO_LAYOUT_UNSUPPORTED:'The collector could not read the ViewPoint Portfolio panel.',
+  PORTFOLIO_READ_FAILED:'The ViewPoint portfolio read failed.',
+  AUTHENTICATION_REQUIRED:'The ViewPoint session requires authentication.',
+  SNAPSHOT_INVALID:'The saved portfolio snapshot could not be read.'
+};
+const portfolioMessage=reason=>typeof reason==='string'?(portfolioCaptureMessages[reason]||reason.replaceAll('_',' ').toLowerCase()):'';
 const cashLabel=(value,currency)=>Number.isFinite(value)?`${currency} ${num(value)}`:'Unavailable';
 const portfolioField=(value,currency)=>Number.isFinite(value)?cashLabel(value,currency):'Unavailable';
 const tableCell=value=>`<td>${esc(value==null||value===''?'Unavailable':value)}</td>`;
 const pnlCell=(value,currency)=>`<td style="color:${Number.isFinite(value)?value<0?'#B3402F':'#1E7B4F':'#5B6478'}">${esc(portfolioField(value,currency))}</td>`;
 const metricValue=(label,value,currency)=>label.includes('P&amp;L')&&Number.isFinite(value)?`${value>0?'+':''}${cashLabel(value,currency)}`:portfolioField(value,currency);
+function portfolioSectionEmpty(section, label) {
+  if(section?.state==='AVAILABLE'&&section.freshness==='FRESH'){
+    return `<p>No ${label} (complete broker observation).</p>`;
+  }
+  if(section?.last_successful_at&&section.freshness==='STALE'){
+    return `<p class="unavailable">Current ${label} are unverified. Last successful section read ${esc(when(section.last_successful_at))}.</p>`;
+  }
+  return `<p class="unavailable">Current ${label} could not be verified${section?.reason?' · '+esc(portfolioMessage(section.reason)):''}.</p>`;
+}
+function portfolioPrice(position, field) {
+  const value=position[field];
+  if(!Number.isFinite(value))return 'Unavailable';
+  if(position.price_unit)return `${num(value)} ${position.price_unit}`;
+  return position.currency?cashLabel(value,position.currency):num(value);
+}
+function bankSnapshotStatus(portfolio) {
+  if(!portfolio)return '';
+  const last=portfolio.last_successful_at;
+  const valuation=portfolio.accounts?.rows?.[0]?.valuation_at;
+  const attempted=portfolio.last_attempted_at;
+  const status=portfolio.freshness||'UNAVAILABLE';
+  const issue=portfolioMessage(portfolio.reason);
+  return `<p>Source ${esc(portfolio.source||'Standard Bank ViewPoint')} · ${esc(status)} · Last successful update ${last?esc(when(last)):'Unavailable'}${valuation?' · Broker valuation '+esc(when(valuation)):''}${attempted?' · Last attempt '+esc(when(attempted)):''}</p>${issue?`<p class="unavailable">${esc(issue)}${portfolio.reason?' ('+esc(portfolio.reason)+')':''}</p>`:''}`;
+}
+function renderPortfolioCaptureControl() {
+  const control=$('#standard-bank-capture');
+  if(!control||!connected)return;
+  const account=connected.accounts.find(item=>item.key===selectedAccount);
+  const show=(selectedAccount==='standard-bank'||account?.broker==='Standard Bank')&&connected.control_access;
+  control.hidden=!show;
+  $('#request-portfolio-refresh').disabled=!show||portfolioCaptureBusy;
+}
+async function requestPortfolioCapture() {
+  if(portfolioCaptureBusy)return;
+  const status=$('#portfolio-refresh-status');
+  portfolioCaptureBusy=true;
+  renderPortfolioCaptureControl();
+  status.textContent='Requesting a read-only capture from the ViewPoint collector…';
+  try{
+    const queued=await post(portfolioCaptureUrl,{});
+    status.textContent=queued.coalesced?'A portfolio capture is already queued.':'Standard Bank portfolio capture queued.';
+    const deadline=Date.now()+182000;
+    while(Date.now()<deadline){
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      const receipt=await api(`${portfolioCaptureUrl}/${encodeURIComponent(queued.request_id)}`);
+      if(receipt.state==='QUEUED')continue;
+      const messages={
+        CAPTURED:'Standard Bank portfolio captured.',
+        PARTIAL:'Portfolio captured with unavailable sections. Check the section status below.',
+        FAILED:'Portfolio capture failed.',
+        EXPIRED:'The collector did not return a receipt within the capture window.',
+        NOT_FOUND:'The capture receipt is no longer available.'
+      };
+      const detail=portfolioMessage(receipt.reason);
+      status.textContent=`${messages[receipt.state]||'Portfolio capture status is unavailable.'}${detail?' '+detail:''}`;
+      await refreshConnected();
+      return;
+    }
+    status.textContent='The collector did not return a receipt within the wait window. The saved snapshot may still refresh.';
+    await refreshConnected();
+  }catch(error){
+    status.textContent=error.message;
+  }finally{
+    portfolioCaptureBusy=false;
+    renderPortfolioCaptureControl();
+  }
+}
 function chooseAccount(key) {
   selectedAccount=key;
   $('#journal-close').hidden=true;
@@ -13,6 +96,7 @@ function chooseAccount(key) {
 }
 function renderConnected() {
   if(!connected)return;
+  renderPortfolioCaptureControl();
   $('#paper-unlock').hidden=!!connected.control_access;
   $('#connected-totals').innerHTML=['DEMO','LIVE'].map(mode=>{
     const group=connected.groups[mode];
@@ -27,12 +111,28 @@ function renderConnected() {
   const a=connected.accounts.find(x=>x.key===selectedAccount);
   const isStandardBank=a?.broker==='Standard Bank';
   const standard=isStandardBank?a.portfolio:null;
-  const rows=(standard?.positions?.rows)||[];
-  const positionFreshness=standard?.positions?.freshness||standard?.freshness;
-  const actualPositions=rows.length?`${standard.positions.state!=='AVAILABLE'||positionFreshness==='STALE'?'<p class="unavailable">Last-known positions; current position collection is incomplete or stale.</p>':''}<table class="portfolio-table"><thead><tr>${['Instrument / contract','Type','Direction','Quantity','Entry','Current','P&amp;L','Stop','Target','Status'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(p=>`<tr>${tableCell([p.instrument_id||p.instrument_name,p.contract_id,p.contract_expiry].filter(Boolean).join(' · '))}${tableCell(p.instrument_type)}${tableCell(p.direction)}${tableCell(p.quantity)}${tableCell(Number.isFinite(p.entry_price)?`${p.currency||a.account_currency||''} ${num(p.entry_price)}${p.price_unit?` ${p.price_unit}`:''}`:'Unavailable')}${tableCell(Number.isFinite(p.current_price)?`${p.currency||a.account_currency||''} ${num(p.current_price)}${p.price_unit?` ${p.price_unit}`:''}`:'Unavailable')}${pnlCell(p.unrealised_pnl,p.currency||a.account_currency)}${tableCell('Not reported')}${tableCell('Not reported')}${tableCell(p.status||'Unknown')}</tr>`).join('')}</tbody></table>`:
-    standard?.positions?.state==='AVAILABLE'?'<p>No open positions (complete broker observation).</p>':`<p class="unavailable">Open positions ${esc(standard?.positions?.reason||'not collected')}.</p>`;
-  const orderRows=(standard?.working_orders?.rows)||[];
-  const working=orderRows.length?`${standard.working_orders.state!=='AVAILABLE'||standard.working_orders.freshness==='STALE'?'<p class="unavailable">Last-known working orders; current order collection is incomplete or stale.</p>':''}<ul>${orderRows.map(o=>`<li>${esc(o.instrument_id||o.instrument_name||'Instrument unavailable')} · ${esc(o.order_type||'Order')} · ${esc(o.direction||'Direction unavailable')} · qty ${esc(o.quantity==null?'Unavailable':o.quantity)} · ${esc(o.status||'Status unavailable')} · trigger ${esc(portfolioField(o.trigger_price,a.account_currency))} · limit ${esc(portfolioField(o.limit_price,a.account_currency))}</li>`).join('')}</ul>`:standard?.working_orders?.state==='AVAILABLE'?'<p>No working orders (complete broker observation).</p>':`<p class="unavailable">Working orders ${esc(standard?.working_orders?.reason||'not collected')}.</p>`;
+  const positionSection=standard?.positions;
+  const positions=positionSection?.rows||[];
+  const positionWarning=positions.length&&(positionSection.state!=='AVAILABLE'||positionSection.freshness!=='FRESH')
+    ? '<p class="unavailable">Last-known positions; current position collection is incomplete or stale.</p>' : '';
+  const positionHeadings=['Instrument / contract','Type','Direction','Quantity','Entry','Current','Unrealised P&amp;L','Realised P&amp;L','Status'];
+  const actualPositions=positions.length?`${positionWarning}<div class="table-scroll"><table class="portfolio-table">
+    <thead><tr>${positionHeadings.map(label=>`<th>${label}</th>`).join('')}</tr></thead><tbody>
+    ${positions.map(position=>`<tr>${tableCell([position.instrument_id||position.instrument_name,position.contract_id,position.contract_expiry].filter(Boolean).join(' ? '))}
+    ${tableCell(position.instrument_type)}${tableCell(position.direction)}${tableCell(position.quantity)}
+    ${tableCell(portfolioPrice(position,'entry_price'))}${tableCell(portfolioPrice(position,'current_price'))}
+    ${pnlCell(position.unrealised_pnl,position.currency||a.account_currency)}${pnlCell(position.realised_pnl,position.currency||a.account_currency)}
+    ${tableCell(position.status||'Unknown')}</tr>`).join('')}</tbody></table></div>`:
+    portfolioSectionEmpty(positionSection,'open positions');
+  const orders=standard?.working_orders;
+  const orderRows=orders?.rows||[];
+  const orderWarning=orderRows.length&&(orders.state!=='AVAILABLE'||orders.freshness!=='FRESH')
+    ? '<p class="unavailable">Last-known working orders; current order collection is incomplete or stale.</p>' : '';
+  const working=orderRows.length?`${orderWarning}<ul>${orderRows.map(order=>
+    `<li>${esc(order.instrument_id||order.instrument_name||'Instrument unavailable')} ? ${esc(order.order_type||'Order')}
+     ? ${esc(order.direction||'Direction unavailable')} ? qty ${esc(order.quantity??'Unavailable')} ? ${esc(order.status||'Status unavailable')}
+     ? trigger ${esc(portfolioField(order.trigger_price,a.account_currency))} ? limit ${esc(portfolioField(order.limit_price,a.account_currency))}</li>`).join('')}</ul>`:
+    portfolioSectionEmpty(orders,'working orders');
   const metricFields=[
     ['Total portfolio value',a?.total_portfolio_value],['Account balance',a?.balance],
     ['Account equity',a?.account_equity],['Cash balance',a?.cash_balance],
@@ -42,7 +142,36 @@ function renderConnected() {
     ['Unrealised P&amp;L',a?.unrealised_pnl],['Realised P&amp;L',a?.realised_pnl],
     ['Daily P&amp;L',a?.daily_pnl],['Total P&amp;L',a?.total_pnl]
   ];
-  const details=a?`<h3>${esc(a.broker)} ${esc(a.environment)} · ${esc(a.account_name || a.account_type || 'Account')} · …${esc(a.account_id.slice(-3))}</h3>${isStandardBank?`<div class="portfolio-metrics">${metricFields.map(([label,value])=>`<div><span>${label}</span><h2 style="color:${label.includes('P&amp;L')&&Number.isFinite(value)?value<0?'#B3402F':'#1E7B4F':'inherit'}">${esc(metricValue(label,value,a.account_currency))}</h2></div>`).join('')}</div><p>Source: ${esc(standard?.source||a.broker)} · Retrieved ${esc(when(a.retrieved_at))} · ${esc(a.freshness||a.state)}${a.valuation_at?` · Broker valuation ${esc(when(a.valuation_at))}`:''}</p>${standard?.accounts?.state&&standard.accounts.state!=='AVAILABLE'?`<p class="unavailable">Account information ${esc(standard.accounts.state.toLowerCase())}${standard.accounts.reason?`: ${esc(standard.accounts.reason)}`:''}.</p>`:''}${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}<h4>Broker-reported open positions</h4>${actualPositions}<h4>Broker-reported working orders</h4>${working}`:`<div class="portfolio-metrics"><div><span>Broker available funds</span><h2>${esc(cashLabel(a.available_funds,a.account_currency))}</h2></div><div><span>Broker balance (not equity)</span><h2>${esc(cashLabel(a.balance,a.account_currency))}</h2></div><div><span>Indicative rand equivalent</span><h2>${esc(cashLabel(a.cash_zar,'ZAR'))}</h2></div></div><p>Account read: ${esc(when(a.retrieved_at))} · ${esc(a.state)}</p>${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} · ${esc(a.conversion.source)} · ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion.</p>`:''}${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}`}`:`<h3>${selectedAccount==='standard-bank'?'Standard Bank portfolio unavailable':'IG account unavailable'}</h3><p>No balance is assumed. ${esc(sb?.reason||'No successful broker snapshot is available.')}</p>`;
+  let details;
+  if(isStandardBank){
+    const accountState=standard?.accounts;
+    const metrics=metricFields.map(([label,value])=>{
+      const colour=label.includes('P&amp;L')&&Number.isFinite(value)?(value<0?'#B3402F':'#1E7B4F'):'inherit';
+      return `<div><span>${label}</span><h2 style="color:${colour}">${esc(metricValue(label,value,a.account_currency))}</h2></div>`;
+    }).join('');
+    const accountWarning=accountState?.state!=='AVAILABLE'||accountState?.freshness!=='FRESH';
+    details=`<h3>Standard Bank ? LIVE ? ${esc(a.account_name||a.account_type||'Portfolio')} ? ?${esc(a.account_id.slice(-3))}</h3>
+      ${bankSnapshotStatus(standard)}
+      ${accountWarning?`<p class="unavailable">Account values are ${esc((accountState?.freshness||a.freshness||'unavailable').toLowerCase())}. Last successful account read ${esc(when(accountState?.last_successful_at||a.retrieved_at))}.</p>`:''}
+      <div class="portfolio-metrics">${metrics}</div>
+      <h4>Broker-reported open positions</h4>${actualPositions}
+      <h4>Broker-reported working orders</h4>${working}`;
+  }else if(a){
+    details=`<h3>${esc(a.broker)} ${esc(a.environment)} ? ${esc(a.account_name||a.account_type||'Account')} ? ?${esc(a.account_id.slice(-3))}</h3>
+      <div class="portfolio-metrics"><div><span>Broker available funds</span><h2>${esc(cashLabel(a.available_funds,a.account_currency))}</h2></div>
+      <div><span>Broker balance (not equity)</span><h2>${esc(cashLabel(a.balance,a.account_currency))}</h2></div>
+      <div><span>Indicative rand equivalent</span><h2>${esc(cashLabel(a.cash_zar,'ZAR'))}</h2></div></div>
+      <p>Account read ${esc(when(a.retrieved_at))} ? ${esc(a.state)}</p>
+      ${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} ? ${esc(a.conversion.source)} ? ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion.</p>`:''}
+      ${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}`;
+  }else if(selectedAccount==='standard-bank'){
+    const snapshot=connected.portfolio_snapshot;
+    details=`<h3>Standard Bank portfolio unavailable</h3>${bankSnapshotStatus(snapshot)}
+      ${snapshot?'':`<p>${esc(portfolioMessage(sb?.reason)||'No successful broker snapshot is available.')}</p>`}
+      ${connected.control_access?'':'<p>Unlock the portfolio to view protected account details and request a capture.</p>'}`;
+  }else{
+    details='<h3>IG Demo account unavailable</h3>';
+  }
   $('#connected-detail').innerHTML=details;
   const usable=!!a&&a.environment==='DEMO'&&a.state==='AVAILABLE'&&connected.control_access;
   $('#journal-entry').querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=!usable);
@@ -66,7 +195,7 @@ async function refreshConnected() {
 async function refreshJournal() {
   const key=selectedAccount;
   $('#journal-review').textContent='';
-  if(!connected?.control_access||!connected.accounts.some(a=>a.key===key))return;
+  if(!connected?.control_access||!connected.accounts.some(a=>a.key===key&&a.environment==='DEMO'))return;
   try {
     const review=await api(`/api/portfolio/accounts/${key}/trades`);
     if(key!==selectedAccount)return;
@@ -121,6 +250,7 @@ $('#journal-close').onsubmit=async e=>{
 };
 $('#cancel-journal-close').onclick=()=>$('#journal-close').hidden=true;
 $('#refresh-connected').onclick=refreshConnected;
+$('#request-portfolio-refresh')?.addEventListener('click',requestPortfolioCapture);
 window.addEventListener('portfolio-auth-changed',refreshConnected);
 window.addEventListener('paper-trade-prefill',event=>prefillPaperTrade(event.detail));
 refreshConnected();

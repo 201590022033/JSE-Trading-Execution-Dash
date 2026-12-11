@@ -1,23 +1,70 @@
 """Connected account display and authenticated manual journal; no order routes."""
+from pathlib import Path
 import re
 from flask import Blueprint, jsonify, request
+from application.dashboard_control import DashboardControl
 from application.opportunities.operator_api import has_access
+from application.strategy_radar.viewpoint_portfolio_requests import (
+    portfolio_refresh_status, request_portfolio_refresh,
+)
 from connected_accounts import connected_snapshot
 from manual_demo_journal import ManualDemoJournal
 
 
-def create_connected_blueprint(factory, provider=connected_snapshot):
+_CAPTURE_ERRORS = {
+    'AUTHENTICATION_REQUIRED': (409, 'The ViewPoint session requires authentication.'),
+    'COLLECTOR_MAINTENANCE': (409, 'The ViewPoint collector is being serviced.'),
+    'COLLECTOR_UNAVAILABLE': (409, 'The existing ViewPoint collector has no verified running session.'),
+    'COLLECTOR_BUSY': (503, 'The ViewPoint request queue is temporarily busy.'),
+    'RATE_LIMITED': (429, 'A manual portfolio capture was requested recently. Wait 30 seconds before retrying.'),
+}
+
+
+def create_connected_blueprint(factory, provider=connected_snapshot, *, root=None):
     bp = Blueprint('connected_portfolio', __name__)
+    root = Path(root) if root is not None else Path(__file__).resolve().parent
 
     @bp.get('/api/portfolio/accounts')
     def accounts():
         result = provider()
         # Future real-account adapters must not expose financial data anonymously.
-        if not has_access():
+        access = has_access()
+        if not access:
             result = {**result, 'accounts': [a for a in result['accounts'] if a['environment'] == 'DEMO'],
                       'groups': {k: v for k, v in result['groups'].items() if k == 'DEMO'}}
             result.pop('portfolio_snapshot', None)
-        return jsonify(**result, control_access=has_access())
+        response = jsonify(**result, control_access=access)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @bp.post('/api/portfolio/accounts/standard-bank/refresh')
+    def refresh_standard_bank_portfolio():
+        if not has_access():
+            return jsonify(error='Unlock the portfolio with your portfolio access key.'), 401
+        if not DashboardControl._same_origin_browser_request():
+            return jsonify(error='The capture must be requested from the local dashboard.'), 403
+        if request.get_json(silent=True) != {}:
+            return jsonify(error='The portfolio capture takes no broker inputs.'), 400
+        result = request_portfolio_refresh(root)
+        if result['state'] == 'QUEUED':
+            status = 202
+        else:
+            status, error = _CAPTURE_ERRORS[result['state']]
+            result['error'] = error
+        response = jsonify(result)
+        response.headers['Cache-Control'] = 'no-store'
+        return response, status
+
+    @bp.get('/api/portfolio/accounts/standard-bank/refresh/<request_id>')
+    def standard_bank_portfolio_refresh_status(request_id):
+        if not has_access():
+            return jsonify(error='Unlock the portfolio with your portfolio access key.'), 401
+        if not DashboardControl._local_browser_request():
+            return jsonify(error='Local dashboard access required.'), 403
+        result = portfolio_refresh_status(root, request_id)
+        response = jsonify(result)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @bp.route('/api/portfolio/accounts/<key>/trades', methods=['GET', 'POST'])
     @bp.post('/api/portfolio/accounts/<key>/trades/<trade_id>/close')
