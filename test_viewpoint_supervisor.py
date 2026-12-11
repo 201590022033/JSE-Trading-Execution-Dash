@@ -4,6 +4,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import unittest
 
 from application.strategy_radar import viewpoint_supervisor
@@ -39,6 +40,39 @@ class ViewPointSupervisorStatusTests(unittest.TestCase):
 
     def test_missing_result_is_not_treated_as_failure(self):
         self.assertEqual(viewpoint_supervisor.supervisor_exit_code({}), 0)
+
+
+class EdgeProcessProbeTests(unittest.TestCase):
+    def run_probe(self, stdout, returncode=0):
+        completed = subprocess.CompletedProcess(
+            args=['powershell.exe'], returncode=returncode,
+            stdout=stdout, stderr='')
+        with (
+            patch.object(viewpoint_supervisor.os, 'name', 'nt'),
+            patch.object(viewpoint_supervisor.shutil, 'which', return_value='powershell.exe'),
+            patch.object(viewpoint_supervisor.subprocess, 'run', return_value=completed) as run,
+        ):
+            state = viewpoint_supervisor._browser_process_state_for_profile(
+                'collector-profile')
+        return state, run
+
+    def test_probe_accepts_only_compact_classification_output(self):
+        for expected in ('DEDICATED_PROFILE_IN_USE', 'BROKER_SESSION_UNCERTAIN',
+                         'UNRELATED_EDGE_PRESENT', 'NONE'):
+            with self.subTest(expected=expected):
+                state, run = self.run_probe(expected + '\r\n')
+                self.assertEqual(state, expected)
+                self.assertNotIn('ConvertTo-Json', run.call_args.args[0][-1])
+                self.assertIn(
+                    'JSE_VIEWPOINT_EDGE_PROFILE_PATH', run.call_args.kwargs['env'])
+
+    def test_probe_fails_closed_on_unexpected_process_output(self):
+        with self.assertRaisesRegex(ValueError, 'invalid state'):
+            self.run_probe('process_id,command_line,window_title')
+
+    def test_probe_failure_remains_closed(self):
+        with self.assertRaisesRegex(RuntimeError, 'EDGE_PROCESS_PROBE_FAILED'):
+            self.run_probe('', returncode=1)
 
 
 class FailedCollectorRecoveryTests(unittest.TestCase):

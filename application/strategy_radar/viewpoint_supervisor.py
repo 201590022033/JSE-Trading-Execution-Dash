@@ -182,32 +182,64 @@ def _browser_process_state_for_profile(profile):
     powershell = shutil.which('powershell.exe')
     if not powershell:
         raise OSError('POWERSHELL_UNAVAILABLE')
-    script = (
-        "$ErrorActionPreference = 'Stop'; "
-        "$titles = @{}; "
-        "Get-Process -Name msedge -ErrorAction SilentlyContinue | "
-        "ForEach-Object { if ($_.MainWindowTitle) { "
-        "$titles[[string]$_.Id] = $_.MainWindowTitle } }; "
-        "$items = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | "
-        "ForEach-Object { [pscustomobject]@{ process_id=$_.ProcessId; "
-        "command_line=$_.CommandLine; "
-        "window_title=$titles[[string]$_.ProcessId] } }); "
-        "ConvertTo-Json -InputObject $items -Compress"
-    )
+    script = r'''
+$ErrorActionPreference = 'Stop'
+$profile = [System.IO.Path]::GetFullPath($env:JSE_VIEWPOINT_EDGE_PROFILE_PATH).TrimEnd([char]'\')
+$titles = @{}
+Get-Process -Name msedge -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.MainWindowTitle) { $titles[[string]$_.Id] = $_.MainWindowTitle }
+}
+$profileInUse = $false
+$brokerSession = $false
+$processCount = 0
+$profilePattern = '--user-data-dir(?:=|\s+)(?:"([^"]+)"|(\S+))'
+Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | ForEach-Object {
+    $processCount = $processCount + 1
+    $commandLine = $_.CommandLine
+    if ($commandLine) {
+        foreach ($match in [regex]::Matches(
+                $commandLine, $profilePattern,
+                [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
+            $processProfile = $match.Groups[1].Value
+            if (-not $processProfile) { $processProfile = $match.Groups[2].Value }
+            try {
+                $resolvedProfile = [System.IO.Path]::GetFullPath($processProfile).TrimEnd([char]'\')
+                if ([string]::Equals($resolvedProfile, $profile,
+                        [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $profileInUse = $true
+                }
+            } catch { }
+        }
+        if ($commandLine -match 'viewpoint\.iress\.co\.za|securities\.standardbank\.co\.za') {
+            $brokerSession = $true
+        }
+    }
+    $title = $titles[[string]$_.ProcessId]
+    if ($title -and $title -match 'viewpoint|online trading|standard bank ost') {
+        $brokerSession = $true
+    }
+}
+if ($profileInUse) { 'DEDICATED_PROFILE_IN_USE' }
+elseif ($brokerSession) { 'BROKER_SESSION_UNCERTAIN' }
+elseif ($processCount -gt 0) { 'UNRELATED_EDGE_PRESENT' }
+else { 'NONE' }
+'''
+    environment = os.environ.copy()
+    environment['JSE_VIEWPOINT_EDGE_PROFILE_PATH'] = os.path.abspath(os.fspath(profile))
     result = subprocess.run(
         [powershell, '-NoProfile', '-Command', script],
         stdin=subprocess.DEVNULL, capture_output=True, text=True,
         encoding='utf-8', errors='replace', timeout=10, check=False,
+        env=environment,
     )
     if result.returncode:
         raise RuntimeError('EDGE_PROCESS_PROBE_FAILED')
     output = result.stdout.strip()
-    processes = json.loads(output) if output else []
-    if isinstance(processes, dict):
-        processes = [processes]
-    if not isinstance(processes, list):
-        raise ValueError('Edge process probe returned an invalid shape')
-    return _browser_process_state(profile, processes)
+    if output not in {
+            'DEDICATED_PROFILE_IN_USE', 'BROKER_SESSION_UNCERTAIN',
+            'UNRELATED_EDGE_PRESENT', 'NONE'}:
+        raise ValueError('Edge process probe returned an invalid state')
+    return output
 
 
 def _collector_process_identity(process_id):
