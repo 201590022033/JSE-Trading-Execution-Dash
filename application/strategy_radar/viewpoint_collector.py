@@ -220,6 +220,32 @@ def _clear_security_search(field):
         raise ValueError('ViewPoint security search did not clear')
 
 
+def _select_exact_security_result(search, symbol):
+    """Wait for one exact result before clicking it; never accept a partial match."""
+    results = search.get_by_role('list', name='Results')
+    item = results.get_by_text(symbol, exact=True)
+    if item.count() != 1:
+        raise ValueError('ViewPoint exact security result is missing or ambiguous')
+    item.wait_for(state='visible', timeout=10000)
+    _activate(item, timeout_ms=5000)
+    return item
+
+
+def _wait_for_selected_security(search, result, selected_symbol):
+    """Allow one exact-result retry only while the search dialog is still open."""
+    from playwright.sync_api import TimeoutError
+
+    try:
+        selected_symbol.wait_for(state='visible', timeout=5000)
+        return
+    except TimeoutError:
+        pass
+    if (search.is_visible() and result.count() == 1
+            and result.is_visible()):
+        result.click(timeout=5000, no_wait_after=True)
+    selected_symbol.wait_for(state='visible', timeout=25000)
+
+
 def _original_worksheet(page, tabs, folder):
     tab_list = tabs.locator('[role="tab"]')
     for selector in ('[role="tab"][aria-selected="true"]',
@@ -345,12 +371,21 @@ def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
         field = search.get_by_role('combobox', name='Input Search Text')
         _step('clear security search', lambda: _clear_security_search(field))
         _step('type security symbol', lambda: field.press_sequentially(symbol))
-        _step('select exact security', lambda: _activate(search.get_by_role('list', name='Results').get_by_text(symbol, exact=True)))
+        if futures:
+            result = _step('select exact security', lambda: _select_exact_security_result(search, symbol))
+        else:
+            _step('select exact security', lambda: _activate(
+                search.get_by_role('list', name='Results').get_by_text(
+                    symbol, exact=True)))
         selected_symbol = root.get_by_role('img', name=re.compile(
             r'candle chart displays price over time for symbol ' + re.escape(symbol) + r'\b'))
         selection_timeout_ms = 30000 if futures else 15000
-        _step('verify selected security', lambda: selected_symbol.wait_for(
-            state='visible', timeout=selection_timeout_ms))
+        if futures:
+            _step('verify selected security', lambda: _wait_for_selected_security(
+                search, result, selected_symbol))
+        else:
+            _step('verify selected security', lambda: selected_symbol.wait_for(
+                state='visible', timeout=selection_timeout_ms))
         if futures:
             _step('open periodicity menu', lambda: _activate(
                 root.get_by_role('button', name='Periodicity', exact=True)))

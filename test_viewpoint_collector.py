@@ -648,6 +648,7 @@ class ViewPointCollectorTests(unittest.TestCase):
                     self.value += text
 
             field, results, result_item = SearchInput(), MagicMock(), MagicMock()
+            result_item.count.return_value = 1
             search.get_by_role.side_effect = lambda role, **kwargs: {
                 'combobox': field, 'list': results,
             }[role]
@@ -685,11 +686,54 @@ class ViewPointCollectorTests(unittest.TestCase):
 
             self.assertEqual(field.keys, ['Control+A', 'Backspace'])
             self.assertEqual(field.value, 'ALSIMN-DEC26.EDM')
+            result_item.wait_for.assert_called_once_with(state='visible', timeout=10000)
+            result_item.click.assert_called_once_with(
+                no_wait_after=True, timeout=5000)
             periodicity.click.assert_called_once_with(no_wait_after=True)
             thirty_minutes.click.assert_called_once_with(no_wait_after=True)
             self.assertEqual(chart.wait_for.call_count, 2)
-            self.assertEqual(chart.wait_for.call_args_list[0].kwargs['timeout'], 30000)
+            self.assertEqual(chart.wait_for.call_args_list[0].kwargs['timeout'], 5000)
             self.assertEqual(chart.wait_for.call_args_list[1].kwargs['timeout'], 15000)
+
+    def test_futures_selection_retries_same_exact_result_once_if_dialog_stays_open(self):
+        search, result, chart = MagicMock(), MagicMock(), MagicMock()
+        search.is_visible.return_value = True
+        result.count.return_value = 1
+        result.is_visible.return_value = True
+        chart.wait_for.side_effect = [
+            PlaywrightTimeoutError('chart has not changed yet'), None,
+        ]
+
+        collector._wait_for_selected_security(search, result, chart)
+
+        result.click.assert_called_once_with(timeout=5000, no_wait_after=True)
+        self.assertEqual(chart.wait_for.call_args_list[0].kwargs['timeout'], 5000)
+        self.assertEqual(chart.wait_for.call_args_list[1].kwargs['timeout'], 25000)
+
+    def test_futures_selection_fails_closed_for_ambiguous_exact_results(self):
+        search, results, item = MagicMock(), MagicMock(), MagicMock()
+        item.count.return_value = 2
+        search.get_by_role.return_value = results
+        results.get_by_text.return_value = item
+
+        with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+            collector._select_exact_security_result(search, 'ALSIMN-DEC26.EDM')
+
+        item.wait_for.assert_not_called()
+        item.click.assert_not_called()
+
+    def test_futures_selection_does_not_click_again_after_search_dialog_closes(self):
+        search, result, chart = MagicMock(), MagicMock(), MagicMock()
+        search.is_visible.return_value = False
+        result.count.return_value = 1
+        chart.wait_for.side_effect = [
+            PlaywrightTimeoutError('chart is loading'), None,
+        ]
+
+        collector._wait_for_selected_security(search, result, chart)
+
+        result.click.assert_not_called()
+        self.assertEqual(chart.wait_for.call_args_list[1].kwargs['timeout'], 25000)
 
     def test_delayed_volume_header_does_not_toggle_enabled_columns(self):
         page = self.export_page()
