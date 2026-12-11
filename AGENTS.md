@@ -1,3 +1,11 @@
+## Single operational checkout — 11 December 2026
+
+Use `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash` on
+`master` as the single checkout for Project B implementation and operation.
+Do not create a linked development or release worktree without a new owner
+instruction. References to separate checkouts in older handoffs are historical.
+Keep test stores and generated evidence isolated from operational runtime data.
+
 ## Project B operational ownership and release workflow — 10 December 2026
 
 The 10 December owner GO authorizes this takeover's selective integration and
@@ -9,11 +17,9 @@ ends repeated login, CSV, recapture, and historical acceptance requests.
 
 - Operational authority: `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash`,
   branch `master`, loopback port 5000, `SHADOW`, PostgreSQL `localhost:5433/trading`.
-- Isolated development authority: the existing
-  `C:\Users\Deon\Documents\GitHub\JSE-Trading-Execution-Dash-dev` worktree.
-  Use it as the sole designated Project B development workspace. Start new
-  implementation from the reviewed `origin/master` tip and preserve existing
-  branch and worktree history before selecting changes.
+- Review the current `origin/master` tip and the local worktree before
+  beginning implementation. Preserve existing work and record the rollback
+  revision before applying a release.
 - Review exact file and commit differences for every candidate. Do not merge
   historical branches wholesale. Keep credentials, profiles, runtime databases,
   broker exports, private snapshots, and logs out of commits.
