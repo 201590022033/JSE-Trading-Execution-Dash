@@ -189,6 +189,20 @@ def _open_ost_login_page(page, *, timeout_ms=15000):
     return 'AUTHENTICATION_PENDING'
 
 
+def _open_viewpoint_page(page, *, timeout_ms=15000):
+    """Navigate to ViewPoint at commit, without waiting for its full DOM load."""
+    from playwright.sync_api import TimeoutError
+
+    try:
+        page.goto(VIEWPOINT, wait_until='commit', timeout=timeout_ms)
+    except TimeoutError:
+        if page.is_closed():
+            raise
+        if _safe_browser_page_host(page) != 'viewpoint.iress.co.za':
+            raise
+    return 'VIEWPOINT_NAVIGATION_PENDING'
+
+
 
 def _activate(locator, *, key='Enter', timeout_ms=None):
     """Use the normal control, with keyboard activation if pointer input times out."""
@@ -1361,7 +1375,7 @@ def setup():
                                         else 'OST_LAUNCHER_NOT_VERIFIED'
                                     )
                             else:
-                                page.goto(VIEWPOINT, wait_until='domcontentloaded', timeout=15000)
+                                _open_viewpoint_page(page)
                                 tabs = page.locator('#worksheetTabs')
                                 tabs.wait_for(state='visible', timeout=8000)
                             if (tabs is not None and tabs.count() == 1

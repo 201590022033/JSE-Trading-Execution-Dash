@@ -76,6 +76,27 @@ class ViewPointCollectorTests(unittest.TestCase):
         with self.assertRaises(PlaywrightTimeoutError):
             collector._open_ost_login_page(page)
 
+    def test_viewpoint_navigation_timeout_keeps_committed_page_open(self):
+        page = MagicMock()
+        page.goto.side_effect = PlaywrightTimeoutError('DOM did not finish')
+        page.is_closed.return_value = False
+        page.url = 'https://viewpoint.iress.co.za/st/'
+
+        state = collector._open_viewpoint_page(page)
+
+        self.assertEqual(state, 'VIEWPOINT_NAVIGATION_PENDING')
+        page.goto.assert_called_once_with(
+            collector.VIEWPOINT, wait_until='commit', timeout=15000)
+
+    def test_viewpoint_navigation_timeout_rejects_uncommitted_placeholder(self):
+        page = MagicMock()
+        page.goto.side_effect = PlaywrightTimeoutError('navigation timed out')
+        page.is_closed.return_value = False
+        page.url = 'about:blank'
+
+        with self.assertRaises(PlaywrightTimeoutError):
+            collector._open_viewpoint_page(page)
+
     def test_timeout_keeps_completed_symbol_receipt(self):
         with TemporaryDirectory() as folder:
             worker = collector.ViewPointCollector(SimpleNamespace(folder=Path(folder)))
