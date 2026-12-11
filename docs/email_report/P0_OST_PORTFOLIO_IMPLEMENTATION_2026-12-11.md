@@ -108,7 +108,7 @@ one-shot recovery budgets remain spent. The next eligible existing collector
 start is 12 December at 07:50 SAST in its interactive Windows session.
 
 The local one-shot task `JSE P0 OST Portfolio Native Acceptance 20261212`
-is Ready for 12 December at 08:00 SAST under the same Windows owner. Its
+was prepared for 12 December under the same Windows owner. Its
 15-minute window checks the automatic collector receipt, verified account,
 section freshness, protected dashboard API, and no-send report rendering.
 It only reads the existing integration and writes redacted evidence. The
@@ -117,6 +117,14 @@ fixture exercised matching account data and rendered both report formats.
 The probe and its receipt are `verify-native-portfolio.py` and
 `native-acceptance.json` under the local evidence folder listed above.
 
-**Next executable task** — Review the one-shot acceptance receipt after the
-scheduled supervisor cycle and reconcile native PB01 against the recorded
-capture and section results.
+The owner requested learning from a real navigation demonstration. The
+one-shot verifier is now disabled. The local evidence folder contains
+`portfolio-navigation-recorder.html`, a recorder for the existing signed-in
+ViewPoint chart tab. An isolated Edge test verified a trusted click, native
+account selection, the revealed panel, JSON download and redaction of the
+account number, table values, typed text and URL query. The live navigation
+trace is pending the owner's demonstration.
+
+**Next executable task** — Use the recorded Portfolio control, account
+selector and panel transitions to update the existing Playwright selectors
+and add a replay regression for the demonstrated path.

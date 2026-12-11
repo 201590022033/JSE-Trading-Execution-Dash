@@ -41,12 +41,12 @@ unchanged baseline as well.
 The ViewPoint collector remains exited with no heartbeat and unverified
 authentication. There is no successful native portfolio capture. The next
 eligible startup is the existing 12 December 07:50 SAST supervisor cycle.
-The 17:00 SAST check confirmed the same-day restriction. A one-shot
-read-only native acceptance verifier is Ready for 12 December at 08:00
-SAST under the collector's Windows owner. It will record a redacted result
-from the automatic capture, protected dashboard API and no-send report
-within a 15-minute window. The verifier's live check recorded
-`WAITING_FOR_VERIFIED_COLLECTOR`; the isolated verification fixture passed.
+The 17:00 SAST check confirmed the same-day restriction. The one-shot native
+verifier was subsequently disabled at the owner's request to learn from the
+actual Portfolio navigation. The local click recorder saves a redacted trace
+from the existing ViewPoint chart tab. The isolated Edge test verified the
+click, native account choice, revealed panel and downloaded JSON. The live
+trace is pending the owner's demonstration.
 See the [dated implementation and acceptance report](../../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
 
 ## 11 December 2026: Portfolio and morning report follow-up
