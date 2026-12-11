@@ -10,6 +10,8 @@ from unittest.mock import patch
 from flask import Flask, Response, jsonify
 from werkzeug.serving import make_server
 
+from application.daily_report.email_layout import render_email
+from application.daily_report.sources import read_portfolio_status
 from application.portfolio_snapshot import PortfolioSnapshotStore, empty_snapshot, merge_observation
 from application.strategy_radar.viewpoint_collector import ViewPointCollector
 from connected_accounts import connected_snapshot
@@ -102,6 +104,22 @@ VIEWPOINT_NO_SELECTION_HTML = (VIEWPOINT_HTML
     .replace('COLLECTOR</button>', 'ALMI</button>')
     .replace('Synthetic chart worksheet', '<div id="Chart_15">Verified chart worksheet</div>'))
 
+VIEWPOINT_TOOLBAR_HTML = (VIEWPOINT_HTML
+    .replace('<button id="portfolioTab" role="tab" aria-selected="false" aria-controls="portfolioPanel">Portfolio</button>', '')
+    .replace('<section id="portfolioPanel" role="tabpanel" hidden>',
+             '<div title="Portfolio" tabindex="0" id="portfolioTool">Holdings</div>'
+             '<section id="portfolioPanel" role="dialog" aria-label="Portfolio" hidden>'
+             '<button type="button" id="portfolioClose">Close</button>')
+    .replace('</script>', """
+document.querySelector('#portfolioTool').onclick = () => setTimeout(() => {
+  document.querySelector('#portfolioPanel').hidden = false;
+}, 700);
+document.querySelector('#portfolioClose').onclick = () => {
+  document.querySelector('#portfolioPanel').hidden = true;
+};
+</script>
+"""))
+
 
 class _BrokerPageProxy:
     def __init__(self, page):
@@ -189,6 +207,8 @@ class PortfolioBrowserTests(unittest.TestCase):
                              endpoint="synthetic_viewpoint_no_selection",
                              view_func=lambda: Response(
                                  VIEWPOINT_NO_SELECTION_HTML, mimetype="text/html"))
+            app.add_url_rule("/synthetic-viewpoint-toolbar", endpoint="synthetic_viewpoint_toolbar",
+                             view_func=lambda: Response(VIEWPOINT_TOOLBAR_HTML, mimetype="text/html"))
             app.add_url_rule("/favicon.ico", endpoint="synthetic_favicon",
                              view_func=lambda: Response(status=204))
             app.register_blueprint(create_connected_blueprint(lambda: _SyntheticRepository()))
@@ -326,6 +346,29 @@ class PortfolioBrowserTests(unittest.TestCase):
                             unmarked_page.locator("#chartTab").get_attribute("aria-selected"),
                             "true",
                         )
+
+                        toolbar_page = context.new_page()
+                        observe_errors(toolbar_page)
+                        toolbar_page.goto(base + "/synthetic-viewpoint-toolbar",
+                                          wait_until="domcontentloaded")
+                        result = collector.collect_portfolio(_BrokerContextProxy(toolbar_page))
+                        self.assertEqual(result["state"], "AVAILABLE")
+                        self.assertTrue(toolbar_page.locator("#portfolioPanel").is_hidden())
+                        self.assertEqual(toolbar_page.locator("#chartTab").get_attribute(
+                            "aria-selected"), "true")
+                        captured = PortfolioSnapshotStore(
+                            collector_root / "runtime/portfolio/snapshot.json").read()
+                        store.write(captured)
+                        text = refresh_and_wait("ALSI")
+                        self.assertIn("ZAR 24 500,00", " ".join(text.split()))
+                        _, plain, html = render_email({
+                            "portfolio_status": read_portfolio_status(),
+                            "session": "2026-12-08",
+                        })
+                        for rendered in (plain, html):
+                            self.assertIn("ZAR 24,500.00", rendered)
+                            self.assertIn("ALSI", rendered)
+                            self.assertNotIn("0099887766", rendered)
 
                         self.assertEqual(browser_errors, {
                             "console": [], "page": [], "requests": [], "responses": [],

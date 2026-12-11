@@ -8,7 +8,7 @@ from .attention import select_headlines
 from .scorecard import score_event
 from .reference_plan import calculate
 from .calendar import trading_day, latest_expected_session
-from .portfolio_contract import clean_portfolio_status
+from .portfolio_contract import PORTFOLIO_UNAVAILABLE_DETAILS, clean_portfolio_status
 
 SAST = timezone(timedelta(hours=2))
 
@@ -336,6 +336,8 @@ def build(sources, now, previous=None):
             'paper_fills': paper_fills if paper_source.get('mode') == 'PAPER' and isinstance(paper_source.get('recent_fills'), list) else None,
             'trades': trades if journal.get('state') in ('AVAILABLE', 'PARTIAL') else None,
             'portfolio_status': clean_portfolio_status(sources.get('portfolio_status')),
+            'portfolio_unavailable_detail': PORTFOLIO_UNAVAILABLE_DETAILS.get(
+                str((sources.get('portfolio_status') or {}).get('reason'))),
             'trade_gap': 'Manual journal unavailable or only partially available.' if journal.get('state') != 'AVAILABLE' else None,
             'source_states': {k: (sources.get(k) or {}).get('state', 'UNAVAILABLE') for k in
                               ('watches', 'swing', 'monitor', 'freshness', 'news', 'calendar')}}

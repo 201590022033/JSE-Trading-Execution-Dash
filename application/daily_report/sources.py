@@ -59,7 +59,8 @@ def read_portfolio_status():
 
     snapshot = PortfolioSnapshotStore().report_status()
     if not snapshot.get("last_successful_at"):
-        return {"state": "UNAVAILABLE", "reason": "PORTFOLIO_SNAPSHOT_UNAVAILABLE"}
+        return {"state": "UNAVAILABLE",
+                "reason": snapshot.get("reason") or "PORTFOLIO_SNAPSHOT_UNAVAILABLE"}
     account_section = snapshot.get("accounts", {})
     account_rows = account_section.get("rows", [])
     account = account_rows[0] if account_rows else {}
@@ -114,8 +115,10 @@ def read_portfolio_status():
         "total_pnl": account.get("total_pnl"),
         "account_state": account_section.get("state", "UNAVAILABLE"),
         "positions_state": positions_section.get("state", "UNAVAILABLE"),
+        "positions_freshness": positions_section.get("freshness"),
         "open_positions": positions,
         "working_orders_state": orders_section.get("state", "UNAVAILABLE"),
+        "working_orders_freshness": orders_section.get("freshness"),
         "working_orders": orders_section.get("rows", [])
         if orders_section.get("state") in {"AVAILABLE", "PARTIAL"} else [],
     }

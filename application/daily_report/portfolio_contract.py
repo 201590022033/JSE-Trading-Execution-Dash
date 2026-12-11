@@ -66,7 +66,9 @@ class PortfolioStatus(TypedDict, total=False):
     valuation_at: str
     account_state: str
     positions_state: str
+    positions_freshness: str
     working_orders_state: str
+    working_orders_freshness: str
     working_orders: list[dict]
     broker_data: bool
     open_positions: list[PortfolioPosition]
@@ -74,6 +76,14 @@ class PortfolioStatus(TypedDict, total=False):
 
 
 _TICKER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,23}")
+PORTFOLIO_UNAVAILABLE_DETAILS = {
+    "PORTFOLIO_CONTROL_UNAVAILABLE": "The ViewPoint collector could not find the Portfolio control.",
+    "PORTFOLIO_PANEL_UNAVAILABLE": "The ViewPoint collector could not open the Portfolio view.",
+    "PORTFOLIO_LAYOUT_UNSUPPORTED": "The ViewPoint collector could not read the Portfolio view.",
+    "PORTFOLIO_READ_FAILED": "The last ViewPoint Portfolio read failed.",
+    "SNAPSHOT_INVALID": "The saved ViewPoint portfolio could not be read.",
+    "AUTHENTICATION_REQUIRED": "The ViewPoint collector session requires authentication.",
+}
 
 
 def _number(value):
@@ -111,7 +121,7 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
             result[key] = number
     for key in ("as_of", "source_label", "account_currency", "connection_state",
                 "freshness", "retrieved_at", "valuation_at", "account_state", "positions_state",
-                "working_orders_state"):
+                "working_orders_state", "positions_freshness", "working_orders_freshness"):
         text = _clean_text(value.get(key), 120)
         if text:
             result[key] = text

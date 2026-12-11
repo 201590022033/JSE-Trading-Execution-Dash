@@ -226,6 +226,34 @@ def _optional_unique_visible(locator, description):
     return visible[0] if visible else None
 
 
+def _portfolio_control(page, tabs):
+    if tabs.count() == 1:
+        tab = _optional_unique_visible(
+            tabs.get_by_role('tab', name='Portfolio', exact=True), 'Portfolio worksheet')
+        if tab is not None:
+            return tab, True
+    # ViewPoint may present Portfolio as a toolbar action instead of a worksheet.
+    controls = page.get_by_role('button', name='Portfolio', exact=True).or_(
+        page.get_by_role('link', name='Portfolio', exact=True)).or_(
+        page.get_by_role('menuitem', name='Portfolio', exact=True)).or_(
+        page.locator('[title="Portfolio"], [aria-label="Portfolio"][tabindex]'))
+    return _optional_unique_visible(controls, 'Portfolio control'), False
+
+
+def _portfolio_panel(page, control):
+    dialogs = page.get_by_role('dialog', name='Portfolio', exact=True)
+    dialog = _optional_unique_visible(dialogs, 'Portfolio dialog')
+    if dialog is not None:
+        return dialog, True
+    panel_id = control.get_attribute('aria-controls')
+    if panel_id and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', panel_id):
+        panel = _optional_unique_visible(page.locator(f'#{panel_id}'), 'Portfolio panel')
+        if panel is not None:
+            return panel, False
+    panels = page.get_by_role('tabpanel', name='Portfolio', exact=True)
+    return _optional_unique_visible(panels, 'Portfolio panel'), False
+
+
 def _clear_security_search(field):
     field.focus()
     field.press('Control+A')
@@ -641,37 +669,38 @@ class ViewPointCollector:
         tabs = page.locator('#worksheetTabs')
         original_tab = (_original_worksheet(page, tabs, self.service.folder)
                         if tabs.count() == 1 else None)
-        portfolio_tab = (_optional_unique_visible(
-            tabs.get_by_role('tab', name='Portfolio', exact=True), 'Portfolio worksheet')
-            if tabs.count() == 1 else None)
-        portfolio_button = _optional_unique_visible(
-            page.get_by_role('button', name='Portfolio', exact=True), 'Portfolio control')
         if original_tab is None:
             snapshot = store.record_attempt(now=now, reason='VIEWPOINT_WORKSHEET_STATE_UNKNOWN')
             return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
+        control, is_worksheet = _portfolio_control(page, tabs)
+        if control is None:
+            snapshot = store.record_attempt(now=now, reason='PORTFOLIO_CONTROL_UNAVAILABLE')
+            return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
         try:
-            if portfolio_tab is not None:
-                control = portfolio_tab
-                if portfolio_tab.get_attribute('aria-selected') != 'true':
-                    _activate(portfolio_tab)
-            elif portfolio_button is not None:
-                control = portfolio_button
-                _activate(portfolio_button)
-            else:
-                snapshot = store.record_attempt(now=now, reason='PORTFOLIO_CONTROL_UNAVAILABLE')
-                return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
-            page.wait_for_timeout(500)
-            panel_id = control.get_attribute('aria-controls')
-            panel = page.locator(f'#{panel_id}') if panel_id and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', panel_id) else None
-            if panel is None or panel.count() != 1 or not panel.is_visible():
-                panels = page.get_by_role('tabpanel')
-                visible_panels = [panels.nth(index) for index in range(panels.count())
-                                  if panels.nth(index).is_visible()]
-                panel = visible_panels[0] if len(visible_panels) == 1 else None
+            if not is_worksheet or control.get_attribute('aria-selected') != 'true':
+                _activate(control, timeout_ms=3000)
+            panel, is_dialog = None, False
+            for _ in range(12):
+                panel, is_dialog = _portfolio_panel(page, control)
+                if panel is not None:
+                    break
+                page.wait_for_timeout(250)
             if panel is None:
                 snapshot = store.record_attempt(now=now, reason='PORTFOLIO_PANEL_UNAVAILABLE')
                 return {'state': snapshot['connection_state'], 'reason': snapshot['reason']}
-            observation = extract_portfolio_tables(panel, retrieved_at=now)
+            try:
+                panel.locator('table:visible').first.wait_for(state='visible', timeout=3000)
+                observation = extract_portfolio_tables(
+                    panel, retrieved_at=datetime.now(timezone.utc))
+            finally:
+                if is_dialog:
+                    close = _optional_unique_visible(
+                        panel.get_by_role('button', name='Close', exact=True),
+                        'Portfolio dialog close control')
+                    if close is None:
+                        raise ValueError('ViewPoint Portfolio dialog has no unique close control')
+                    _activate(close, timeout_ms=3000)
+                    panel.wait_for(state='hidden', timeout=3000)
             if observation.get('connection_state') != 'AVAILABLE':
                 snapshot = store.record_attempt(
                     now=now, reason=observation.get('reason') or 'PORTFOLIO_LAYOUT_UNSUPPORTED')
@@ -688,7 +717,9 @@ class ViewPointCollector:
         finally:
             if original_tab.count() != 1 or not original_tab.is_visible():
                 raise ValueError('Original ViewPoint worksheet is unavailable for restoration')
-            _activate(original_tab)
+            if (original_tab.get_attribute('aria-selected') != 'true'
+                    and original_tab.get_attribute('aria-current') != 'page'):
+                _activate(original_tab, timeout_ms=3000)
 
     def _schedule_portfolio(self, queue, now_utc):
         from .intraday_store import SAST

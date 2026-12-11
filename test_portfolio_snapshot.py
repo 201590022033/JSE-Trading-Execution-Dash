@@ -342,7 +342,25 @@ class PortfolioSnapshotTests(unittest.TestCase):
         with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path):
             status = read_portfolio_status()
         self.assertEqual(status["state"], "UNAVAILABLE")
-        self.assertEqual(status["reason"], "PORTFOLIO_SNAPSHOT_UNAVAILABLE")
+        self.assertEqual(status["reason"], "SNAPSHOT_INVALID")
+
+    def test_failed_refresh_does_not_report_fresh_account_or_confirm_empty(self):
+        now = datetime.now(timezone.utc)
+        observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=now)
+        observed["positions"] = {"state": "AVAILABLE", "rows": []}
+        self.store.write(merge_observation(empty_snapshot(now), observed, attempted_at=now))
+        self.store.record_attempt(now=now, reason="PORTFOLIO_CONTROL_UNAVAILABLE")
+        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path), \
+                patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
+            dashboard = connected_snapshot()
+            status = read_portfolio_status()
+        connection = next(row for row in dashboard["connections"] if row["broker"] == "Standard Bank")
+        self.assertEqual(connection["state"], "STALE")
+        self.assertEqual(status["data"]["freshness"], "STALE")
+        _, plain, html = render_email({"portfolio_status": status, "session": "2026-12-08"})
+        for rendered in (plain, html):
+            self.assertIn("Open positions unavailable or not collected.", rendered)
+            self.assertNotIn("No open positions (complete broker observation).", rendered)
 
     def test_anonymous_account_api_omits_all_live_snapshot_values(self):
         private_id = "private-live-account-number"

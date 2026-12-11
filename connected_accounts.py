@@ -98,9 +98,9 @@ def connected_snapshot():
     accounts = []
     if status.get('state') == 'AVAILABLE' and status.get('account'):
         accounts.extend(status.get('accounts') or [status['account']])
-    from application.portfolio_snapshot import PortfolioSnapshotStore, freshness
+    from application.portfolio_snapshot import PortfolioSnapshotStore
     portfolio = PortfolioSnapshotStore().report_status()
-    portfolio_freshness = freshness(portfolio)
+    portfolio_freshness = portfolio['freshness']
     account_section = portfolio.get('accounts', {})
     account_freshness = account_section.get('freshness', portfolio_freshness)
     portfolio_rows = account_section.get('rows', [])

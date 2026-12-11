@@ -148,7 +148,7 @@ def _broker_order_text(order, currency):
     return " · ".join(part for part in (" · ".join(details), " / ".join(prices)) if part)
 
 
-def _portfolio_html(portfolio_status, report_session=None):
+def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=None):
     portfolio = _portfolio_status(portfolio_status)
     if not portfolio:
         return (
@@ -156,7 +156,7 @@ def _portfolio_html(portfolio_status, report_session=None):
             'style="border:1px dashed #9AA3B5;border-radius:8px;background:#FFFFFF">'
             '<tr><td style="padding:16px"><strong style="color:#1B1F2A">Portfolio status</strong>'
             '<div style="font-size:13px;color:#5B6478;padding-top:5px">'
-            + escape(PORTFOLIO_PLACEHOLDER) + "</div></td></tr></table>"
+            + escape(unavailable_detail or PORTFOLIO_PLACEHOLDER) + "</div></td></tr></table>"
         )
     if portfolio.get("broker_data"):
         currency = portfolio.get("account_currency")
@@ -207,7 +207,8 @@ def _portfolio_html(portfolio_status, report_session=None):
                           ("Instrument", "Contract", "Type", "Direction", "Qty", "Entry", "Current", "P&amp;L", "Status"))
                 + "</tr>" + rows + "</table>"
             )
-        elif portfolio.get("positions_state") == "AVAILABLE":
+        elif (portfolio.get("positions_state") == "AVAILABLE"
+              and portfolio.get("positions_freshness") != "STALE"):
             positions_html = "<p>No open positions (complete broker observation).</p>"
         else:
             positions_html = "<p>Open positions unavailable or not collected.</p>"
@@ -217,7 +218,8 @@ def _portfolio_html(portfolio_status, report_session=None):
             for item in orders
         ) + "</ul>") if orders else (
             "<p>No working orders (complete broker observation).</p>"
-            if portfolio.get("working_orders_state") == "AVAILABLE"
+            if (portfolio.get("working_orders_state") == "AVAILABLE"
+                and portfolio.get("working_orders_freshness") != "STALE")
             else "<p>Working orders unavailable or not collected.</p>"
         )
         session_text = ("Market report session: " + _text(report_session, 20)
@@ -417,10 +419,10 @@ def _friendly_warning(value):
     return label + separator + detail if label and separator else text
 
 
-def _portfolio_text(value, report_session=None):
+def _portfolio_text(value, report_session=None, unavailable_detail=None):
     portfolio = _portfolio_status(value)
     if not portfolio:
-        return ["Portfolio status", PORTFOLIO_PLACEHOLDER]
+        return ["Portfolio status", unavailable_detail or PORTFOLIO_PLACEHOLDER]
     lines = ["Portfolio status"]
     if portfolio.get("broker_data"):
         currency = portfolio.get("account_currency")
@@ -465,7 +467,8 @@ def _portfolio_text(value, report_session=None):
                     f"P&L {_broker_money(row.get('unrealised_pnl'), row.get('currency') or currency)} · "
                     f"{_text(row.get('status'), 40) or 'Status unavailable'}"
                 )
-        elif portfolio.get("positions_state") == "AVAILABLE":
+        elif (portfolio.get("positions_state") == "AVAILABLE"
+              and portfolio.get("positions_freshness") != "STALE"):
             lines.append("No open positions (complete broker observation).")
         else:
             lines.append("Open positions unavailable or not collected.")
@@ -474,7 +477,8 @@ def _portfolio_text(value, report_session=None):
         if orders:
             for row in orders:
                 lines.append(_broker_order_text(row, currency))
-        elif portfolio.get("working_orders_state") == "AVAILABLE":
+        elif (portfolio.get("working_orders_state") == "AVAILABLE"
+              and portfolio.get("working_orders_freshness") != "STALE"):
             lines.append("No working orders (complete broker observation).")
         else:
             lines.append("Working orders unavailable or not collected.")
@@ -736,8 +740,11 @@ def render_email(report):
     )
 
     add_section(5, "Portfolio Status")
-    plain.extend(_portfolio_text(portfolio, report.get("session")))
-    html_parts.append('<tr><td style="padding:0 8px">' + _portfolio_html(portfolio, report.get("session")) + "</td></tr>")
+    unavailable_detail = _text(report.get("portfolio_unavailable_detail"), 120)
+    plain.extend(_portfolio_text(portfolio, report.get("session"), unavailable_detail))
+    html_parts.append('<tr><td style="padding:0 8px">'
+                      + _portfolio_html(portfolio, report.get("session"), unavailable_detail)
+                      + "</td></tr>")
 
     if warnings:
         caution = "; ".join(

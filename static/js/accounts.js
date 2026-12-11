@@ -1,5 +1,5 @@
 /* Broker cash is a display aggregate. This journal never places orders. */
-let connected=null, selectedAccount=null, entryId=crypto.randomUUID(), accountsBusy=false;
+let connected=null, selectedAccount=null, entryId=crypto.randomUUID(), accountsBusy=false, accountsRefreshPending=false;
 const cashLabel=(value,currency)=>Number.isFinite(value)?`${currency} ${num(value)}`:'Unavailable';
 const portfolioField=(value,currency)=>Number.isFinite(value)?cashLabel(value,currency):'Unavailable';
 const tableCell=value=>`<td>${esc(value==null||value===''?'Unavailable':value)}</td>`;
@@ -49,13 +49,19 @@ function renderConnected() {
   $('#journal-status').textContent=!connected.control_access?'Unlock the journal above to record and review trades.':!a?'Select an available demo account.':a.environment!=='DEMO'?'This journal accepts demo trades only.':`Selected: ${a.broker} …${a.account_id.slice(-3)}. Planned risk and net P&L use ${a.account_currency}.`;
 }
 async function refreshConnected() {
-  if(accountsBusy)return;accountsBusy=true;
+  if(accountsBusy){accountsRefreshPending=true;return;}
+  accountsBusy=true;
   try {
     connected=await api('/api/portfolio/accounts');
-    if(!selectedAccount||!connected.accounts.some(a=>a.key===selectedAccount))selectedAccount=connected.accounts[0]?.key||'standard-bank';
+    const bank=connected.accounts.find(a=>a.broker==='Standard Bank'&&a.environment==='LIVE');
+    if(selectedAccount==='standard-bank')selectedAccount=bank?.key||'standard-bank';
+    else if(!connected.accounts.some(a=>a.key===selectedAccount))selectedAccount=bank?.key||connected.accounts[0]?.key||'standard-bank';
     renderConnected();await refreshJournal();
   } catch(e){$('#connected-totals').textContent='Connected balances unavailable: '+e.message;}
-  finally{accountsBusy=false;}
+  finally{
+    accountsBusy=false;
+    if(accountsRefreshPending){accountsRefreshPending=false;void refreshConnected();}
+  }
 }
 async function refreshJournal() {
   const key=selectedAccount;
