@@ -137,8 +137,15 @@ A read-only status check after that message still showed collector lifecycle
 session is therefore not yet verified in the collector profile. No new launch
 was triggered; the existing schedule remains enabled.
 
-**Current next task:** reconcile the authenticated Edge window with the
-dedicated collector profile before the 13 December 07:50 SAST start, then let
-the existing supervisor run and perform one bounded portfolio capture after
-`PANEL_VERIFIED`. I did not pause the supervisor because it also owns equity,
-ALSI and ALMI collection.
+The owner clarified that the authenticated OST and ViewPoint tabs will be in
+the Edge `Matthew` profile. The collector currently launches the separate
+`runtime/local-swing-data/strategy-radar/viewpoint-edge-profile`; it does not
+share the Matthew tabs. No remote-debugging port was found in the running Edge
+process, so a live Playwright attachment has not been verified. No profile
+switch or browser restart was attempted.
+
+**Current next task:** establish a safe handoff from the existing collector to
+the authenticated Matthew profile before the 13 December 07:50 SAST start,
+without opening a second OST login context; then verify `PANEL_VERIFIED` and
+perform one bounded portfolio capture. The supervisor remains enabled because
+it also owns equity, ALSI and ALMI collection.

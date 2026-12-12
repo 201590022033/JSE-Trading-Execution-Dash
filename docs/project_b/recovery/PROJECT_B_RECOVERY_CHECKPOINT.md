@@ -1712,7 +1712,12 @@ still showed the collector `EXITED` with `AUTHENTICATION_REQUIRED`, Edge probe
 in the collector's dedicated profile is not confirmed. No new launch was
 triggered; the daily 07:50 SAST supervisor schedule remains enabled.
 
-**Single next executable task:** reconcile the authenticated Edge window with
-the dedicated collector profile before the 13 December 07:50 SAST start; then
-let the existing supervisor verify the ViewPoint worksheet and capture the OST
-portfolio once.
+The owner clarified that the authenticated OST/ViewPoint tabs will be in the
+Edge `Matthew` profile. The existing collector still launches its separate
+`viewpoint-edge-profile`, and a live attachment to Matthew has not been
+verified. No profile switch or browser restart was attempted.
+
+**Single next executable task:** establish a safe handoff from the existing
+collector to the authenticated Matthew profile before 13 December 07:50 SAST,
+without opening a second OST login context; then let it verify ViewPoint and
+capture the OST portfolio once.
