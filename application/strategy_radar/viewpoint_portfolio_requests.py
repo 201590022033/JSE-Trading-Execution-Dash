@@ -1,4 +1,4 @@
-"""Submit and inspect a bounded read through the existing ViewPoint owner."""
+"""Submit and inspect a bounded OST read through the serialized browser owner."""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path

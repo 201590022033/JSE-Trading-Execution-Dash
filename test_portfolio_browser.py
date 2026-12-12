@@ -12,7 +12,10 @@ from werkzeug.serving import make_server
 
 from application.daily_report.email_layout import render_email
 from application.daily_report.sources import read_portfolio_status
-from application.portfolio_snapshot import PortfolioSnapshotStore, empty_snapshot, merge_observation
+from application.portfolio_snapshot import (
+    OST_SOURCE, PortfolioSnapshotStore, empty_snapshot, merge_observation,
+)
+from application.strategy_radar.ost_portfolio import snapshot_observation
 from application.strategy_radar.viewpoint_collector import ViewPointCollector
 from connected_accounts import connected_snapshot
 from connected_portfolio_api import create_connected_blueprint
@@ -162,42 +165,38 @@ def _configure_portfolio(root):
 
 
 def _snapshot(now, *, account_state="AVAILABLE", positions_state="AVAILABLE",
-              orders_state="AVAILABLE", account_values=None, positions=None, orders=None):
+              orders_state="UNAVAILABLE", account_values=None, positions=None, orders=None):
     stamp = now.astimezone(timezone.utc).isoformat()
-    account = {
-        "account_id": "SB-0123456789abcdef",
-        "account_label": "Standard Bank account",
-        "currency": "ZAR",
-        "total_portfolio_value": 25000.0,
-        "account_balance": 24500.0,
-        "cash_balance": 10000.0,
-        "available_funds": 8000.0,
-        "retrieved_at": stamp,
+    summary = {
+        "portfolio_value": 25000.0,
+        "jset_cash_balance": 10000.0,
+        "total_cash": 10000.0,
+        "available_trading_funds": 8000.0,
+        "derivatives_initial_margin": 5000.0,
+        "daily_derivatives_pnl": 250.0,
+        "available_before_auto_close_out": 6000.0,
     }
     if account_values is not None:
-        account = {"account_id": "SB-0123456789abcdef", "account_label": "Standard Bank account",
-                   "currency": "ZAR", **account_values, "retrieved_at": stamp}
+        summary.update(account_values)
     position_rows = positions if positions is not None else [{
-        "instrument_id": "ALSI", "instrument_name": "ALSI Index", "instrument_type": "Futures",
-        "direction": "LONG", "quantity": 1, "entry_price": 101500.0,
-        "current_price": 101750.0, "unrealised_pnl": 250.0, "currency": "ZAR",
+        "ticker": "ALSI", "instrument_name": "ALSI Index", "quantity": 1,
+        "pending_quantity": 0, "unit_cost": 101500.0, "total_cost": 101500.0,
+        "previous_close_or_mtm": 101500.0, "current_or_bid_price": 101750.0,
+        "current_value": 101750.0, "daily_pnl": 250.0, "total_pnl": 250.0,
+        "initial_margin": 5000.0, "currency": "ZAR",
     }]
-    order_rows = orders if orders is not None else [{
-        "order_id": "synthetic-order", "instrument_id": "ALSI", "order_type": "STOP",
-        "direction": "SELL", "quantity": 1, "trigger_price": 101700.0,
-        "limit_price": 101710.0, "status": "WORKING",
-    }]
-    observation = {
-        "retrieved_at": stamp,
-        "connection_state": "AVAILABLE",
-        "accounts": {"state": account_state, "reason": "SYNTHETIC_PARTIAL"
-                     if account_state == "PARTIAL" else None, "rows": [account]},
-        "positions": {"state": positions_state, "reason": "POSITIONS_NOT_COLLECTED"
-                      if positions_state == "UNAVAILABLE" else None, "rows": position_rows},
-        "working_orders": {"state": orders_state, "reason": "WORKING_ORDERS_NOT_COLLECTED"
-                           if orders_state == "UNAVAILABLE" else None, "rows": order_rows},
-    }
-    return merge_observation(empty_snapshot(now), observation, attempted_at=now)
+    observation = snapshot_observation({
+        "ok": True, "source": OST_SOURCE, "account_key": "OST-0123456789abcdef",
+        "account_label": "FUT-JACKSON", "currency": "ZAR", "retrieved_at": stamp,
+        "broker_valuation_at": stamp, "worksheet_restored": True, "summary": summary,
+        "holdings": position_rows, "positions_state": positions_state,
+        "positions_reason": "POSITIONS_NOT_COLLECTED" if positions_state == "UNAVAILABLE" else None,
+    })
+    if account_state != "AVAILABLE":
+        observation["accounts"]["state"] = account_state
+        observation["accounts"]["reason"] = "SYNTHETIC_PARTIAL"
+    return merge_observation(empty_snapshot(now, source=OST_SOURCE), observation,
+                             attempted_at=now, source=OST_SOURCE)
 
 
 class _SyntheticRepository:
@@ -220,8 +219,11 @@ class PortfolioBrowserTests(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as directory:
-            snapshot_path = Path(directory) / "snapshot.json"
-            store = PortfolioSnapshotStore(snapshot_path)
+            snapshot_path = Path(directory) / "ost-snapshot.json"
+            target_path = Path(directory) / "target.json"
+            target_path.write_text(json.dumps({"portfolio_id": "FUT-JACKSON"}), encoding="utf-8")
+            store = PortfolioSnapshotStore(snapshot_path, source=OST_SOURCE,
+                                           target_path=target_path)
             now = datetime.now(timezone.utc)
             app = Flask(__name__, static_folder=str(ROOT / "static"), static_url_path="/static")
             app.secret_key = "synthetic-browser-test-only"
@@ -246,7 +248,7 @@ class PortfolioBrowserTests(unittest.TestCase):
             context = None
             browser_errors = {"console": [], "page": [], "requests": [], "responses": []}
             patches = (
-                patch("application.portfolio_snapshot.SNAPSHOT_PATH", snapshot_path),
+                patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", snapshot_path),
                 patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}),
                 patch("connected_portfolio_api.has_access", return_value=True),
                 patch("connected_portfolio_api.ManualDemoJournal", _SyntheticJournal),
@@ -280,7 +282,7 @@ class PortfolioBrowserTests(unittest.TestCase):
                         store.write(_snapshot(now))
                         page.goto(base + "/synthetic-dashboard", wait_until="domcontentloaded")
                         page.wait_for_function(
-                            "() => document.querySelector('#connected-detail').innerText.includes('trigger ZAR')",
+                            "() => document.querySelector('#connected-detail').innerText.includes('Portfolio value')",
                             timeout=5000,
                         )
 
@@ -297,17 +299,18 @@ class PortfolioBrowserTests(unittest.TestCase):
 
                         text = " ".join(page.locator("#connected-detail").inner_text().split())
                         self.assertIn("ZAR 25 000,00", text)
+                        self.assertIn("ZAR 10 000,00", text)
                         self.assertIn("ZAR 250,00", text)
-                        self.assertIn("trigger ZAR 101 700,00", text)
-                        self.assertIn("limit ZAR 101 710,00", text)
+                        self.assertIn("Working orders were not available on the OST Portfolio page.", text)
                         self.assertIn("FRESH", text)
 
                         store.write(_snapshot(
                             now, account_state="PARTIAL", positions=[],
-                            account_values={"available_funds": 0.0},
+                            account_values={"available_trading_funds": 0.0},
                         ))
                         text = refresh_and_wait("Account values are")
-                        self.assertIn("ZAR 0,00", " ".join(text.split()))
+                        self.assertIn("Account values are unavailable", text)
+                        self.assertNotIn("ZAR 0,00", " ".join(text.split()))
                         self.assertIn("No open positions (complete broker observation).", text)
 
                         store.write(_snapshot(
@@ -320,9 +323,9 @@ class PortfolioBrowserTests(unittest.TestCase):
                         store.write(stale)
                         text = refresh_and_wait("STALE")
                         self.assertIn("Last-known positions", text)
-                        self.assertIn("Last-known working orders", text)
+                        self.assertIn("Working orders were not available on the OST Portfolio page.", text)
 
-                        store.write(empty_snapshot())
+                        store.write(empty_snapshot(source=OST_SOURCE))
                         text = refresh_and_wait("Standard Bank portfolio unavailable")
                         self.assertIn("PORTFOLIO_NOT_COLLECTED", text)
 
@@ -388,17 +391,16 @@ class PortfolioBrowserTests(unittest.TestCase):
                         self.assertTrue(toolbar_page.locator("#portfolioPanel").is_hidden())
                         self.assertEqual(toolbar_page.locator("#chartTab").get_attribute(
                             "aria-selected"), "true")
-                        captured = PortfolioSnapshotStore(
-                            collector_root / "runtime/portfolio/snapshot.json").read()
-                        store.write(captured)
+                        store.write(_snapshot(now))
                         text = refresh_and_wait("ALSI")
-                        self.assertIn("ZAR 24 500,00", " ".join(text.split()))
+                        self.assertIn("ZAR 25 000,00", " ".join(text.split()))
                         _, plain, html = render_email({
                             "portfolio_status": read_portfolio_status(),
                             "session": "2026-12-08",
                         })
+                        self.assertIn("Portfolio value: ZAR 25,000.00", plain)
+                        self.assertIn("ZAR 25,000.00", html)
                         for rendered in (plain, html):
-                            self.assertIn("ZAR 24,500.00", rendered)
                             self.assertIn("ALSI", rendered)
                             self.assertNotIn("0099887766", rendered)
 

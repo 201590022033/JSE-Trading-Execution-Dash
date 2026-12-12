@@ -175,7 +175,16 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
         )
     if portfolio.get("broker_data"):
         currency = portfolio.get("account_currency")
-        metrics = (
+        native_ost = portfolio.get("source_label") == "Standard Bank OST"
+        metrics = ((
+            ("Portfolio value", "account_value"),
+            ("JSET cash balance", "jset_cash_balance"),
+            ("Total cash", "total_cash"),
+            ("Available trading funds", "available_trading_funds"),
+            ("Derivatives initial margin", "derivatives_initial_margin"),
+            ("Today's derivatives P&amp;L", "daily_derivatives_pnl"),
+            ("Value available before auto close out", "available_before_auto_close_out"),
+        ) if native_ost else (
             ("Total portfolio value", "account_value"),
             ("Account balance", "account_balance"),
             ("Account equity", "account_equity"),
@@ -189,7 +198,7 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
             ("Realised P&amp;L", "realised_pnl"),
             ("Daily P&amp;L", "day_pnl"),
             ("Total P&amp;L", "total_pnl"),
-        )
+        ))
         metric_rows = "".join(
             '<tr><td style="padding:4px 8px;color:#5B6478">'
             + label + '</td><td style="padding:4px 8px;text-align:right">'
@@ -199,30 +208,55 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
         positions = portfolio.get("open_positions") or []
         position_note = _broker_collection_note(portfolio, "positions", "open positions", bool(positions))
         if positions:
+            if native_ost:
+                headers = ("Code", "Name", "Quantity", "Pending", "Unit cost", "Total cost",
+                           "Previous close / MTM", "Current / Bid", "Current value", "Today's P&amp;L",
+                           "Total P&amp;L", "Initial margin", "Portfolio weight", "Expiry", "Price basis")
+                def ost_position_cells(row):
+                    item_currency = row.get("currency") or currency
+                    percent = lambda key: (f"{_number(row.get(key)):.2f}%"
+                                           if _number(row.get(key)) is not None else "Unavailable")
+                    return (
+                        _ticker(row.get("ticker")) or "Unavailable",
+                        _text(row.get("instrument_name"), 80) or "Unavailable",
+                        _display_qty(row.get("qty")), _display_qty(row.get("pending_qty")),
+                        _broker_money(row.get("unit_cost"), item_currency),
+                        _broker_money(row.get("total_cost"), item_currency),
+                        _broker_money(row.get("previous_close_or_mtm"), item_currency),
+                        _broker_money(row.get("current_or_bid_price"), item_currency),
+                        _broker_money(row.get("current_value"), item_currency),
+                        _broker_money(row.get("daily_pnl"), item_currency),
+                        _broker_money(row.get("total_pnl"), item_currency),
+                        _broker_money(row.get("initial_margin"), item_currency),
+                        percent("portfolio_weight_percent"),
+                        _text(row.get("expiry_label"), 40) or "Unavailable",
+                        _text(row.get("current_price_basis"), 40) or "Unavailable",
+                    )
+                row_values = [ost_position_cells(row) for row in positions]
+            else:
+                headers = ("Instrument", "Contract", "Type", "Direction", "Qty", "Entry", "Current", "P&amp;L", "Status")
+                row_values = [(
+                    row.get("ticker"), row.get("contract_id"), row.get("instrument_type"), row.get("direction"),
+                    _display_qty(row.get("qty")),
+                    " · ".join(item for item in (
+                        _broker_money(row.get("entry"), row.get("currency") or currency),
+                        _text(row.get("price_unit"), 40)) if item),
+                    " · ".join(item for item in (
+                        _broker_money(row.get("last"), row.get("currency") or currency),
+                        _text(row.get("price_unit"), 40)) if item),
+                    _broker_money(row.get("unrealised_pnl"), row.get("currency") or currency),
+                    row.get("status"),
+                ) for row in positions]
             rows = "".join(
                 "<tr>" + "".join(
                     '<td style="padding:5px;border-bottom:1px solid #E3E7EF">'
                     + escape(_text(value, 80) or "Unavailable") + "</td>"
-                    for value in (
-                        row.get("ticker"), row.get("contract_id"), row.get("instrument_type"), row.get("direction"),
-                        _display_qty(row.get("qty")),
-                        " · ".join(item for item in (
-                            _broker_money(row.get("entry"), row.get("currency") or currency),
-                            _text(row.get("price_unit"), 40)) if item),
-                        " · ".join(item for item in (
-                            _broker_money(row.get("last"), row.get("currency") or currency),
-                            _text(row.get("price_unit"), 40)) if item),
-                        _broker_money(row.get("unrealised_pnl"), row.get("currency") or currency),
-                        row.get("status"),
-                    )
-                ) + "</tr>" for row in positions
+                    for value in values
+                ) + "</tr>" for values in row_values
             )
-            positions_html = (
-                '<table width="100%" cellpadding="0" cellspacing="0"><tr>'
-                + "".join('<th align="left">' + label + "</th>" for label in
-                          ("Instrument", "Contract", "Type", "Direction", "Qty", "Entry", "Current", "P&amp;L", "Status"))
-                + "</tr>" + rows + "</table>"
-            )
+            positions_html = ('<table width="100%" cellpadding="0" cellspacing="0"><tr>'
+                              + "".join('<th align="left">' + label + "</th>" for label in headers)
+                              + "</tr>" + rows + "</table>")
         else:
             positions_html = ""
         if position_note:
@@ -440,10 +474,19 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
     lines = ["Portfolio status"]
     if portfolio.get("broker_data"):
         currency = portfolio.get("account_currency")
+        native_ost = portfolio.get("source_label") == "Standard Bank OST"
         lines.append("Market report session: " + (_text(report_session, 20) or "unavailable"))
         if unavailable_detail:
             lines.append(unavailable_detail)
-        for label, key in (
+        metrics = ((
+            ("Portfolio value", "account_value"),
+            ("JSET cash balance", "jset_cash_balance"),
+            ("Total cash", "total_cash"),
+            ("Available trading funds", "available_trading_funds"),
+            ("Derivatives initial margin", "derivatives_initial_margin"),
+            ("Today's derivatives P&L", "daily_derivatives_pnl"),
+            ("Value available before auto close out", "available_before_auto_close_out"),
+        ) if native_ost else (
             ("Total portfolio value", "account_value"),
             ("Account balance", "account_balance"),
             ("Account equity", "account_equity"),
@@ -457,7 +500,8 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
             ("Realised P&L", "realised_pnl"),
             ("Daily P&L", "day_pnl"),
             ("Total P&L", "total_pnl"),
-        ):
+        ))
+        for label, key in metrics:
             if _number(portfolio.get(key)) is not None:
                 lines.append(f"{label}: {_broker_money(portfolio[key], currency)}")
         positions = portfolio.get("open_positions") or []
@@ -467,6 +511,28 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
             lines.append(position_note)
         if positions:
             for row in positions:
+                if native_ost:
+                    item_currency = row.get("currency") or currency
+                    percent = _number(row.get("portfolio_weight_percent"))
+                    weight = f"{percent:.2f}%" if percent is not None else "Unavailable"
+                    lines.append(
+                        f"{_ticker(row.get('ticker')) or 'Unavailable'} · "
+                        f"{_text(row.get('instrument_name'), 80) or 'Name unavailable'} · "
+                        f"quantity {_display_qty(row.get('qty'))} · "
+                        f"pending {_display_qty(row.get('pending_qty'))} · "
+                        f"unit cost {_broker_money(row.get('unit_cost'), item_currency)} · "
+                        f"total cost {_broker_money(row.get('total_cost'), item_currency)} · "
+                        f"previous close / MTM {_broker_money(row.get('previous_close_or_mtm'), item_currency)} · "
+                        f"current / bid {_broker_money(row.get('current_or_bid_price'), item_currency)} · "
+                        f"current value {_broker_money(row.get('current_value'), item_currency)} · "
+                        f"today's P&L {_broker_money(row.get('daily_pnl'), item_currency)} · "
+                        f"total P&L {_broker_money(row.get('total_pnl'), item_currency)} · "
+                        f"initial margin {_broker_money(row.get('initial_margin'), item_currency)} · "
+                        f"portfolio weight {weight} · "
+                        f"expiry {_text(row.get('expiry_label'), 40) or 'Unavailable'} · "
+                        f"price basis {_text(row.get('current_price_basis'), 40) or 'Unavailable'}"
+                    )
+                    continue
                 instrument = _ticker(row.get("ticker")) or _text(row.get("instrument_name"), 80) or "Unavailable"
                 contract = _text(row.get("contract_id"), 60)
                 expiry = _text(row.get("contract_expiry"), 40)

@@ -78,7 +78,7 @@ def _open_portfolio(page):
     return True
 
 
-def _account_number(frame):
+def _account_selection(frame):
     accounts = _visible(frame.locator(ACCOUNT))
     if len(accounts) != 1:
         return None
@@ -90,8 +90,8 @@ def _account_number(frame):
         return selected && (defaults.length === 1 && defaults[0] === selected
             || !defaults.length && element.options.length === 1) ? selected.label : '';
     }""")
-    match = re.fullmatch(r"\s*(\d{5,})\s+-\s+.+", label)
-    return match.group(1) if match else None
+    match = re.fullmatch(r"\s*(\d{5,})\s+-\s+(.+?)\s*", label)
+    return (match.group(1), match.group(2)) if match else None
 
 
 def _portfolio_table(frame):
@@ -172,7 +172,6 @@ def _read_rows(rows):
                     "expiry_label": cells[18] if cells[18] not in {"", "N/A"} else None,
                     "current_price_basis": "RULING_FALLBACK" if cells[6].startswith("[2]") else "CURRENT_OR_BID"}
             item.update({field: _number(cells[index]) for index, field in POSITION_COLUMNS.items()})
-            item.update(raw=cells, numbers=[_number(cell) for cell in cells[1:]])
             ticker = item["ticker"].casefold()
             if item["quantity"] is None or ticker in positions:
                 rejected = True
@@ -185,9 +184,11 @@ def _read_rows(rows):
     return summary, list(positions.values()), rejected
 
 
-def read_portfolio(page, *, expected_account=None, timeout_seconds=8):
-    """Verify the selected account and the observed portfolio table before reading."""
+def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
+    """Verify the designated portfolio before accepting its visible table."""
     try:
+        if not isinstance(expected_portfolio, str) or not expected_portfolio.strip():
+            return {"ok": False, "reason": "OST_PORTFOLIO_TARGET_NOT_CONFIGURED"}
         if not _ost_url(page.url):
             return {"ok": False, "reason": "OST_PAGE_UNVERIFIED"}
         if any(_ost_url(frame.url) and _visible(frame.locator('input[type="password"]'))
@@ -199,32 +200,55 @@ def read_portfolio(page, *, expected_account=None, timeout_seconds=8):
             if not navigated:
                 return {"ok": False, "reason": "OST_PORTFOLIO_LINK_UNVERIFIED"}
         until = monotonic() + timeout_seconds
+        frame = None
+        account = None
+        portfolio_label = None
+        rows = []
         while True:
             frames = [frame for frame in page.frames if _on(frame, PORTFOLIO)]
-            rows = _portfolio_table(frames[0]) if len(frames) == 1 else []
-            if rows:
-                break
+            if len(frames) == 1:
+                frame = frames[0]
+                selection = _account_selection(frame)
+                if selection is None:
+                    return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
+                account, portfolio_label = selection
+                if re.sub(r"\s+", "", portfolio_label).casefold() != re.sub(
+                        r"\s+", "", expected_portfolio).casefold():
+                    return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
+                rows = _portfolio_table(frame)
+                if rows:
+                    break
             if monotonic() >= until:
                 return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
             page.wait_for_timeout(200)
-        frame = frames[0]
-        account = _account_number(frame)
-        if not account or (expected_account is not None and account != expected_account):
-            return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
         rows = _portfolio_table(frame)
-        if not rows or not _on(frame, PORTFOLIO) or _account_number(frame) != account:
+        if (not rows or not _on(frame, PORTFOLIO)
+                or _account_selection(frame) != (account, portfolio_label)):
             return {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"}
         summary, positions, rejected = _read_rows(rows)
+        has_currency_marker = any(
+            re.search(r"\bR\s*[-+\d(]", " ".join(row["cells"])) for row in rows
+        )
+        explicit_empty = any(
+            re.search(r"\bno\s+(?:open\s+)?positions\b", " ".join(row["cells"]), re.I)
+            for row in rows
+        )
         return {
             "ok": bool(summary or positions), "logged_in": True,
             "source": "Standard Bank OST", "url": f"https://{HOST}{PORTFOLIO}",
             "account_key": "OST-" + sha256(account.encode()).hexdigest()[:16],
-            "currency": "ZAR", "broker_valuation_at": _valuation_time(rows),
+            "account_label": portfolio_label,
+            "currency": "ZAR" if has_currency_marker else None,
+            "broker_valuation_at": _valuation_time(rows),
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
             "navigated_to_portfolio": navigated,
             "cash_available": summary.get("available_trading_funds"), "summary": summary,
             "holdings": positions, "holdings_found": len(positions),
-            "positions_state": "PARTIAL" if rejected or not positions else "AVAILABLE",
+            "positions_state": ("PARTIAL" if rejected else
+                                "AVAILABLE" if positions or explicit_empty else "PARTIAL"),
+            "positions_reason": ("OST_POSITION_LAYOUT_UNVERIFIED" if rejected else
+                                 "OST_POSITIONS_EMPTY_UNCONFIRMED"
+                                 if not positions and not explicit_empty else None),
             "working_orders_state": "UNAVAILABLE",
             "message": "Read the selected Standard Bank OST portfolio.",
         }
@@ -232,7 +256,7 @@ def read_portfolio(page, *, expected_account=None, timeout_seconds=8):
         return {"ok": False, "reason": "OST_PORTFOLIO_READ_UNAVAILABLE"}
 
 
-def read_open_portfolio(pages):
+def read_open_portfolio(pages, *, expected_portfolio):
     """Choose a unique existing OST portfolio tab or its observed navigation shell."""
     ost_pages = [page for page in pages if _ost_url(page.url)]
     portfolios = [page for page in ost_pages if any(_on(frame, PORTFOLIO) for frame in page.frames)]
@@ -240,4 +264,103 @@ def read_open_portfolio(pages):
     candidates = portfolios or shells or ost_pages
     if len(candidates) != 1:
         return {"ok": False, "reason": "OST_PORTFOLIO_PAGE_AMBIGUOUS" if candidates else "OST_PAGE_UNAVAILABLE"}
-    return read_portfolio(candidates[0])
+    page = candidates[0]
+    original_frames = [(frame.name, frame.url) for frame in page.frames]
+    result = read_portfolio(page, expected_portfolio=expected_portfolio)
+    try:
+        original_by_name = {name: url for name, url in original_frames if _ost_url(url)}
+        restored = True
+        for frame in page.frames:
+            original = original_by_name.get(frame.name)
+            if (original and _ost_url(frame.url) and frame.url != original
+                    and _on(frame, PORTFOLIO)):
+                frame.goto(original, timeout=4000, wait_until="domcontentloaded")
+                restored = restored and frame.url == original
+        if not restored:
+            raise Error("Original OST worksheet was not restored")
+    except Error:
+        return {"ok": False, "reason": "OST_WORKSHEET_RESTORE_FAILED"}
+    if not result.get("ok"):
+        return result
+    result["worksheet_restored"] = True
+    return result
+
+
+def snapshot_observation(result):
+    """Map only labelled OST fields into the shared atomic snapshot contract."""
+    from application.portfolio_snapshot import OST_SOURCE
+
+    if not isinstance(result, dict) or not result.get("ok"):
+        raise ValueError("OST_PORTFOLIO_READ_UNAVAILABLE")
+    account_id = result.get("account_key")
+    if not isinstance(account_id, str) or not account_id.startswith("OST-"):
+        raise ValueError("OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
+    if not result.get("worksheet_restored", True):
+        raise ValueError("OST_WORKSHEET_RESTORE_FAILED")
+    summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}
+    account = {
+        "account_id": account_id,
+        "account_label": result.get("account_label"),
+        "account_type": "LIVE",
+        "currency": result.get("currency"),
+        "retrieved_at": result.get("retrieved_at"),
+        "valuation_at": result.get("broker_valuation_at"),
+        "total_portfolio_value": summary.get("portfolio_value"),
+        "jset_cash_balance": summary.get("jset_cash_balance"),
+        "derivatives_initial_margin": summary.get("derivatives_initial_margin"),
+        "daily_derivatives_pnl": summary.get("daily_derivatives_pnl"),
+        "total_cash": summary.get("total_cash"),
+        "available_trading_funds": summary.get("available_trading_funds"),
+        "available_funds": summary.get("available_trading_funds"),
+        "available_before_auto_close_out": summary.get("available_before_auto_close_out"),
+    }
+    holdings = result.get("holdings") if isinstance(result.get("holdings"), list) else []
+    positions = []
+    for item in holdings:
+        if not isinstance(item, dict):
+            continue
+        positions.append({
+            "account_id": account_id,
+            "instrument_id": item.get("ticker"),
+            "instrument_name": item.get("instrument_name"),
+            "quantity": item.get("quantity"),
+            "pending_quantity": item.get("pending_quantity"),
+            "unit_cost": item.get("unit_cost"),
+            "total_cost": item.get("total_cost"),
+            "previous_close_or_mtm": item.get("previous_close_or_mtm"),
+            "current_or_bid_price": item.get("current_or_bid_price"),
+            "current_value": item.get("current_value"),
+            "daily_price_change": item.get("daily_price_change"),
+            "daily_change_percent": item.get("daily_change_percent"),
+            "daily_pnl": item.get("daily_pnl"),
+            "total_price_change": item.get("total_price_change"),
+            "total_change_percent": item.get("total_change_percent"),
+            "total_pnl": item.get("total_pnl"),
+            "initial_margin": item.get("initial_margin"),
+            "portfolio_weight_percent": item.get("portfolio_weight_percent"),
+            "expiry_label": item.get("expiry_label"),
+            "current_price_basis": item.get("current_price_basis"),
+            "currency": item.get("currency"),
+            "status": "OPEN",
+        })
+    account_state = "AVAILABLE" if any(
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+        for value in account.values()
+    ) else "PARTIAL"
+    position_state = result.get("positions_state")
+    return {
+        "source": OST_SOURCE,
+        "retrieved_at": result.get("retrieved_at"),
+        "last_attempted_at": result.get("retrieved_at"),
+        "last_successful_at": result.get("retrieved_at") if account_state == "AVAILABLE" else None,
+        "connection_state": "AVAILABLE",
+        "freshness": "FRESH",
+        "account_id": account_id,
+        "account_verified": True,
+        "reason": result.get("positions_reason"),
+        "accounts": {"state": account_state, "rows": [account]},
+        "positions": {"state": position_state, "reason": result.get("positions_reason"),
+                      "rows": positions},
+        "working_orders": {"state": "UNAVAILABLE",
+                           "reason": "OST_WORKING_ORDERS_NOT_VISIBLE", "rows": []},
+    }

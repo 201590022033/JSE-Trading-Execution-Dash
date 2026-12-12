@@ -6,13 +6,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from flask import Flask, Response
 from werkzeug.serving import make_server
 
 from application.opportunities.ost_data import atomic_json
-from application.portfolio_snapshot import PortfolioSnapshotStore, empty_snapshot, merge_observation
+from application.portfolio_snapshot import OST_SOURCE, PortfolioSnapshotStore
 from application.strategy_radar.viewpoint_collector import ViewPointCollector
 from application.strategy_radar.viewpoint_export_coord import (
     MANUAL_PORTFOLIO_REASON, PORTFOLIO_QUEUE_LIMIT_SECONDS, next_request,
@@ -23,6 +25,7 @@ from application.strategy_radar.viewpoint_portfolio_requests import (
 from application.strategy_radar.viewpoint_supervisor import _pending_request_count
 from connected_accounts import _portfolio_for_account
 from connected_portfolio_api import create_connected_blueprint
+from test_ost_portfolio_replay import HOST, HOME, INNER, MENU, PORTFOLIO, SHELL, portfolio
 from test_portfolio_browser import HTML, ROOT, sync_playwright
 
 
@@ -138,7 +141,7 @@ class PortfolioRefreshTests(unittest.TestCase):
         browser_html = HTML.replace('<section id="connected-detail"></section>', '''
 <section id="connected-detail"></section>
 <div id="standard-bank-capture" hidden>
-  <button id="request-portfolio-refresh" type="button" disabled>Refresh Standard Bank portfolio</button>
+  <button id="request-portfolio-refresh" type="button" disabled>Refresh Standard Bank OST portfolio</button>
   <span id="portfolio-refresh-status" role="status"></span>
 </div>''')
         self.app.add_url_rule("/", endpoint="portfolio_test",
@@ -148,49 +151,81 @@ class PortfolioRefreshTests(unittest.TestCase):
         server = make_server("127.0.0.1", 0, self.app, threaded=True)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        snapshot_path = self.root / "snapshot.json"
+        portfolio_dir = self.root / "runtime" / "portfolio"
+        portfolio_dir.mkdir(parents=True)
+        snapshot_path = portfolio_dir / "ost-snapshot.json"
+        target_path = portfolio_dir / "target.json"
+        target_path.write_text(json.dumps({"portfolio_id": "FUT-JACKSON"}), encoding="utf-8")
         try:
-            with patch("application.portfolio_snapshot.SNAPSHOT_PATH", snapshot_path), patch(
+            with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", snapshot_path), patch(
                     "connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}), sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel="msedge", headless=True)
+                context = browser.new_context(extra_http_headers=_AUTH)
                 try:
-                    page = browser.new_page(extra_http_headers=_AUTH)
+                    page = context.new_page()
                     page.goto(f"http://127.0.0.1:{server.server_port}/")
-                    button = page.get_by_role("button", name="Refresh Standard Bank portfolio")
+                    button = page.get_by_role("button", name="Refresh Standard Bank OST portfolio")
                     with page.expect_response(lambda response: response.url.endswith(_PATH)
                                               and response.request.method == "POST") as submitted:
                         button.click()
                     self.assertEqual(submitted.value.status, 202)
                     ticket = submitted.value.json()["request_id"]
-                    page.get_by_text("Standard Bank portfolio capture queued.").wait_for()
+                    page.get_by_text("Standard Bank OST capture queued.").wait_for()
                     self.assertTrue(button.is_disabled())
                     request, command, kind = next_request(self.queue)
                     self.assertEqual((request.stem, command["priority_reason"], kind),
                                      (ticket, MANUAL_PORTFOLIO_REASON, "portfolio"))
-                    now = datetime.now(timezone.utc)
-                    account_id = "SB-1234567890abcdef"
-                    captured = merge_observation(empty_snapshot(now), {
-                        "retrieved_at": now.isoformat(), "connection_state": "AVAILABLE",
-                        "account_id": account_id, "account_verified": True,
-                        "accounts": {"state": "AVAILABLE", "rows": [{
-                            "account_id": account_id, "currency": "ZAR", "available_funds": 321.50,
-                            "retrieved_at": now.isoformat(),
-                        }]},
-                        "positions": {"state": "AVAILABLE", "rows": []},
-                        "working_orders": {"state": "AVAILABLE", "rows": []},
-                    }, attempted_at=now)
-                    PortfolioSnapshotStore(snapshot_path).write(captured)
-                    atomic_json(request.with_suffix(".result"), {
-                        "state": "AVAILABLE", "accounts": "AVAILABLE",
-                        "positions": "AVAILABLE", "working_orders": "AVAILABLE",
-                    })
-                    page.get_by_text("Standard Bank portfolio captured.", exact=True).wait_for()
+                    broker_documents = {
+                        SHELL: f'<iframe src="{INNER}"></iframe>',
+                        INNER: f'<iframe src="{MENU}"></iframe><iframe name="data" src="{HOME}"></iframe>',
+                        MENU: ('<style>li ul {display:none} li:hover ul {display:block}</style>'
+                               '<ul><li><span>My account</span><ul>'
+                               f'<li><a href="{PORTFOLIO}" target="data">Portfolio</a></li>'
+                               '</ul></li></ul>'),
+                        HOME: '<h1>Collector worksheet</h1>',
+                        PORTFOLIO: portfolio(),
+                    }
+
+                    def broker_response(route):
+                        target = urlsplit(route.request.url)
+                        if target.netloc == HOST and target.path in broker_documents:
+                            route.fulfill(content_type="text/html", body=broker_documents[target.path])
+                        else:
+                            route.abort()
+
+                    broker_page = context.new_page()
+                    broker_page.route("**/*", broker_response)
+                    broker_page.goto(f"https://{HOST}{SHELL}")
+                    collector = ViewPointCollector(SimpleNamespace(
+                        root=self.root, folder=self.root,
+                    ))
+                    captured = collector.collect_ost_portfolio(page.context)
+                    self.assertEqual(captured["state"], "AVAILABLE")
+                    self.assertEqual(captured["accounts"], "AVAILABLE")
+                    self.assertEqual(captured["positions"], "AVAILABLE")
+                    self.assertEqual(captured["working_orders"], "UNAVAILABLE")
+                    atomic_json(request.with_suffix(".result"), captured)
+                    page.get_by_text(
+                        "Portfolio captured with unavailable sections. Check the section status below.",
+                        exact=True,
+                    ).wait_for()
                     details = page.locator("#connected-detail")
-                    details.get_by_text("No open positions (complete broker observation).").wait_for()
-                    self.assertIn("ZAR 321,50", details.inner_text())
+                    details.get_by_text("Synthetic share").wait_for()
+                    self.assertIn("ZAR 2 286,89", " ".join(details.inner_text().split()))
+                    self.assertIn("JSET cash balance", details.inner_text())
                     self.assertIn("Last successful update", details.inner_text())
                     self.assertTrue(button.is_enabled())
+                    persisted = PortfolioSnapshotStore(
+                        snapshot_path, source=OST_SOURCE, target_path=target_path,
+                    ).read()
+                    self.assertEqual(persisted["accounts"]["rows"][0]["account_label"],
+                                     "FUT-JACKSON")
+                    self.assertEqual(persisted["positions"]["rows"][0]["instrument_name"],
+                                     "Synthetic share")
+                    self.assertEqual(broker_page.frame(name="data").url,
+                                     f"https://{HOST}{HOME}")
                 finally:
+                    context.close()
                     browser.close()
         finally:
             server.shutdown()

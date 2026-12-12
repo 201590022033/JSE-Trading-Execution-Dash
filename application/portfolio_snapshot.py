@@ -10,14 +10,19 @@ import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_PATH = ROOT / "runtime" / "portfolio" / "snapshot.json"
+OST_SNAPSHOT_PATH = ROOT / "runtime" / "portfolio" / "ost-snapshot.json"
 SCHEMA_VERSION = 1
 FRESH_SECONDS = 300
+VIEWPOINT_SOURCE = "Standard Bank ViewPoint"
+OST_SOURCE = "Standard Bank OST"
 
 ACCOUNT_FIELDS = (
     "total_portfolio_value", "account_balance", "account_equity", "cash_balance",
     "available_funds", "buying_power", "margin_used", "available_margin",
     "initial_margin_requirement", "unrealised_pnl", "realised_pnl", "daily_pnl",
-    "total_pnl",
+    "total_pnl", "jset_cash_balance", "derivatives_initial_margin",
+    "daily_derivatives_pnl", "total_cash", "available_trading_funds",
+    "available_before_auto_close_out",
 )
 POSITION_FIELDS = (
     "position_id", "account_id", "instrument_id", "instrument_name",
@@ -25,6 +30,11 @@ POSITION_FIELDS = (
     "quantity", "entry_price", "current_price", "market_value", "notional_exposure",
     "unrealised_pnl", "realised_pnl", "currency", "price_unit", "opened_at",
     "status", "margin_allocated", "valuation_at", "retrieved_at",
+    "pending_quantity", "unit_cost", "total_cost", "previous_close_or_mtm",
+    "current_or_bid_price", "current_value", "daily_price_change",
+    "daily_change_percent", "daily_pnl", "total_price_change",
+    "total_change_percent", "total_pnl", "initial_margin",
+    "portfolio_weight_percent", "expiry_label", "current_price_basis",
 )
 ORDER_FIELDS = (
     "order_id", "account_id", "instrument_id", "instrument_name", "order_type",
@@ -77,10 +87,10 @@ def _json_value(value):
     return None
 
 
-def validate_snapshot(value):
+def validate_snapshot(value, *, expected_source=VIEWPOINT_SOURCE):
     if not isinstance(value, dict) or value.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("Unsupported portfolio snapshot schema")
-    if value.get("source") != "Standard Bank ViewPoint":
+    if value.get("source") != expected_source:
         raise ValueError("Unrecognized portfolio source")
     for field in ("retrieved_at", "last_attempted_at"):
         if parse_instant(value.get(field)) is None:
@@ -112,12 +122,12 @@ def validate_snapshot(value):
     return result
 
 
-def empty_snapshot(now=None, reason="PORTFOLIO_NOT_COLLECTED"):
+def empty_snapshot(now=None, reason="PORTFOLIO_NOT_COLLECTED", *, source=VIEWPOINT_SOURCE):
     now = now or datetime.now(timezone.utc)
     stamp = now.astimezone(timezone.utc).isoformat()
     return {
         "schema_version": SCHEMA_VERSION,
-        "source": "Standard Bank ViewPoint",
+        "source": source,
         "retrieved_at": stamp,
         "last_attempted_at": stamp,
         "last_successful_at": None,
@@ -152,9 +162,10 @@ def _snapshot_account_id(snapshot):
     return next(iter(account_ids)) if len(account_ids) == 1 else None
 
 
-def merge_observation(previous, observed, *, attempted_at=None):
+def merge_observation(previous, observed, *, attempted_at=None,
+                      source=VIEWPOINT_SOURCE):
     """Replace the verified sections and retain only same-account historical rows."""
-    previous = validate_snapshot(previous)
+    previous = validate_snapshot(previous, expected_source=source)
     if not isinstance(observed, dict):
         raise ValueError("Portfolio observation must be an object")
     observed_at = parse_instant(observed.get("retrieved_at"))
@@ -170,10 +181,10 @@ def merge_observation(previous, observed, *, attempted_at=None):
         raise ValueError("PORTFOLIO_ACCOUNT_NOT_VERIFIED")
     same_account = (account_id is not None and account_id == _snapshot_account_id(previous)
                     and (not verified or previous.get("account_verified") is True))
-    result = dict(previous if same_account else empty_snapshot(observed_at))
+    result = dict(previous if same_account else empty_snapshot(observed_at, source=source))
     result.update(
         schema_version=SCHEMA_VERSION,
-        source="Standard Bank ViewPoint",
+        source=source,
         retrieved_at=observed_at.isoformat(),
         last_attempted_at=attempted,
         connection_state=observed.get("connection_state", "UNAVAILABLE"),
@@ -214,37 +225,72 @@ def merge_observation(previous, observed, *, attempted_at=None):
         result["freshness"] = freshness(result)
     else:
         result["freshness"] = "STALE" if result.get("last_successful_at") else "UNAVAILABLE"
-    return validate_snapshot(result)
+    return validate_snapshot(result, expected_source=source)
 
 
 class PortfolioSnapshotStore:
-    def __init__(self, path=None):
+    def __init__(self, path=None, *, source=VIEWPOINT_SOURCE, target_path=None):
         self.path = Path(path) if path is not None else SNAPSHOT_PATH
+        self.source = source
+        self.target_path = Path(target_path) if target_path is not None else None
 
     def read(self):
         try:
             value = json.loads(self.path.read_text(encoding="utf-8"))
-            snapshot = validate_snapshot(value)
+            snapshot = validate_snapshot(value, expected_source=self.source)
         except FileNotFoundError:
-            return empty_snapshot()
+            return empty_snapshot(source=self.source)
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-            return empty_snapshot(reason="SNAPSHOT_INVALID")
+            return empty_snapshot(reason="SNAPSHOT_INVALID", source=self.source)
         try:
-            target = portfolio_target(self.path)
+            target = portfolio_target(self.target_path or self.path)
         except ValueError:
-            return empty_snapshot(reason="PORTFOLIO_TARGET_INVALID")
-        if target and (snapshot.get("last_successful_at") or
-                       any(snapshot[section]["rows"] for section in SECTIONS)):
+            return empty_snapshot(reason="PORTFOLIO_TARGET_INVALID", source=self.source)
+        has_data = (snapshot.get("last_successful_at") or
+                    any(snapshot[section]["rows"] for section in SECTIONS))
+        if self.source == VIEWPOINT_SOURCE and target and has_data:
             account_id = portfolio_account_key(target)
             if (snapshot.get("account_verified") is not True
                     or snapshot.get("account_id") != account_id
                     or any(row.get("account_id") != account_id
                            for section in SECTIONS for row in snapshot[section]["rows"])):
-                return empty_snapshot(reason="PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+                return empty_snapshot(reason="PORTFOLIO_ACCOUNT_NOT_VERIFIED", source=self.source)
+        elif self.source == OST_SOURCE and has_data:
+            expected_label = normalize_account_identity(target) if target else None
+            labels = {
+                normalize_account_identity(row.get("account_label", ""))
+                for row in snapshot["accounts"]["rows"]
+            }
+            account_id = snapshot.get("account_id")
+            if (expected_label is None or snapshot.get("account_verified") is not True
+                    or not any(expected_label == label for label in labels)
+                    or not isinstance(account_id, str) or not account_id.startswith("OST-")
+                    or any(row.get("account_id") != account_id
+                           for section in SECTIONS for row in snapshot[section]["rows"])):
+                reason = ("PORTFOLIO_TARGET_NOT_CONFIGURED" if expected_label is None
+                          else "PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+                return empty_snapshot(reason=reason, source=self.source)
         return snapshot
 
     def write(self, snapshot):
-        value = validate_snapshot(snapshot)
+        value = validate_snapshot(snapshot, expected_source=self.source)
+        if self.source == OST_SOURCE:
+            has_data = (value.get("last_successful_at") or
+                        any(value[section]["rows"] for section in SECTIONS))
+            if has_data:
+                expected = portfolio_target(self.target_path or self.path)
+                expected_label = normalize_account_identity(expected) if expected else None
+                account_id = value.get("account_id")
+                labels = {
+                    normalize_account_identity(row.get("account_label", ""))
+                    for row in value["accounts"]["rows"]
+                }
+                if (expected_label is None or value.get("account_verified") is not True
+                        or expected_label not in labels
+                        or not isinstance(account_id, str) or not account_id.startswith("OST-")
+                        or any(row.get("account_id") != account_id
+                               for section in SECTIONS for row in value[section]["rows"])):
+                    raise ValueError("PORTFOLIO_ACCOUNT_NOT_VERIFIED")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(prefix=".portfolio-", suffix=".tmp", dir=self.path.parent)
         try:

@@ -55,9 +55,11 @@ def read(path, timeout=None, journal_token=None):
 
 def read_portfolio_status():
     """Read the retained snapshot only; this path never starts a broker browser."""
-    from application.portfolio_snapshot import PortfolioSnapshotStore
+    from application.portfolio_snapshot import OST_SOURCE, OST_SNAPSHOT_PATH, PortfolioSnapshotStore
 
-    snapshot = PortfolioSnapshotStore().report_status()
+    snapshot = PortfolioSnapshotStore(
+        OST_SNAPSHOT_PATH, source=OST_SOURCE,
+    ).report_status()
     if not snapshot.get("last_successful_at"):
         return {"state": "UNAVAILABLE",
                 "reason": snapshot.get("reason") or "PORTFOLIO_SNAPSHOT_UNAVAILABLE"}
@@ -83,6 +85,22 @@ def read_portfolio_status():
             "unrealised_pnl": row.get("unrealised_pnl"),
             "realised_pnl": row.get("realised_pnl"),
             "margin_allocated": row.get("margin_allocated"),
+            "pending_qty": row.get("pending_quantity"),
+            "unit_cost": row.get("unit_cost"),
+            "total_cost": row.get("total_cost"),
+            "previous_close_or_mtm": row.get("previous_close_or_mtm"),
+            "current_or_bid_price": row.get("current_or_bid_price"),
+            "current_value": row.get("current_value"),
+            "daily_price_change": row.get("daily_price_change"),
+            "daily_change_percent": row.get("daily_change_percent"),
+            "daily_pnl": row.get("daily_pnl"),
+            "total_price_change": row.get("total_price_change"),
+            "total_change_percent": row.get("total_change_percent"),
+            "total_pnl": row.get("total_pnl"),
+            "initial_margin": row.get("initial_margin"),
+            "portfolio_weight_percent": row.get("portfolio_weight_percent"),
+            "expiry_label": row.get("expiry_label"),
+            "current_price_basis": row.get("current_price_basis"),
             "currency": row.get("currency"),
             "price_unit": row.get("price_unit"),
             "contract_id": row.get("contract_id"),
@@ -111,6 +129,12 @@ def read_portfolio_status():
         "margin_used": account.get("margin_used"),
         "available_margin": account.get("available_margin"),
         "initial_margin_requirement": account.get("initial_margin_requirement"),
+        "jset_cash_balance": account.get("jset_cash_balance"),
+        "derivatives_initial_margin": account.get("derivatives_initial_margin"),
+        "daily_derivatives_pnl": account.get("daily_derivatives_pnl"),
+        "total_cash": account.get("total_cash"),
+        "available_trading_funds": account.get("available_trading_funds"),
+        "available_before_auto_close_out": account.get("available_before_auto_close_out"),
         "unrealised_pnl": account.get("unrealised_pnl"),
         "realised_pnl": account.get("realised_pnl"),
         "day_pnl": account.get("daily_pnl"),

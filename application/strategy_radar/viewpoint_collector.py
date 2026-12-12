@@ -902,9 +902,62 @@ class ViewPointCollector:
             'last_successful_at': merged['last_successful_at'],
         }
 
+    def collect_ost_portfolio(self, context):
+        """Read OST through the serialized collector's existing browser context."""
+        from application.portfolio_snapshot import (
+            OST_SOURCE, PortfolioSnapshotStore, merge_observation, portfolio_target,
+        )
+        from .ost_portfolio import read_open_portfolio, snapshot_observation
+
+        root = self.service.root
+        target_path = root / 'runtime/portfolio/target.json'
+        store = PortfolioSnapshotStore(
+            root / 'runtime/portfolio/ost-snapshot.json',
+            source=OST_SOURCE, target_path=target_path,
+        )
+        now = datetime.now(timezone.utc)
+
+        def unavailable(reason):
+            snapshot = store.record_attempt(now=now, reason=reason)
+            return {'state': snapshot['connection_state'], 'reason': snapshot['reason'],
+                    'last_successful_at': snapshot.get('last_successful_at'),
+                    'accounts': snapshot['accounts']['state'],
+                    'positions': snapshot['positions']['state'],
+                    'working_orders': snapshot['working_orders']['state']}
+
+        try:
+            expected = portfolio_target(target_path)
+        except ValueError:
+            return unavailable('PORTFOLIO_TARGET_INVALID')
+        if expected is None:
+            return unavailable('PORTFOLIO_TARGET_NOT_CONFIGURED')
+        result = read_open_portfolio(context.pages, expected_portfolio=expected)
+        reason = result.get('reason')
+        if not result.get('ok'):
+            return unavailable(reason if isinstance(reason, str) else 'OST_PORTFOLIO_READ_FAILED')
+        try:
+            observation = snapshot_observation(result)
+            merged = merge_observation(
+                store.read(), observation, attempted_at=now, source=OST_SOURCE,
+            )
+            store.write(merged)
+        except (OSError, ValueError, TypeError, KeyError):
+            return unavailable('OST_PORTFOLIO_SNAPSHOT_WRITE_FAILED')
+        return {
+            'state': merged['connection_state'],
+            'accounts': merged['accounts']['state'],
+            'positions': merged['positions']['state'],
+            'working_orders': merged['working_orders']['state'],
+            'retrieved_at': merged['retrieved_at'],
+            'last_successful_at': merged['last_successful_at'],
+            'reason': merged.get('reason'),
+        }
+
     def _schedule_portfolio(self, queue, now_utc):
         from .intraday_store import SAST
-        from application.portfolio_snapshot import PortfolioSnapshotStore, parse_instant
+        from application.portfolio_snapshot import (
+            OST_SOURCE, PortfolioSnapshotStore, parse_instant,
+        )
 
         status_path = queue / 'portfolio-auto-status.json'
         try:
@@ -921,7 +974,10 @@ class ViewPointCollector:
         root = getattr(self.service, 'root', None)
         if root is None:
             return
-        store = PortfolioSnapshotStore(root / 'runtime/portfolio/snapshot.json')
+        store = PortfolioSnapshotStore(
+            root / 'runtime/portfolio/ost-snapshot.json', source=OST_SOURCE,
+            target_path=root / 'runtime/portfolio/target.json',
+        )
         snapshot_exists = store.path.is_file()
         snapshot = store.read()
         attempted = parse_instant(snapshot.get('last_attempted_at')) if snapshot_exists else None
@@ -1310,8 +1366,8 @@ class ViewPointCollector:
                                     stage = 'export futures table'
                                     result = self.export_futures(*pinned, command, request_id=request.stem)
                             elif kind == 'portfolio':
-                                stage = 'read visible portfolio'
-                                result = self.collect_portfolio(context)
+                                stage = 'read standalone OST portfolio'
+                                result = self.collect_ost_portfolio(context)
                             else:
                                 stage = 'select pinned equity chart'
                                 pinned = _pinned_chart(context, self.service.folder, kind)
@@ -1339,9 +1395,13 @@ class ViewPointCollector:
                             exc.detail if isinstance(exc, ExportFailure)
                             else _failure(exc, stage)))
                         if kind == 'portfolio':
-                            from application.portfolio_snapshot import PortfolioSnapshotStore
+                            from application.portfolio_snapshot import (
+                                OST_SOURCE, PortfolioSnapshotStore,
+                            )
                             snapshot = PortfolioSnapshotStore(
-                                self.service.root / 'runtime/portfolio/snapshot.json'
+                                self.service.root / 'runtime/portfolio/ost-snapshot.json',
+                                source=OST_SOURCE,
+                                target_path=self.service.root / 'runtime/portfolio/target.json',
                             ).record_attempt(reason='PORTFOLIO_READ_FAILED')
                             result = {'state': snapshot['connection_state'],
                                       'reason': snapshot['reason']}

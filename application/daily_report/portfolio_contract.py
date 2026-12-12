@@ -28,6 +28,22 @@ class PortfolioPosition(TypedDict, total=False):
     realised_pnl: int | float
     margin_allocated: int | float
     opened_at: str
+    pending_qty: int | float
+    unit_cost: int | float
+    total_cost: int | float
+    previous_close_or_mtm: int | float
+    current_or_bid_price: int | float
+    current_value: int | float
+    daily_price_change: int | float
+    daily_change_percent: int | float
+    daily_pnl: int | float
+    total_price_change: int | float
+    total_change_percent: int | float
+    total_pnl: int | float
+    initial_margin: int | float
+    portfolio_weight_percent: int | float
+    expiry_label: str
+    current_price_basis: str
 
 
 class ClosedPortfolioPosition(TypedDict, total=False):
@@ -59,6 +75,12 @@ class PortfolioStatus(TypedDict, total=False):
     margin_used: int | float
     available_margin: int | float
     initial_margin_requirement: int | float
+    jset_cash_balance: int | float
+    derivatives_initial_margin: int | float
+    daily_derivatives_pnl: int | float
+    total_cash: int | float
+    available_trading_funds: int | float
+    available_before_auto_close_out: int | float
     unrealised_pnl: int | float
     realised_pnl: int | float
     connection_state: str
@@ -82,9 +104,9 @@ PORTFOLIO_UNAVAILABLE_DETAILS = {
     "PORTFOLIO_PANEL_UNAVAILABLE": "The ViewPoint collector could not open the Portfolio view.",
     "PORTFOLIO_LAYOUT_UNSUPPORTED": "The ViewPoint collector could not read the Portfolio view.",
     "PORTFOLIO_READ_FAILED": "The last ViewPoint Portfolio read failed.",
-    "PORTFOLIO_TARGET_NOT_CONFIGURED": "The designated ViewPoint portfolio is unconfigured.",
-    "PORTFOLIO_TARGET_INVALID": "The designated ViewPoint portfolio setting could not be read.",
-    "PORTFOLIO_ACCOUNT_NOT_VERIFIED": "The collector could not verify the designated ViewPoint portfolio.",
+    "PORTFOLIO_TARGET_NOT_CONFIGURED": "The designated Standard Bank portfolio is unconfigured.",
+    "PORTFOLIO_TARGET_INVALID": "The designated Standard Bank portfolio setting could not be read.",
+    "PORTFOLIO_ACCOUNT_NOT_VERIFIED": "The collector could not verify the designated Standard Bank portfolio.",
     "PORTFOLIO_WORKSHEET_RESTORE_FAILED": "The collector could not restore the original ViewPoint worksheet.",
     "PORTFOLIO_DIALOG_CLOSE_FAILED": "The collector could not close the ViewPoint Portfolio panel.",
     "VIEWPOINT_PAGE_UNAVAILABLE": "The ViewPoint collector could not find its broker page.",
@@ -92,7 +114,14 @@ PORTFOLIO_UNAVAILABLE_DETAILS = {
     "VIEWPOINT_WORKSHEET_STATE_UNKNOWN": "The collector could not identify the original ViewPoint worksheet.",
     "ACCOUNT_IDENTITY_UNAVAILABLE": "The saved ViewPoint portfolio has no verified account identity.",
     "SNAPSHOT_INVALID": "The saved ViewPoint portfolio could not be read.",
-    "AUTHENTICATION_REQUIRED": "The ViewPoint collector session requires authentication.",
+    "AUTHENTICATION_REQUIRED": "The existing Standard Bank collector session requires authentication.",
+    "OST_PORTFOLIO_ACCOUNT_UNVERIFIED": "The selected OST account did not match the designated portfolio.",
+    "OST_PORTFOLIO_LINK_UNVERIFIED": "The collector could not verify the OST Portfolio link.",
+    "OST_PORTFOLIO_TABLE_UNVERIFIED": "The collector could not verify the OST Portfolio table.",
+    "OST_WORKSHEET_RESTORE_FAILED": "The collector could not restore the original OST worksheet.",
+    "OST_WORKING_ORDERS_NOT_VISIBLE": "Working orders were not available on the verified OST Portfolio page.",
+    "OST_PORTFOLIO_TARGET_NOT_CONFIGURED": "The designated OST portfolio is not configured.",
+    "OST_PORTFOLIO_READ_UNAVAILABLE": "The last OST portfolio read was unavailable.",
 }
 
 
@@ -124,6 +153,8 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
         "account_balance", "account_equity", "cash_balance", "available_funds",
         "buying_power", "margin_used", "available_margin",
         "initial_margin_requirement", "unrealised_pnl", "realised_pnl",
+        "jset_cash_balance", "derivatives_initial_margin", "daily_derivatives_pnl",
+        "total_cash", "available_trading_funds", "available_before_auto_close_out",
     )
     for key in numeric_fields:
         number = _number(value.get(key))
@@ -146,6 +177,11 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
             "status", "instrument_name", "instrument_type", "direction", "contract_id",
             "contract_expiry", "currency", "price_unit", "market_value",
             "notional_exposure", "unrealised_pnl", "realised_pnl", "margin_allocated", "opened_at",
+            "pending_qty", "unit_cost", "total_cost", "previous_close_or_mtm",
+            "current_or_bid_price", "current_value", "daily_price_change",
+            "daily_change_percent", "daily_pnl", "total_price_change",
+            "total_change_percent", "total_pnl", "initial_margin",
+            "portfolio_weight_percent", "expiry_label", "current_price_basis",
         ),
         "closed_today": ("ticker", "qty", "entry", "exit", "pnl_zar", "pnl_r"),
     }
@@ -163,7 +199,8 @@ def clean_portfolio_status(value) -> PortfolioStatus | None:
                 for field in fields:
                     if field in ("ticker", "status", "instrument_name", "instrument_type",
                                  "direction", "contract_id", "contract_expiry", "currency",
-                                 "price_unit", "opened_at"):
+                                 "price_unit", "opened_at", "expiry_label",
+                                 "current_price_basis"):
                         continue
                     number = _number(row.get(field))
                     if number is not None:

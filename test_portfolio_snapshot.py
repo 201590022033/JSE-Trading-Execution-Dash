@@ -11,9 +11,10 @@ from application.daily_report.email_layout import render_email
 from application.daily_report.portfolio_contract import clean_portfolio_status
 from application.daily_report.sources import read_portfolio_status
 from application.portfolio_snapshot import (
-    PortfolioSnapshotStore, empty_snapshot, freshness, merge_observation,
+    OST_SOURCE, OST_SNAPSHOT_PATH, PortfolioSnapshotStore, empty_snapshot, freshness, merge_observation,
     portfolio_account_key,
 )
+from application.strategy_radar.ost_portfolio import snapshot_observation
 from application.strategy_radar.intraday_store import SAST
 from application.strategy_radar.viewpoint_collector import ViewPointCollector
 from application.strategy_radar.viewpoint_export_coord import next_request
@@ -45,6 +46,15 @@ class PortfolioSnapshotTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "snapshot.json"
         self.store = PortfolioSnapshotStore(self.path)
+        self.ost_root = Path(self.tmp.name) / "ost"
+        self.ost_path = self.ost_root / "ost-snapshot.json"
+        self.ost_target_path = self.ost_root / "target.json"
+        self.ost_root.mkdir()
+        self.ost_target_path.write_text(json.dumps({"portfolio_id": "FUT-JACKSON"}),
+                                        encoding="utf-8")
+        self.ost_store = PortfolioSnapshotStore(
+            self.ost_path, source=OST_SOURCE, target_path=self.ost_target_path,
+        )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -75,6 +85,44 @@ class PortfolioSnapshotTests(unittest.TestCase):
         ])
         hidden = Table([["Available Funds", "R 999999"]], visible=False)
         return PortfolioPage([account, positions, orders, hidden])
+
+    def ost_observation(self, now, *, portfolio_value=25000, available_funds=10000,
+                        holdings=True, positions_state="AVAILABLE"):
+        position_rows = ([{
+            "ticker": "ALSI", "instrument_name": "ALSI Index", "currency": "ZAR",
+            "quantity": 1, "pending_quantity": 0, "unit_cost": 101500,
+            "total_cost": 101500, "previous_close_or_mtm": 101250,
+            "current_or_bid_price": 101300, "current_value": 101300,
+            "daily_price_change": 50, "daily_change_percent": 0.05,
+            "daily_pnl": 50, "total_price_change": -200,
+            "total_change_percent": -0.2, "total_pnl": -200,
+            "initial_margin": 5000, "portfolio_weight_percent": 4.05,
+            "current_price_basis": "CURRENT_OR_BID",
+        }] if holdings else [])
+        return snapshot_observation({
+            "ok": True, "source": "Standard Bank OST",
+            "account_key": "OST-0123456789abcdef", "account_label": "FUT-JACKSON",
+            "currency": "ZAR", "retrieved_at": now.isoformat(),
+            "broker_valuation_at": now.isoformat(), "worksheet_restored": True,
+            "summary": {
+                "portfolio_value": portfolio_value, "jset_cash_balance": 1402.7,
+                "total_cash": 1500.1, "available_trading_funds": available_funds,
+                "derivatives_initial_margin": 5000,
+                "daily_derivatives_pnl": -9.45,
+                "available_before_auto_close_out": 1412.9,
+            },
+            "holdings": position_rows,
+            "positions_state": positions_state,
+            "positions_reason": None if positions_state == "AVAILABLE" else "OST_POSITIONS_EMPTY_UNCONFIRMED",
+        })
+
+    def write_ost_snapshot(self, now, **kwargs):
+        observation = self.ost_observation(now, **kwargs)
+        snapshot = merge_observation(
+            empty_snapshot(now, source=OST_SOURCE), observation,
+            attempted_at=now, source=OST_SOURCE,
+        )
+        return self.ost_store.write(snapshot)
 
     def test_scoped_labels_keep_zero_currency_negative_and_contract_units(self):
         observation = extract_portfolio_tables(
@@ -212,6 +260,41 @@ class PortfolioSnapshotTests(unittest.TestCase):
         self.assertEqual(changed["account_id"], portfolio_account_key(new_account))
         self.assertEqual(changed["positions"]["rows"], [])
 
+    def test_ost_store_rejects_mismatched_or_cross_account_snapshot_rows(self):
+        now = NOW
+        snapshot = merge_observation(
+            empty_snapshot(now, source=OST_SOURCE), self.ost_observation(now),
+            attempted_at=now, source=OST_SOURCE,
+        )
+        wrong = json.loads(json.dumps(snapshot))
+        wrong["accounts"]["rows"][0]["account_label"] = "OTHER-PORTFOLIO"
+        with self.assertRaisesRegex(ValueError, "PORTFOLIO_ACCOUNT_NOT_VERIFIED"):
+            self.ost_store.write(wrong)
+        wrong = json.loads(json.dumps(snapshot))
+        wrong["positions"]["rows"][0]["account_id"] = "OST-other"
+        with self.assertRaisesRegex(ValueError, "PORTFOLIO_ACCOUNT_NOT_VERIFIED"):
+            self.ost_store.write(wrong)
+        self.assertFalse(self.ost_path.exists())
+
+    def test_ost_and_viewpoint_snapshots_remain_source_separated(self):
+        now = NOW
+        viewpoint = merge_observation(
+            empty_snapshot(now), extract_portfolio_tables(self.fixture_page(), retrieved_at=now),
+            attempted_at=now,
+        )
+        self.store.write(viewpoint)
+        self.write_ost_snapshot(now)
+        reread_viewpoint = PortfolioSnapshotStore(self.path).read()
+        reread_ost = PortfolioSnapshotStore(
+            self.ost_path, source=OST_SOURCE, target_path=self.ost_target_path,
+        ).read()
+        self.assertEqual(reread_viewpoint["source"], "Standard Bank ViewPoint")
+        self.assertEqual(reread_viewpoint["accounts"]["rows"][0]["account_label"],
+                         "Standard Bank account")
+        self.assertEqual(reread_ost["source"], OST_SOURCE)
+        self.assertEqual(reread_ost["accounts"]["rows"][0]["account_label"], "FUT-JACKSON")
+        self.assertNotEqual(self.store.path, self.ost_store.path)
+
     def test_atomic_snapshot_partial_failure_and_last_known_rows(self):
         observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=NOW)
         first = merge_observation(empty_snapshot(NOW), observed, attempted_at=NOW)
@@ -249,18 +332,15 @@ class PortfolioSnapshotTests(unittest.TestCase):
 
     def test_daily_email_reads_same_snapshot_and_labels_currency_and_freshness(self):
         email_now = datetime.now(timezone.utc)
-        observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=email_now)
-        self.store.write(merge_observation(
-            empty_snapshot(email_now), observed, attempted_at=email_now,
-        ))
-        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path), \
+        self.write_ost_snapshot(email_now)
+        with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", self.ost_path), \
                 patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
             status = read_portfolio_status()
             dashboard = connected_snapshot()
         dashboard_account = next(
             row for row in dashboard["accounts"] if row["broker"] == "Standard Bank"
         )
-        self.assertEqual(dashboard_account["cash_balance"], status["data"]["cash_balance"])
+        self.assertEqual(dashboard_account["total_portfolio_value"], status["data"]["account_value"])
         self.assertEqual(
             dashboard_account["portfolio"]["retrieved_at"], status["data"]["retrieved_at"],
         )
@@ -274,16 +354,17 @@ class PortfolioSnapshotTests(unittest.TestCase):
         }
         _, plain, html = render_email(report)
         self.assertIn("Market report session: 2026-12-07", plain)
-        self.assertIn("Cash balance: ZAR 0.00", plain)
-        self.assertIn("Account balance: ZAR -1,250.50", plain)
-        self.assertIn("ALSI-DEC26.EDM", plain)
+        self.assertIn("Portfolio value: ZAR 25,000.00", plain)
+        self.assertIn("JSET cash balance: ZAR 1,402.70", plain)
+        self.assertIn("Available trading funds: ZAR 10,000.00", plain)
+        self.assertIn("ALSI", plain)
         self.assertIn("Working orders", plain)
         self.assertIn(
             "retrieved " + email_now.astimezone(SAST).strftime("%Y-%m-%d %H:%M:%S SAST"),
             plain,
         )
         self.assertIn(
-            "Completeness: accounts AVAILABLE, positions AVAILABLE, working orders AVAILABLE",
+            "Completeness: accounts AVAILABLE, positions AVAILABLE, working orders UNAVAILABLE",
             plain,
         )
         self.assertIn("Freshness FRESH", plain)
@@ -353,12 +434,18 @@ class PortfolioSnapshotTests(unittest.TestCase):
         queue.mkdir()
         collector = ViewPointCollector(SimpleNamespace(root=root, folder=root))
         captured_at = datetime(2026, 12, 8, 12, 0, tzinfo=SAST).astimezone(timezone.utc)
-        snapshot = merge_observation(
-            empty_snapshot(captured_at),
-            extract_portfolio_tables(self.fixture_page(), retrieved_at=captured_at),
-            attempted_at=captured_at,
+        portfolio_dir = root / "runtime/portfolio"
+        portfolio_dir.mkdir(parents=True)
+        target_path = portfolio_dir / "target.json"
+        target_path.write_text(json.dumps({"portfolio_id": "FUT-JACKSON"}), encoding="utf-8")
+        ost_store = PortfolioSnapshotStore(
+            portfolio_dir / "ost-snapshot.json", source=OST_SOURCE, target_path=target_path,
         )
-        PortfolioSnapshotStore(root / "runtime/portfolio/snapshot.json").write(snapshot)
+        snapshot = merge_observation(
+            empty_snapshot(captured_at, source=OST_SOURCE), self.ost_observation(captured_at),
+            attempted_at=captured_at, source=OST_SOURCE,
+        )
+        ost_store.write(snapshot)
         collector._schedule_portfolio(queue, captured_at + timedelta(seconds=299))
         self.assertEqual(list(queue.glob("*.json")), [])
         collector._schedule_portfolio(queue, captured_at + timedelta(seconds=300))
@@ -367,19 +454,17 @@ class PortfolioSnapshotTests(unittest.TestCase):
         self.assertEqual(json.loads(requests[0].read_text(encoding="utf-8"))["kind"], "portfolio")
 
     def test_corrupt_portfolio_snapshot_is_nonblocking_for_email_source(self):
-        self.path.write_text("{", encoding="utf-8")
-        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path):
+        self.ost_path.write_text("{", encoding="utf-8")
+        with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", self.ost_path):
             status = read_portfolio_status()
         self.assertEqual(status["state"], "UNAVAILABLE")
         self.assertEqual(status["reason"], "SNAPSHOT_INVALID")
 
     def test_failed_refresh_does_not_report_fresh_account_or_confirm_empty(self):
         now = datetime.now(timezone.utc)
-        observed = extract_portfolio_tables(self.fixture_page(), retrieved_at=now)
-        observed["positions"] = {"state": "AVAILABLE", "rows": []}
-        self.store.write(merge_observation(empty_snapshot(now), observed, attempted_at=now))
-        self.store.record_attempt(now=now, reason="PORTFOLIO_CONTROL_UNAVAILABLE")
-        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path), \
+        self.write_ost_snapshot(now, holdings=False, positions_state="PARTIAL")
+        self.ost_store.record_attempt(now=now, reason="OST_PORTFOLIO_LINK_UNVERIFIED")
+        with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", self.ost_path), \
                 patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
             dashboard = connected_snapshot()
             status = read_portfolio_status()
@@ -415,18 +500,15 @@ class PortfolioSnapshotTests(unittest.TestCase):
 
     def test_connected_account_projection_keeps_balance_equity_and_environments_distinct(self):
         now = datetime.now(timezone.utc)
-        observation = extract_portfolio_tables(self.fixture_page(), retrieved_at=now)
-        account = observation["accounts"]["rows"][0]
-        account.update(account_equity=24000, total_portfolio_value=25000)
-        observation["accounts"]["rows"] = [account]
-        self.store.write(merge_observation(empty_snapshot(now), observation, attempted_at=now))
-        with patch("application.portfolio_snapshot.SNAPSHOT_PATH", self.path), \
+        self.write_ost_snapshot(now, portfolio_value=25000, available_funds=10000)
+        with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", self.ost_path), \
                 patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
             result = connected_snapshot()
         live = next(row for row in result["accounts"] if row["broker"] == "Standard Bank")
-        self.assertEqual(live["balance"], -1250.5)
-        self.assertEqual(live["account_equity"], 24000)
         self.assertEqual(live["total_portfolio_value"], 25000)
+        self.assertIsNone(live["balance"])
+        self.assertEqual(live["available_trading_funds"], 10000)
+        self.assertEqual(live["derivatives_initial_margin"], 5000)
         self.assertEqual(live["environment"], "LIVE")
         self.assertEqual(result["groups"]["LIVE"]["by_currency"]["ZAR"], 10000)
         self.assertNotIn("DEMO", result["groups"])

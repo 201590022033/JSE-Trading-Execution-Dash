@@ -652,11 +652,11 @@ class ViewPointCollectorTests(unittest.TestCase):
                 'phase': 'REQUESTED',
                 'state': 'REQUESTED',
             })
-            worker.collect_portfolio = MagicMock(return_value={'state': 'UNAVAILABLE'})
+            worker.collect_ost_portfolio = MagicMock(return_value={'state': 'UNAVAILABLE'})
             context = SimpleNamespace(pages=[MagicMock()])
 
             self.assertEqual(worker.serve(context), 'MAINTENANCE_REQUESTED')
-            worker.collect_portfolio.assert_called_once_with(context)
+            worker.collect_ost_portfolio.assert_called_once_with(context)
             marker = collector.read_maintenance_marker(root)
             self.assertEqual(marker['state'], 'RELEASED')
 

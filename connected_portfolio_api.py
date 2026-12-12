@@ -12,9 +12,9 @@ from manual_demo_journal import ManualDemoJournal
 
 
 _CAPTURE_ERRORS = {
-    'AUTHENTICATION_REQUIRED': (409, 'The ViewPoint session requires authentication.'),
-    'COLLECTOR_MAINTENANCE': (409, 'The ViewPoint collector is being serviced.'),
-    'COLLECTOR_UNAVAILABLE': (409, 'The existing ViewPoint collector has no verified running session.'),
+    'AUTHENTICATION_REQUIRED': (409, 'The existing Standard Bank session requires authentication.'),
+    'COLLECTOR_MAINTENANCE': (409, 'The serialized Standard Bank collector is being serviced.'),
+    'COLLECTOR_UNAVAILABLE': (409, 'The existing Standard Bank collector has no verified running session.'),
     'COLLECTOR_BUSY': (503, 'The ViewPoint request queue is temporarily busy.'),
     'RATE_LIMITED': (429, 'A manual portfolio capture was requested recently. Wait 30 seconds before retrying.'),
 }

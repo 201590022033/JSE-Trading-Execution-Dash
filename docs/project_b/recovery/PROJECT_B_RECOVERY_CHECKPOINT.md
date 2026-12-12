@@ -197,7 +197,56 @@ See the [native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2
 
 **Single next executable task:** run the full offline suite for this final correction, then promote it and let the scheduled supervisor recover only this matching maintenance request; restart the dashboard through its passing preflight and verify a naturally scheduled native 30-minute ALSI/ALMI receipt end to end.
 
-# Current Project B recovery checkpoint — 10 December 2026
+# Current Project B recovery checkpoint - 12 December 2026
+
+## 12 December 2026, 10:56 SAST - OST reader integrated; live capture unavailable
+
+The standalone OST route now runs through the existing serialized ViewPoint
+collector's persistent Edge context and request queue. The reader follows the
+observed nested `My account > Portfolio` link, verifies the selected
+`FUT-JACKSON` label before reading, maps the observed summary and position
+labels, and restores the prior worksheet after both successful and failed
+reads. Working orders remain `UNAVAILABLE` because the OST Portfolio page does
+not display them.
+
+OST is stored at `runtime/portfolio/ost-snapshot.json`, separate from the
+legacy ViewPoint `snapshot.json`. Writes are atomic and reject a missing or
+mismatched portfolio label, an unverified account, or rows assigned to another
+account. Failed attempts retain same-account successful rows as stale. The
+Portfolio & Demo screen, bounded manual refresh, five-minute/morning/close
+scheduler, and morning email now consume the OST store. IG Demo and strategy
+simulation remain separate sources; broker orders are never submitted.
+
+The final focused cross-package run passed **215 tests**, including the nested
+OST route, exact account selection, field extraction, failure-time worksheet
+restoration, account separation, persistence through a new store instance,
+dashboard manual-refresh queue through the existing collector, scheduled
+refresh and report rendering. Python compilation, `node --check` and
+`git diff --check` passed. A broader Project B native replay attempt remains
+blocked by missing ignored 4 December capture and receipt files under
+`runtime/project-b-audit`; its matrix read returned HTTP 503 on the unchanged
+baseline. No source evidence was recreated or modified.
+
+At 10:50 SAST, the live dashboard returned HTTP 200 in `SHADOW`, with live
+execution disabled, PostgreSQL `localhost:5433/trading`, and one listener on
+port 5000. It was still serving revision `9012175bf443c6511906e8548efae0b19b4d9f70`
+before the controlled restart of this implementation. The supervisor task was
+`Ready`; the collector was `EXITED`, startup failure
+`AUTHENTICATION_FORM_VISIBLE`, authentication `AUTHENTICATION_REQUIRED`, and
+heartbeat `MISSING`. The existing dedicated profile directory is present, but
+there is no authenticated collector context to reuse. No collector retry,
+browser launch, or login was triggered. The OST target is configured; no OST
+snapshot exists and the last successful native portfolio capture is **none**.
+
+Dashboard address: [Portfolio & Demo](http://127.0.0.1:5000/#view=portfolio).
+The dated implementation and runtime result is
+[P0_OST_PORTFOLIO_INTEGRATION_RESULT_2026-12-12.md](../../email_report/P0_OST_PORTFOLIO_INTEGRATION_RESULT_2026-12-12.md).
+
+**Single next executable task:** when the existing dedicated Edge profile next
+has its authenticated OST session, issue one bounded dashboard capture and
+verify that exact native snapshot in the dashboard and morning email.
+
+# Current Project B recovery checkpoint - 10 December 2026
 
 ## 10 December 2026, 17:52 SAST — interval, retry, and timeframe reconciliation
 

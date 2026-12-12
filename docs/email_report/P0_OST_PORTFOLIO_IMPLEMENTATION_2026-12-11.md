@@ -1,5 +1,20 @@
 # P0 OST portfolio implementation and acceptance — 11 December 2026
 
+## 12 December 2026, 10:56 SAST implementation follow-through
+
+The standalone OST reader is now wired end to end through the existing
+serialized Playwright collector, source-isolated snapshot, Portfolio & Demo
+screen, bounded manual refresh, scheduled capture, and morning email. Offline
+browser, snapshot, refresh, scheduler, report, and ViewPoint collector
+regressions passed **215 focused tests**. See the
+[12 December implementation and runtime result](P0_OST_PORTFOLIO_INTEGRATION_RESULT_2026-12-12.md)
+and the [current Project B recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
+The actual OST capture is still blocked by the existing dedicated profile's
+authentication form. The collector remains stopped with no heartbeat, no OST
+snapshot exists, and no new login or collector launch was attempted. Do not
+count fixture results as a native account capture.
+
 ## 12 December 2026 SAST scheduled-check follow-through
 
 The disabled 08:00 SAST native-acceptance task was processed manually using

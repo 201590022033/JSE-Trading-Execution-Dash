@@ -3,16 +3,23 @@ let connected=null, selectedAccount=null, entryId=crypto.randomUUID(), accountsB
 let portfolioCaptureBusy=false;
 const portfolioCaptureUrl='/api/portfolio/accounts/standard-bank/refresh';
 const portfolioCaptureMessages={
-  PORTFOLIO_CONTROL_UNAVAILABLE:'The collector could not find the ViewPoint Portfolio button.',
-  PORTFOLIO_PANEL_UNAVAILABLE:'The collector could not open the ViewPoint Portfolio panel.',
-  PORTFOLIO_TARGET_NOT_CONFIGURED:'The designated ViewPoint portfolio is not configured.',
-  PORTFOLIO_TARGET_INVALID:'The designated ViewPoint portfolio configuration could not be read.',
-  PORTFOLIO_ACCOUNT_NOT_VERIFIED:'The collector could not verify the designated ViewPoint portfolio.',
+  PORTFOLIO_CONTROL_UNAVAILABLE:'The collector could not find the OST Portfolio link.',
+  PORTFOLIO_PANEL_UNAVAILABLE:'The collector could not open the OST Portfolio page.',
+  PORTFOLIO_TARGET_NOT_CONFIGURED:'The designated Standard Bank portfolio is not configured.',
+  PORTFOLIO_TARGET_INVALID:'The designated Standard Bank portfolio configuration could not be read.',
+  PORTFOLIO_ACCOUNT_NOT_VERIFIED:'The collector could not verify the designated Standard Bank portfolio.',
+  OST_PORTFOLIO_ACCOUNT_UNVERIFIED:'The selected OST account did not match FUT-JACKSON.',
+  OST_PORTFOLIO_LINK_UNVERIFIED:'The collector could not verify the recorded OST Portfolio link.',
+  OST_PORTFOLIO_TABLE_UNVERIFIED:'The OST Portfolio table could not be verified.',
+  OST_WORKSHEET_RESTORE_FAILED:'The collector could not restore the original OST worksheet.',
+  OST_WORKING_ORDERS_NOT_VISIBLE:'Working orders were not available on the OST Portfolio page.',
+  OST_PORTFOLIO_TARGET_NOT_CONFIGURED:'The designated OST portfolio is not configured.',
+  OST_PORTFOLIO_READ_UNAVAILABLE:'The OST portfolio read was unavailable.',
   PORTFOLIO_ROW_ACCOUNT_UNVERIFIED:'Some rows could not be attributed to this account.',
-  PORTFOLIO_WORKSHEET_RESTORE_FAILED:'The collector could not restore the original ViewPoint worksheet.',
-  PORTFOLIO_LAYOUT_UNSUPPORTED:'The collector could not read the ViewPoint Portfolio panel.',
-  PORTFOLIO_READ_FAILED:'The ViewPoint portfolio read failed.',
-  AUTHENTICATION_REQUIRED:'The ViewPoint session requires authentication.',
+  PORTFOLIO_WORKSHEET_RESTORE_FAILED:'The collector could not restore the original worksheet.',
+  PORTFOLIO_LAYOUT_UNSUPPORTED:'The collector could not read the Standard Bank Portfolio view.',
+  PORTFOLIO_READ_FAILED:'The Standard Bank portfolio read failed.',
+  AUTHENTICATION_REQUIRED:'The existing Standard Bank session requires authentication.',
   SNAPSHOT_INVALID:'The saved portfolio snapshot could not be read.'
 };
 const portfolioMessage=reason=>typeof reason==='string'?(portfolioCaptureMessages[reason]||reason.replaceAll('_',' ').toLowerCase()):'';
@@ -43,7 +50,7 @@ function bankSnapshotStatus(portfolio) {
   const attempted=portfolio.last_attempted_at;
   const status=portfolio.freshness||'UNAVAILABLE';
   const issue=portfolioMessage(portfolio.reason);
-  return `<p>Source ${esc(portfolio.source||'Standard Bank ViewPoint')} · ${esc(status)} · Last successful update ${last?esc(when(last)):'Unavailable'}${valuation?' · Broker valuation '+esc(when(valuation)):''}${attempted?' · Last attempt '+esc(when(attempted)):''}</p>${issue?`<p class="unavailable">${esc(issue)}${portfolio.reason?' ('+esc(portfolio.reason)+')':''}</p>`:''}`;
+  return `<p>Source ${esc(portfolio.source||'Standard Bank OST')} · ${esc(status)} · Last successful update ${last?esc(when(last)):'Unavailable'}${valuation?' · Broker valuation '+esc(when(valuation)):''}${attempted?' · Last attempt '+esc(when(attempted)):''}</p>${issue?`<p class="unavailable">${esc(issue)}${portfolio.reason?' ('+esc(portfolio.reason)+')':''}</p>`:''}`;
 }
 function renderPortfolioCaptureControl() {
   const control=$('#standard-bank-capture');
@@ -58,17 +65,17 @@ async function requestPortfolioCapture() {
   const status=$('#portfolio-refresh-status');
   portfolioCaptureBusy=true;
   renderPortfolioCaptureControl();
-  status.textContent='Requesting a read-only capture from the ViewPoint collector…';
+  status.textContent='Requesting a read-only OST capture from the existing collector…';
   try{
     const queued=await post(portfolioCaptureUrl,{});
-    status.textContent=queued.coalesced?'A portfolio capture is already queued.':'Standard Bank portfolio capture queued.';
+    status.textContent=queued.coalesced?'A Standard Bank OST capture is already queued.':'Standard Bank OST capture queued.';
     const deadline=Date.now()+182000;
     while(Date.now()<deadline){
       await new Promise(resolve=>setTimeout(resolve,1500));
       const receipt=await api(`${portfolioCaptureUrl}/${encodeURIComponent(queued.request_id)}`);
       if(receipt.state==='QUEUED')continue;
       const messages={
-        CAPTURED:'Standard Bank portfolio captured.',
+        CAPTURED:'Standard Bank OST portfolio captured.',
         PARTIAL:'Portfolio captured with unavailable sections. Check the section status below.',
         FAILED:'Portfolio capture failed.',
         EXPIRED:'The collector did not return a receipt within the capture window.',
@@ -106,7 +113,7 @@ function renderConnected() {
   const sb=connected.connections.find(x=>x.broker==='Standard Bank');
   const sbAccount=connected.accounts.find(x=>x.broker==='Standard Bank'&&x.environment==='LIVE');
   const sbTab=sbAccount?'':`<button role="tab" aria-selected="${selectedAccount==='standard-bank'}" data-account="standard-bank">Standard Bank · ${esc(sb?.state||'UNAVAILABLE')}</button>`;
-  $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.broker)} · ${esc(a.environment)} · …${esc(a.account_id.slice(-3))}</button>`).join('')+sbTab;
+  $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.source_label||a.broker)} ? ${esc(a.environment)} ? ${esc(a.account_name||a.account_type||'Account')}</button>`).join('')+sbTab;
   $('#connected-tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>chooseAccount(b.dataset.account));
   const a=connected.accounts.find(x=>x.key===selectedAccount);
   const isStandardBank=a?.broker==='Standard Bank';
@@ -115,14 +122,32 @@ function renderConnected() {
   const positions=positionSection?.rows||[];
   const positionWarning=positions.length&&(positionSection.state!=='AVAILABLE'||positionSection.freshness!=='FRESH')
     ? '<p class="unavailable">Last-known positions; current position collection is incomplete or stale.</p>' : '';
-  const positionHeadings=['Instrument / contract','Type','Direction','Quantity','Entry','Current','Unrealised P&amp;L','Realised P&amp;L','Status'];
+  const nativeOst=standard?.source==='Standard Bank OST';
+  const positionHeadings=nativeOst
+    ? ['Code','Name','Quantity','Pending','Unit cost','Total cost','Previous close / MTM','Current / Bid','Current value',"Today's P&amp;L",'Total P&amp;L','Initial margin','Portfolio weight','Expiry','Price basis']
+    : ['Instrument / contract','Type','Direction','Quantity','Entry','Current','Unrealised P&amp;L','Realised P&amp;L','Status'];
+  const positionRows=positions.map(position=>nativeOst?[
+    position.instrument_id,position.instrument_name,position.quantity,position.pending_quantity,
+    portfolioField(position.unit_cost,position.currency||a?.account_currency),
+    portfolioField(position.total_cost,position.currency||a?.account_currency),
+    portfolioField(position.previous_close_or_mtm,position.currency||a?.account_currency),
+    portfolioField(position.current_or_bid_price,position.currency||a?.account_currency),
+    portfolioField(position.current_value,position.currency||a?.account_currency),
+    portfolioField(position.daily_pnl,position.currency||a?.account_currency),
+    portfolioField(position.total_pnl,position.currency||a?.account_currency),
+    portfolioField(position.initial_margin,position.currency||a?.account_currency),
+    Number.isFinite(position.portfolio_weight_percent)?`${num(position.portfolio_weight_percent)}%`:'Unavailable',
+    position.expiry_label,position.current_price_basis
+  ]:[
+    [position.instrument_id||position.instrument_name,position.contract_id,position.contract_expiry].filter(Boolean).join(' / '),
+    position.instrument_type,position.direction,position.quantity,
+    portfolioPrice(position,'entry_price'),portfolioPrice(position,'current_price'),
+    pnlCell(position.unrealised_pnl,position.currency||a?.account_currency),
+    pnlCell(position.realised_pnl,position.currency||a?.account_currency),position.status||'Unknown'
+  ]);
   const actualPositions=positions.length?`${positionWarning}<div class="table-scroll"><table class="portfolio-table">
     <thead><tr>${positionHeadings.map(label=>`<th>${label}</th>`).join('')}</tr></thead><tbody>
-    ${positions.map(position=>`<tr>${tableCell([position.instrument_id||position.instrument_name,position.contract_id,position.contract_expiry].filter(Boolean).join(' ? '))}
-    ${tableCell(position.instrument_type)}${tableCell(position.direction)}${tableCell(position.quantity)}
-    ${tableCell(portfolioPrice(position,'entry_price'))}${tableCell(portfolioPrice(position,'current_price'))}
-    ${pnlCell(position.unrealised_pnl,position.currency||a.account_currency)}${pnlCell(position.realised_pnl,position.currency||a.account_currency)}
-    ${tableCell(position.status||'Unknown')}</tr>`).join('')}</tbody></table></div>`:
+    ${positionRows.map(row=>`<tr>${row.map(tableCell).join('')}</tr>`).join('')}</tbody></table></div>`:
     portfolioSectionEmpty(positionSection,'open positions');
   const orders=standard?.working_orders;
   const orderRows=orders?.rows||[];
@@ -133,7 +158,13 @@ function renderConnected() {
      ? ${esc(order.direction||'Direction unavailable')} ? qty ${esc(order.quantity??'Unavailable')} ? ${esc(order.status||'Status unavailable')}
      ? trigger ${esc(portfolioField(order.trigger_price,a.account_currency))} ? limit ${esc(portfolioField(order.limit_price,a.account_currency))}</li>`).join('')}</ul>`:
     portfolioSectionEmpty(orders,'working orders');
-  const metricFields=[
+  const metricFields=nativeOst?[
+    ['Portfolio value',a?.total_portfolio_value],['JSET cash balance',a?.jset_cash_balance],
+    ['Total cash',a?.total_cash],['Available trading funds',a?.available_trading_funds],
+    ['Derivatives initial margin',a?.derivatives_initial_margin],
+    ["Today's derivatives P&amp;L",a?.daily_derivatives_pnl],
+    ['Value available before auto close out',a?.available_before_auto_close_out]
+  ]:[
     ['Total portfolio value',a?.total_portfolio_value],['Account balance',a?.balance],
     ['Account equity',a?.account_equity],['Cash balance',a?.cash_balance],
     ['Available funds',a?.available_funds],['Buying power',a?.buying_power],
@@ -150,7 +181,7 @@ function renderConnected() {
       return `<div><span>${label}</span><h2 style="color:${colour}">${esc(metricValue(label,value,a.account_currency))}</h2></div>`;
     }).join('');
     const accountWarning=accountState?.state!=='AVAILABLE'||accountState?.freshness!=='FRESH';
-    details=`<h3>Standard Bank ? LIVE ? ${esc(a.account_name||a.account_type||'Portfolio')} ? ?${esc(a.account_id.slice(-3))}</h3>
+    details=`<h3>${esc(a.source_label||'Standard Bank')} ? LIVE ? ${esc(a.account_name||a.account_type||'Portfolio')}</h3>
       ${bankSnapshotStatus(standard)}
       ${accountWarning?`<p class="unavailable">Account values are ${esc((accountState?.freshness||a.freshness||'unavailable').toLowerCase())}. Last successful account read ${esc(when(accountState?.last_successful_at||a.retrieved_at))}.</p>`:''}
       <div class="portfolio-metrics">${metrics}</div>

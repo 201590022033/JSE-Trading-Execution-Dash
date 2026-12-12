@@ -119,8 +119,10 @@ def connected_snapshot():
     accounts = []
     if status.get('state') == 'AVAILABLE' and status.get('account'):
         accounts.extend(status.get('accounts') or [status['account']])
-    from application.portfolio_snapshot import PortfolioSnapshotStore
-    portfolio = PortfolioSnapshotStore().report_status()
+    from application.portfolio_snapshot import OST_SOURCE, OST_SNAPSHOT_PATH, PortfolioSnapshotStore
+    portfolio = PortfolioSnapshotStore(
+        OST_SNAPSHOT_PATH, source=OST_SOURCE,
+    ).report_status()
     portfolio_freshness = portfolio['freshness']
     account_section = portfolio.get('accounts', {})
     account_freshness = account_section.get('freshness', portfolio_freshness)
@@ -130,6 +132,7 @@ def connected_snapshot():
             continue
         accounts.append({
             'broker': 'Standard Bank',
+            'source_label': portfolio.get('source'),
             'environment': 'LIVE',
             'account_id': row.get('account_id'),
             'account_name': row.get('account_label'),
@@ -148,6 +151,12 @@ def connected_snapshot():
             'realised_pnl': row.get('realised_pnl'),
             'daily_pnl': row.get('daily_pnl'),
             'total_pnl': row.get('total_pnl'),
+            'jset_cash_balance': row.get('jset_cash_balance'),
+            'derivatives_initial_margin': row.get('derivatives_initial_margin'),
+            'daily_derivatives_pnl': row.get('daily_derivatives_pnl'),
+            'total_cash': row.get('total_cash'),
+            'available_trading_funds': row.get('available_trading_funds'),
+            'available_before_auto_close_out': row.get('available_before_auto_close_out'),
             'valuation_at': row.get('valuation_at'),
             'retrieved_at': (row.get('retrieved_at') or account_section.get('last_successful_at')
                              or portfolio.get('last_successful_at')),
