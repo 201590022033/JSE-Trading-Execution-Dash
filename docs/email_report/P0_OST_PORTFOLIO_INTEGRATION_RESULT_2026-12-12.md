@@ -1,5 +1,7 @@
 # P0 OST Portfolio Integration Result - 12 December 2026
 
+**Latest native retry status:** see [the authenticated retry result](P0_OST_AUTHENTICATED_RETRY_RESULT_2026-12-12.md). It supersedes the earlier runtime-only statement below: the owner reported OST signed in, but the existing collector profile still displayed the authentication form, so the native snapshot remains unavailable.
+
 ## Result
 
 The offline integration is implemented from the recorded OST Portfolio route
