@@ -34,14 +34,6 @@ LOGIN_MARKER = "VIEW_LOGIN_EVENT"
 PROFILE_DIR = Path(__file__).parent / ".ost-browser-profile"
 PORT = 5051
 
-CASH_PATTERNS = [
-    r"(?:available\s+(?:funds|cash)|cash\s+balance|available\s+to\s+invest|"
-    r"trading\s+(?:account\s+)?(?:balance|funds)|jset\s+balance)"
-    r"[^R0-9]{0,40}R?\s*([\d\s,]+\.\d{2})",
-    r"R\s*([\d\s,]+\.\d{2})\s*(?:available|to invest)",
-]
-
-
 class Worker:
     def __init__(self):
         self.pw = None
@@ -131,32 +123,19 @@ class Worker:
         }
 
     def read(self) -> Dict:
-        page = self._active_page()
-        if page is None:
-            return {"ok": False, "message": "Browser is not open."}
-        try:
-            if not self._detect_login():
-                return {"ok": False, "logged_in": False,
-                        "message": "Not logged in yet — complete the OST login in the browser window first."}
+        from application.strategy_radar.ost_portfolio import read_open_portfolio
 
-            navigated = self._try_navigate_to_portfolio(page)
-            page = self._active_page()  # navigation may open a new tab
-            body = page.inner_text("body")
-            cash = self._extract_cash(body)
-            holdings = self._extract_holdings(page)
-
-            return {
-                "ok": True, "logged_in": True, "url": page.url,
-                "navigated_to_portfolio": navigated,
-                "cash_available": cash,
-                "holdings": holdings,
-                "holdings_found": len(holdings),
-                "message": ("Portfolio read." if (cash is not None or holdings)
-                            else "Logged in, but no amounts matched. Click 'Inspect Labels' "
-                                 "and paste the result back for calibration."),
+        result = read_open_portfolio(self._pages())
+        if not result["ok"]:
+            reason = result.get("reason")
+            messages = {
+                "OST_PAGE_UNAVAILABLE": "Browser is not open.",
+                "AUTHENTICATION_REQUIRED": "The existing OST tab is at a sign-in form.",
             }
-        except Exception as exc:
-            return {"ok": False, "message": f"Read failed: {exc}"}
+            result["message"] = messages.get(reason, "The selected OST portfolio could not be verified.")
+            if reason == "AUTHENTICATION_REQUIRED":
+                result["logged_in"] = False
+        return result
 
     @staticmethod
     def _safe_title(page) -> str:
@@ -270,57 +249,6 @@ class Worker:
         self.pw = None
 
     # ---------- form helpers ----------
-
-    @staticmethod
-    def _try_navigate_to_portfolio(page) -> bool:
-        for text in ("Portfolio", "Holdings", "My Portfolio", "Accounts"):
-            try:
-                link = page.get_by_text(text, exact=False).first
-                if link.count() > 0:
-                    link.click(timeout=4000)
-                    page.wait_for_load_state("domcontentloaded", timeout=10000)
-                    return True
-            except Exception:
-                continue
-        return False
-
-    @staticmethod
-    def _extract_cash(body: str) -> Optional[float]:
-        for pattern in CASH_PATTERNS:
-            m = re.search(pattern, body, re.I)
-            if m:
-                raw = m.group(1).replace(" ", "").replace(",", "")
-                try:
-                    return float(raw)
-                except ValueError:
-                    continue
-        return None
-
-    @staticmethod
-    def _extract_holdings(page) -> List[Dict]:
-        holdings: List[Dict] = []
-        try:
-            rows = page.locator("table tr")
-            count = min(rows.count(), 60)
-            for i in range(count):
-                cells = rows.nth(i).locator("td")
-                n = cells.count()
-                if n < 3:
-                    continue
-                texts = [cells.nth(j).inner_text().strip() for j in range(n)]
-                code = (texts[0] or "").upper().strip()
-                if re.fullmatch(r"[A-Z0-9]{2,8}", code):
-                    numbers = []
-                    for t in texts[1:]:
-                        cleaned = t.replace("R", "").replace(",", "").replace(" ", "").strip()
-                        try:
-                            numbers.append(float(cleaned))
-                        except ValueError:
-                            numbers.append(None)
-                    holdings.append({"ticker": code, "raw": texts, "numbers": numbers})
-        except Exception:
-            pass
-        return holdings
 
     def _goto_order_ticket(self, page, ticker: str, steps: List[str]) -> bool:
         for label in ("Buy", "Sell", "Trade", "Order", "Place Order", "New Order"):

@@ -1,3 +1,23 @@
+## 12 December 2026, 09:54 SAST — scheduled acceptance check processed
+
+The disabled 08:00 SAST native-acceptance task was run manually with its
+existing read-only probe for the full bounded 15-minute window. It exited
+`WAITING_FOR_VERIFIED_COLLECTOR` (expected blocked status, process exit 1).
+Dashboard `/health` was HTTP 200 on revision `9012175`, `SHADOW`,
+`live_execution=false`. The existing ViewPoint collector was `EXITED`, its
+heartbeat was `MISSING`, and its authentication state was
+`AUTHENTICATION_REQUIRED` with startup failure `AUTHENTICATION_FORM_VISIBLE`.
+No successful portfolio snapshot exists; all snapshot sections remain
+`UNAVAILABLE`. The probe did not start a collector, change browser state,
+write a portfolio snapshot, or send email. Its receipt is the ignored local
+`runtime/project-b-audit/p0-ost-portfolio-2026-12-11/native-acceptance.json`.
+
+This scheduled check targets ViewPoint and does not perform the standalone
+OST replay. The OST parser, account-selection guard and dashboard fixture
+checks remain offline-verified only. See the [dated P0 OST result](../../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
+
+**Single next executable task:** run the standalone OST replay in the existing authenticated browser context, persist one source-identified read, and verify the same snapshot in the dashboard and morning report.
+
 ## 11 December 2026 — P0 OST Portfolio continuation
 
 The interrupted session left collector, portfolio parser and storage, queue,
@@ -52,6 +72,12 @@ demonstration. The separate `ost-portfolio-recorder.html` in the local
 evidence folder records its read-only section and field structure and can
 resume across full OST page navigation. The Edge fixture passed, including
 redaction of account identifiers, financial values and session URL contents.
+The owner completed the standalone OST demonstration at 17:51 SAST. The
+trace and the open native page identified the nested Portfolio route,
+selected-account control and labelled balances and positions. The legacy
+OST worker's read entry point now uses the verified route and typed parser.
+The combined OST and ViewPoint focused tests passed 31 checks. Automated
+OST replay against the native browser and dashboard import remain open.
 See the [dated implementation and acceptance report](../../email_report/P0_OST_PORTFOLIO_IMPLEMENTATION_2026-12-11.md).
 
 ## 11 December 2026: Portfolio and morning report follow-up

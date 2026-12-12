@@ -1,5 +1,26 @@
 # P0 OST portfolio implementation and acceptance — 11 December 2026
 
+## 12 December 2026 SAST scheduled-check follow-through
+
+The disabled 08:00 SAST native-acceptance task was processed manually using
+its exact read-only probe for a bounded 15-minute window (09:38–09:54 SAST).
+The probe exited with its expected blocked result,
+`WAITING_FOR_VERIFIED_COLLECTOR`. At 09:54 SAST the dashboard returned HTTP
+200 on revision `9012175`, in `SHADOW` with live execution disabled. The
+existing ViewPoint collector was `EXITED`, heartbeat `MISSING`, and
+authentication `AUTHENTICATION_REQUIRED`; the supervisor had positively
+classified the startup page as `AUTHENTICATION_FORM_VISIBLE`. The last
+successful portfolio capture remains none, and accounts, positions and
+working orders remain `UNAVAILABLE`. No collector, browser session, broker
+data, email delivery or snapshot was changed by the probe.
+
+This scheduled checker covers the older ViewPoint integration, not the
+standalone OST route. The standalone OST parser remains fixture-verified, but
+there is still no automated native OST read or dashboard/report import. The
+31 focused OST, snapshot, browser and refresh checks passed after the account
+selection guard was tightened; the probe's blocked result is an operational
+status, not a test failure.
+
 Dashboard [Portfolio & Demo](http://127.0.0.1:5000/#view=portfolio) and
 [Project B](http://127.0.0.1:5000/project-b). Operational branch `master`.
 Rollback reference `rollback/pre-p0-ost-portfolio-20261211` at `eaac941`.
@@ -133,6 +154,28 @@ favorite after a full page load resumes the trace. The isolated Edge fixture
 verified this route, expanded sections, and the redacted JSON export. The
 ViewPoint recorder remains available as a separate source workflow.
 
-**Next executable task** — Review the downloaded `ost-portfolio-navigation.json`
-and use the actual OST clicks and field labels to define and test the native
-read-only OST replay path.
+## Standalone OST demonstration and replay
+
+The 17:51 SAST owner trace identified the exact Portfolio link in the
+nested TopMenu frame. The existing signed-in browser confirmed the live
+`My Account > Portfolio` frame, its selected-account control, the two-row
+positions header and separate JSET cash, available trading funds, portfolio
+value, derivatives initial margin and P&L labels. The retained trace is
+stored locally in the evidence folder. The recorder has been extended for
+this legacy table markup. Real account identifiers and figures are omitted
+from this report and the test fixtures.
+
+`application/strategy_radar/ost_portfolio.py` follows the exact recorded
+link in the existing OST tab and verifies the destination and selected
+account before reading. It parses the observed compact layout and leaves
+working orders unavailable because the demonstrated page did not show
+them. The existing OST worker's read entry point uses the new path.
+`test_ost_portfolio_replay.py` reproduces the verified frame layout and
+checks account and route mismatches. The combined OST and existing ViewPoint
+portfolio tests passed all 31 checks. The automated replay was exercised on
+isolated fixtures. The live browser was inspected read-only, and its data
+has not been imported into the operational dashboard or morning report.
+
+**Next executable task** — Run the OST replay in the existing authorized
+browser context and verify one source-specific read before wiring OST data
+into the shared portfolio display and report.
