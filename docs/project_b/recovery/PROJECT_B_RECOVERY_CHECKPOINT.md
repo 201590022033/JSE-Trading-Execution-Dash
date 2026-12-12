@@ -1657,18 +1657,20 @@ This addendum supersedes the earlier R1 statements above that no native ViewPoin
 - No commit was created. The pre-existing worktree modifications remain, with only the isolated Project B files and recovery documents described by the native reports added/updated. Operational master, databases, collector, scheduler, sessions and broker state were not touched.
 - Next executable task: obtain the exact ALMI contract search result/expiry and a permitted small five-minute CSV from a separate ViewPoint chart, while confirming source status and export rights; then add isolated futures storage/automated collection only from verified source semantics. Do not retry the denied computer-input route or modify operational collection.
 
-## 12 December 2026, 11:28 SAST - OST authenticated retry
+## 12 December 2026, 11:58 SAST - OST authenticated retry
 
 The owner reported OST signed in. The audited one-shot recovery control was
 repaired and used through the existing ViewPoint supervisor. The collector
 started from the existing dedicated Edge profile but its process-matched
-startup diagnostic still saw the Standard Bank authentication form at
+startup diagnostic saw the Standard Bank authentication form at
 `securities.standardbank.co.za` (`AUTHENTICATION_FORM_VISIBLE`, 11:28:34
-SAST). Authentication is unavailable in the collector profile at this
-capture point; this is not a portfolio selector failure. The collector remains
-in `AUTHENTICATION_REQUIRED` / `waiting for normal OST authentication`, with
-no heartbeat. Automatic starts remain 1, the daily failed-recovery count is 1,
-and the request queue is empty. No further restart or login was attempted.
+SAST). It waited for normal authentication and exited at 11:58:35 SAST with
+`VIEWPOINT_PANEL_NOT_VERIFIED`; this was an unavailable collector session,
+not a portfolio selector failure. The owner later reported signing into OST
+and ViewPoint again, but the latest Edge process check classified the running
+Edge as `UNRELATED_EDGE_PRESENT`, not as the collector's dedicated profile.
+Automatic starts remain 1, the daily failed-recovery count is 1, and the
+request queue is empty. No second recovery was issued.
 
 Recovery UI and supervisor repair: commit `5270530`. Final focused supervisor
 and recovery suites: 48 passed. Dashboard revision `5270530` is healthy on
@@ -1677,7 +1679,9 @@ database. The OST snapshot is still absent; last successful native portfolio
 capture remains none. Dashboard, task and diagnostic evidence is recorded in
 [the dated OST authenticated retry result](../../email_report/P0_OST_AUTHENTICATED_RETRY_RESULT_2026-12-12.md).
 
-**Single next executable task:** let the existing collector-owned Edge session
-reach `PANEL_VERIFIED` (complete the normal sign-in in that same visible window
-only if its form remains), then request one bounded OST portfolio capture and
-verify the same snapshot in the dashboard and morning-report preview.
+**Single next executable task:** make the authenticated ViewPoint worksheet
+available in the existing dedicated Edge profile for its next eligible
+supervisor start, let the collector report `PANEL_VERIFIED`, then request one
+bounded OST portfolio capture and verify it in the dashboard and morning-report
+preview. `PANEL_VERIFIED` is generated after the collector sees the
+authenticated ViewPoint worksheet; it is not a status the owner has to set.

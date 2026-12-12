@@ -2,12 +2,14 @@
 
 ## Outcome
 
-The owner reported that OST was signed in. I processed the existing collector
-recovery path and attempted the native read through the dedicated Edge profile.
-The existing profile still showed the Standard Bank authentication form, so no
-portfolio data was accepted and no OST snapshot was written. The collector is
-left open in its normal authentication wait so it can continue in that same
-profile if the session becomes available.
+The owner reported signing into OST and ViewPoint again. The bounded recovery
+used the existing collector and dedicated Edge profile, but that profile still
+showed the Standard Bank authentication form. The collector waited 30 minutes
+for normal authentication and exited at **11:58:35 SAST** without verifying a
+ViewPoint panel. No portfolio data was accepted and no OST snapshot was
+written. A later process check found an Edge process that the supervisor could
+not associate with the dedicated profile (`UNRELATED_EDGE_PRESENT`); the
+reported sign-in is therefore not confirmed in the collector's session.
 
 This is an authentication-session mismatch, not a portfolio selector failure:
 the current startup diagnostic records `AUTHENTICATION_FORM_VISIBLE` on
@@ -37,8 +39,10 @@ in force.
 - Existing collector recovery request was accepted at **11:27 SAST** and the
   existing `JSE ViewPoint Collector Supervisor` task processed it at **11:28
   SAST**.
-- The collector is currently `AUTHENTICATION_REQUIRED`, stage `waiting for
-  normal OST authentication`; heartbeat is `MISSING`. The current sanitized
+- Collector lifecycle is `EXITED` with `VIEWPOINT_PANEL_NOT_VERIFIED`; its last
+  stage was `waiting for normal OST authentication` and broker authentication
+  state was `AUTHENTICATION_REQUIRED`. It exited after its bounded wait at
+  11:58:35 SAST. Heartbeat is `MISSING`. The current sanitized
   diagnostic is
   `runtime/local-swing-data/strategy-radar/viewpoint-startup-diagnostic.json`:
   process-matched `AUTHENTICATION_FORM_VISIBLE`, Standard Bank host, recorded
@@ -46,6 +50,8 @@ in force.
 - Daily counters: automatic starts **1**, failed recoveries **1**, pending
   requests **0**. The supervisor, morning-report and dashboard startup tasks
   are `Ready`.
+- The latest Edge process classification is `UNRELATED_EDGE_PRESENT`; no second
+  recovery was requested after the daily one-shot allowance was consumed.
 - `runtime/portfolio/ost-snapshot.json` is absent. Last successful native OST
   capture: **none recorded**. No manual portfolio refresh was queued because
   the collector has not verified the authenticated ViewPoint panel.
@@ -84,16 +90,18 @@ recovery release: `rollback/pre-ost-auth-recovery-20261212` at
 
 ## Remaining limitation and next task
 
-No native OST fields have been imported. The collector is waiting in the
-existing dedicated Edge profile; it has not been restarted again and no other
-browser profile or collector was used. The dashboard and morning report
-therefore continue to report the Standard Bank portfolio unavailable instead
-of treating it as empty.
+No native OST fields have been imported. The collector is stopped after its
+bounded authentication wait. The same-day recovery allowance is consumed, so I
+did not bypass it or start a second collector. The dashboard and morning
+report therefore continue to report the Standard Bank portfolio unavailable
+instead of treating it as empty.
 
-**Single recommended next executable task:** let the existing collector-owned
-Edge session reach `PANEL_VERIFIED` (if its visible window still shows the
-normal sign-in form, complete the usual sign-in in that same window), then
-request one bounded portfolio capture and verify that snapshot in both the
-dashboard and morning-report preview.
+**Single recommended next executable task:** make the authenticated ViewPoint
+worksheet available in the existing dedicated Edge profile for its next
+eligible supervisor start, let the collector report `PANEL_VERIFIED`, then
+request one bounded portfolio capture and verify the snapshot in both the
+dashboard and morning-report preview. `PANEL_VERIFIED` is collector-generated;
+it is reported only after the authenticated worksheet is visible. A sign-in in
+another Edge profile does not establish that state.
 
 See the [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
