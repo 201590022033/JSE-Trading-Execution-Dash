@@ -25,8 +25,11 @@
     if (data.exit_reason) fields.push(`Last exit: ${data.exit_reason} (${data.error_type || 'no error type'})`);
     if (data.recovery_request_state) fields.push(`Recovery request: ${data.recovery_request_state}`);
     status.textContent = fields.join(' · ');
+    const authenticationFormFailure = data.exit_reason === 'VIEWPOINT_PANEL_NOT_VERIFIED'
+      && data.startup_failure_class === 'AUTHENTICATION_FORM_VISIBLE'
+      && data.broker_authentication_state === 'AUTHENTICATION_REQUIRED';
     recover.disabled = busy || data.state !== 'EXITED'
-      || data.exit_reason !== 'COLLECTOR_ERROR'
+      || (data.exit_reason !== 'COLLECTOR_ERROR' && !authenticationFormFailure)
       || (data.failed_recovery_attempts_today || 0) >= 1
       || !!data.recovery_request_state
       || (data.pending_requests || 0) > 0;

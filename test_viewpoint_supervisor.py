@@ -160,6 +160,50 @@ class FailedCollectorRecoveryTests(unittest.TestCase):
         viewpoint_supervisor.write_maintenance_marker(self.folder, marker)
         self.assertEqual(self.request()['state'], 'DAILY_FAILED_RECOVERY_LIMIT')
 
+    def test_authenticated_login_failure_can_use_one_shot_recovery(self):
+        lifecycle = json.loads(self.lifecycle_path.read_text(encoding='utf-8'))
+        lifecycle.update(
+            exit_reason='VIEWPOINT_PANEL_NOT_VERIFIED',
+            error_type='ViewPointLaunchNotObserved',
+            broker_authentication_state='AUTHENTICATION_REQUIRED',
+            started_at_utc='2026-12-10T10:28:00+00:00',
+        )
+        self.write_json(self.lifecycle_path, lifecycle)
+        self.write_json(self.folder / 'viewpoint-startup-diagnostic.json', {
+            'process_id': lifecycle['process_id'],
+            'recorded_at_utc': '2026-12-10T10:28:15+00:00',
+            'failure_class': 'AUTHENTICATION_FORM_VISIBLE',
+        })
+
+        self.assertEqual(self.request()['state'], 'FAILED_RECOVERY_REQUESTED')
+        launches = []
+        event = viewpoint_supervisor.run_once(
+            self.root, now=self.now, owner_probe=self.owner_probe,
+            browser_probe=self.browser_probe,
+            launcher=lambda _root, _log: launches.append(12345) or 12345)
+        self.assertEqual(event['state'], 'FAILED_RECOVERY_LAUNCHED')
+        self.assertEqual(launches, [12345])
+        state = json.loads(self.state_path.read_text(encoding='utf-8'))
+        self.assertEqual(state['attempts'], 2)
+        self.assertEqual(state['failed_recovery_attempts'], 1)
+
+    def test_other_unverified_panel_failures_do_not_use_authentication_recovery(self):
+        lifecycle = json.loads(self.lifecycle_path.read_text(encoding='utf-8'))
+        lifecycle.update(
+            exit_reason='VIEWPOINT_PANEL_NOT_VERIFIED',
+            error_type='ViewPointLaunchNotObserved',
+            broker_authentication_state='AUTHENTICATION_REQUIRED',
+            started_at_utc='2026-12-10T10:28:00+00:00',
+        )
+        self.write_json(self.lifecycle_path, lifecycle)
+        self.write_json(self.folder / 'viewpoint-startup-diagnostic.json', {
+            'process_id': lifecycle['process_id'],
+            'recorded_at_utc': '2026-12-10T10:28:15+00:00',
+            'failure_class': 'WORKSHEET_NOT_DISCOVERED',
+        })
+
+        self.assertEqual(self.request()['state'], 'FAILED_COLLECTOR_NOT_RECOVERABLE')
+
     def test_active_owner_blocks_recovery(self):
         result = viewpoint_supervisor.request_failed_collector_recovery(
             self.root, now=self.now, owner_probe=lambda _path: 'RUNNING',

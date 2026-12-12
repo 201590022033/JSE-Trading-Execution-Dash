@@ -189,6 +189,32 @@ class FuturesRecoveryTests(unittest.TestCase):
 
 
 class ViewPointStartupTests(unittest.TestCase):
+    def test_explicit_recovery_overrides_recorded_auth_failure_only(self):
+        lifecycle = {
+            'state': 'EXITED',
+            'started_at_utc': NOW.isoformat(),
+            'exit_code': 1,
+            'exit_reason': 'VIEWPOINT_PANEL_NOT_VERIFIED',
+            'error_type': 'ViewPointLaunchNotObserved',
+            'broker_authentication_state': 'AUTHENTICATION_REQUIRED',
+        }
+        state = {'date_sast': NOW.astimezone(SAST).date().isoformat(), 'attempts': 1}
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+            ),
+            'AUTHENTICATION_REQUIRED',
+        )
+        self.assertEqual(
+            startup_decision(
+                owner_state='FREE', browser_state='NONE', heartbeat='MISSING',
+                state=state, lifecycle=lifecycle, now=NOW,
+                failed_recovery_requested=True,
+            ),
+            'FAILED_RECOVERY_START_REQUIRED',
+        )
+
     def test_ost_launcher_click_timeout_falls_back_to_keyboard(self):
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 

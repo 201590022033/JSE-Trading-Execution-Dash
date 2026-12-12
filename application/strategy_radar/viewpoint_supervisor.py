@@ -99,6 +99,13 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
     if maintenance_released:
         return 'START_REQUIRED'
 
+    # An audited one-shot recovery is the only path allowed to retry a recorded
+    # authentication-form startup failure after the owner restores the session.
+    # _supervise validates the marker, profile, ownership, pending requests and
+    # recovery limits again before any launch occurs.
+    if failed_recovery_requested:
+        return 'FAILED_RECOVERY_START_REQUIRED'
+
     if (lifecycle and lifecycle.get('state') == 'EXITED'
             and _same_sast_day(lifecycle.get('started_at_utc'), now)):
         if (lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
@@ -115,9 +122,6 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
             == 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
             and not maintenance_released):
         return 'LEGACY_OWNER_RELEASE_REQUIRES_MAINTENANCE'
-
-    if failed_recovery_requested:
-        return 'FAILED_RECOVERY_START_REQUIRED'
 
     today = now.astimezone(SAST).date().isoformat()
     attempts = state['attempts'] if state.get('date_sast') == today else 0
@@ -402,8 +406,15 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                         'REQUESTED', 'RESTARTING', 'FAILED_RECOVERY_REQUESTED',
                         'FAILED_RECOVERY_STARTED'}):
                     return {'state': 'RECOVERY_ALREADY_ACTIVE'}
+                generic_collector_failure = lifecycle.get('exit_reason') == 'COLLECTOR_ERROR'
+                authentication_form_failure = (
+                    lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                    and lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
+                    and _startup_failure_class(folder, lifecycle)
+                    == 'AUTHENTICATION_FORM_VISIBLE'
+                )
                 if (lifecycle.get('state') != 'EXITED'
-                        or lifecycle.get('exit_reason') != 'COLLECTOR_ERROR'
+                        or not (generic_collector_failure or authentication_form_failure)
                         or not isinstance(lifecycle.get('error_type'), str)
                         or not lifecycle.get('error_type')
                         or type(lifecycle.get('process_id')) is not int
@@ -466,11 +477,20 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                 'error_type': type(exc).__name__}
 
 
-def _failed_recovery_request_valid(marker, lifecycle, state, now):
+def _failed_recovery_request_valid(marker, lifecycle, state, now, folder):
+    failure_matches = bool(
+        lifecycle and (
+            lifecycle.get('exit_reason') == 'COLLECTOR_ERROR'
+            or (lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                and lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
+                and _startup_failure_class(folder, lifecycle)
+                == 'AUTHENTICATION_FORM_VISIBLE')
+        )
+    )
     if (not marker or marker.get('phase') != 'FAILED_RECOVERY_REQUESTED'
             or marker.get('state') != 'REQUESTED' or not lifecycle
             or lifecycle.get('state') != 'EXITED'
-            or lifecycle.get('exit_reason') != 'COLLECTOR_ERROR'
+            or not failure_matches
             or not lifecycle.get('error_type')
             or type(lifecycle.get('process_id')) is not int
             or lifecycle.get('process_id') <= 0
@@ -628,7 +648,7 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
     failed_recovery_requested = bool(
         owner_state == 'FREE' and heartbeat in {'MISSING', 'STALE'}
         and pending_requests == 0
-        and _failed_recovery_request_valid(maintenance, lifecycle, state, now)
+        and _failed_recovery_request_valid(maintenance, lifecycle, state, now, folder)
     )
     legacy_release_confirmed = bool(
         maintenance and maintenance.get('state') == 'LEGACY_OWNER_RELEASED'
@@ -661,7 +681,7 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
             and maintenance.get('phase') == 'RESTARTING' else None
         ),
     )
-    if (_failed_recovery_request_valid(maintenance, lifecycle, state, now)
+    if (_failed_recovery_request_valid(maintenance, lifecycle, state, now, folder)
             and pending_requests > 0):
         action = 'FAILED_RECOVERY_BLOCKED_PENDING_REQUESTS'
     if maintenance_released and pending_requests > 0:
@@ -703,7 +723,8 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
                 heartbeat = heartbeat_state(heartbeat_path, now)
                 browser_state = browser_probe(
                     folder / 'viewpoint-edge-profile') if owner_state == 'FREE' else None
-                if not _failed_recovery_request_valid(maintenance, lifecycle, state, now):
+                if not _failed_recovery_request_valid(
+                        maintenance, lifecycle, state, now, folder):
                     event['state'] = 'FAILED_RECOVERY_REQUEST_INVALID'
                 elif owner_state != 'FREE':
                     event['state'] = ('COLLECTOR_OWNER_RUNNING' if owner_state == 'RUNNING'
