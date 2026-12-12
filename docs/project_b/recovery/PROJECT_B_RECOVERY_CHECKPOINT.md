@@ -1679,9 +1679,15 @@ database. The OST snapshot is still absent; last successful native portfolio
 capture remains none. Dashboard, task and diagnostic evidence is recorded in
 [the dated OST authenticated retry result](../../email_report/P0_OST_AUTHENTICATED_RETRY_RESULT_2026-12-12.md).
 
-**Single next executable task:** make the authenticated ViewPoint worksheet
-available in the existing dedicated Edge profile for its next eligible
-supervisor start, let the collector report `PANEL_VERIFIED`, then request one
-bounded OST portfolio capture and verify it in the dashboard and morning-report
-preview. `PANEL_VERIFIED` is generated after the collector sees the
-authenticated ViewPoint worksheet; it is not a status the owner has to set.
+The enabled supervisor task runs daily from 07:50 SAST, repeating every five
+minutes for ten hours. On Sunday 13 December, its first run is 07:50 SAST. The
+collector waits up to 30 minutes for the authenticated ViewPoint worksheet;
+the owner should be available in the collector-owned Edge window from 07:50
+until verification (about 08:20 if sign-in is needed). `PANEL_VERIFIED` is
+generated when the collector sees that worksheet; it is not a status the owner
+sets. A separate Edge profile does not establish it.
+
+**Single next executable task:** at tomorrow's 07:50 SAST supervisor run, let
+the existing collector profile verify the authenticated ViewPoint worksheet,
+then request one bounded OST portfolio capture and verify it in the dashboard
+and morning-report preview.

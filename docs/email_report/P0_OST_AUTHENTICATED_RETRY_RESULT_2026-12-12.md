@@ -96,12 +96,18 @@ did not bypass it or start a second collector. The dashboard and morning
 report therefore continue to report the Standard Bank portfolio unavailable
 instead of treating it as empty.
 
-**Single recommended next executable task:** make the authenticated ViewPoint
-worksheet available in the existing dedicated Edge profile for its next
-eligible supervisor start, let the collector report `PANEL_VERIFIED`, then
-request one bounded portfolio capture and verify the snapshot in both the
-dashboard and morning-report preview. `PANEL_VERIFIED` is collector-generated;
-it is reported only after the authenticated worksheet is visible. A sign-in in
-another Edge profile does not establish that state.
+The enabled Windows supervisor trigger runs daily from **07:50 SAST**, every
+five minutes for ten hours. Tomorrow, Sunday 13 December, its first run is
+**07:50 SAST**. The collector waits up to 30 minutes for the authenticated
+ViewPoint worksheet, so the owner should be available in the collector-owned
+Edge window from 07:50 to approximately 08:20 if that window needs normal
+sign-in. `PANEL_VERIFIED` is generated after the worksheet is visible; it is
+not a status the owner sets. Another Edge profile does not establish that
+state.
+
+**Single recommended next executable task:** at tomorrow's 07:50 SAST
+supervisor run, let the existing collector profile verify the authenticated
+ViewPoint worksheet, then request one bounded portfolio capture and verify
+that snapshot in the dashboard and morning-report preview.
 
 See the [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
