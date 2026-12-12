@@ -199,6 +199,26 @@ See the [native interval result](../../m6/PROJECT_B_NATIVE_30M_INTERVAL_RESULT_2
 
 # Current Project B recovery checkpoint - 12 December 2026
 
+## 12 December 2026, 11:01 SAST - OST integration deployed; native capture blocked
+
+The controlled dashboard restart returned `RESTARTED` on application commit
+`076e6c12b412534a438effddc7fe3bb38b4982f0`. A fresh `/health` check returned
+`ok`, `SHADOW`, live execution false, PostgreSQL `localhost:5433/trading`,
+and exactly one listener on port 5000. The actual dashboard route returned
+HTTP 200. Read-only Edge verification opened Portfolio & Demo without page
+errors; it correctly shows Standard Bank unavailable because no OST snapshot
+has been captured. The screen evidence is
+`runtime/project-b-audit/p0-ost-portfolio-2026-12-12/dashboard-after-deploy.png`.
+
+The collector remains `EXITED`, `AUTHENTICATION_REQUIRED`, with
+`AUTHENTICATION_FORM_VISIBLE` and heartbeat `MISSING`. Scheduled tasks remain
+Ready. No browser session was launched or changed. The OST snapshot is still
+absent and there is no successful native portfolio capture.
+
+**Single next executable task:** when the existing dedicated Edge profile has
+its authenticated OST session, request one bounded dashboard capture and
+verify the exact native snapshot in the dashboard and morning email.
+
 ## 12 December 2026, 10:56 SAST - OST reader integrated; live capture unavailable
 
 The standalone OST route now runs through the existing serialized ViewPoint

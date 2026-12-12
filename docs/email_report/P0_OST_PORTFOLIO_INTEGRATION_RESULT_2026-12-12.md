@@ -88,14 +88,18 @@ ViewPoint collector and its dedicated Edge profile.
 ## Runtime status and evidence
 
 - Dashboard: [http://127.0.0.1:5000/#view=portfolio](http://127.0.0.1:5000/#view=portfolio)
-- At 10:50 SAST, `/health` returned HTTP 200, mode `SHADOW`,
+- The operational restart script returned `RESTARTED` for application commit
+  `076e6c12b412534a438effddc7fe3bb38b4982f0`. At 11:01 SAST, `/health`
+  returned `ok`, mode `SHADOW`,
   `live_execution=false`, database `localhost:5433/trading`, and exactly one
-  listener on port 5000. It was still serving revision
-  `9012175bf443c6511906e8548efae0b19b4d9f70` before the controlled restart of
-  these changes.
+  listener on port 5000. The dashboard route returned HTTP 200.
+- A read-only headless Edge check loaded the actual `/` dashboard, selected
+  Portfolio & Demo, and found no page errors. It showed Standard Bank as
+  unavailable because there is no saved OST capture. The screenshot is
+  [dashboard-after-deploy.png](../../runtime/project-b-audit/p0-ost-portfolio-2026-12-12/dashboard-after-deploy.png).
 - `scripts/restart_dashboard.ps1 -WhatIf` passed its identity, database,
-  active-work, and graceful-restart preflight. The current candidate was
-  `master` at `44c96d18b143c069766efa5c69323e9527b8a5cb`; rollback tag
+  active-work, and graceful-restart preflight before and after the integration
+  commit; the final preflight loaded `COMMIT_SHA=076e6c1`. Rollback tag
   `rollback/pre-p0-ost-portfolio-20261211` points to `eaac941`.
 - The `JSE ViewPoint Collector Supervisor` scheduled task was Ready. The
   collector was `EXITED` with `VIEWPOINT_PANEL_NOT_VERIFIED`, classified as
