@@ -1691,3 +1691,22 @@ sets. A separate Edge profile does not establish it.
 the existing collector profile verify the authenticated ViewPoint worksheet,
 then request one bounded OST portfolio capture and verify it in the dashboard
 and morning-report preview.
+
+## 12 December 2026 - owner-reported OST/ViewPoint session interruption
+
+The owner reports that the OST/ViewPoint sign-in is being displaced. The
+supervisor log confirms the one recovery launch occurred while an Edge process
+was present but classified `UNRELATED_EDGE_PRESENT`; the dedicated collector
+context then saw `AUTHENTICATION_FORM_VISIBLE`, waited 30 minutes, and exited
+without `PANEL_VERIFIED`. This profile overlap could explain the reported
+logout; causation is not proven. The collector does not fill or submit
+credentials. Current runtime has no collector worker or heartbeat, one Edge
+window not identified as the dedicated profile, no pending requests, and the
+existing supervisor task remains enabled for 07:50 SAST on 13 December. No
+second launch was made. The task was not paused because it also supervises
+equity, ALSI and ALMI collection.
+
+**Single next executable task:** reconcile the authenticated Edge window with
+the dedicated collector profile before the 13 December 07:50 SAST start; then
+let the existing supervisor verify the ViewPoint worksheet and capture the OST
+portfolio once.

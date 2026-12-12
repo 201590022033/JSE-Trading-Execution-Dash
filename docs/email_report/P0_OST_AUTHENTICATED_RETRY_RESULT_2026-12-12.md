@@ -111,3 +111,27 @@ ViewPoint worksheet, then request one bounded portfolio capture and verify
 that snapshot in the dashboard and morning-report preview.
 
 See the [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
+## Owner-reported session interruption - 12 December 2026
+
+The owner reports that the OST/ViewPoint login is being displaced. The
+supervisor event for the one recovery launch records an existing Edge process
+classified as `UNRELATED_EDGE_PRESENT`; the collector then opened its own
+dedicated-profile context. That context displayed the Standard Bank sign-in
+form and exited after its 30-minute wait. This overlap could explain the
+reported logout, although the available evidence cannot prove the cause.
+
+No credentials were entered by the collector: its startup path checks whether
+the normal password form is visible and waits for the owner; it contains no
+username/password fill or submit step. At the latest check there were no
+collector or supervisor worker processes, no heartbeat, and one open Edge
+window which the profile probe could not identify as the dedicated profile.
+The supervisor task remains enabled and its next daily start is 07:50 SAST on
+13 December; it may open the dedicated context again. The daily attempt and
+recovery counters are unchanged. No further launch was issued.
+
+**Current next task:** reconcile the authenticated Edge window with the
+dedicated collector profile before the 13 December 07:50 SAST start, then let
+the existing supervisor run and perform one bounded portfolio capture after
+`PANEL_VERIFIED`. I did not pause the supervisor because it also owns equity,
+ALSI and ALMI collection.
