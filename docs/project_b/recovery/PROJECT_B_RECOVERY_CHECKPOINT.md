@@ -1706,6 +1706,12 @@ existing supervisor task remains enabled for 07:50 SAST on 13 December. No
 second launch was made. The task was not paused because it also supervises
 equity, ALSI and ALMI collection.
 
+After the owner reported the OST/ViewPoint session restored, a read-only check
+still showed the collector `EXITED` with `AUTHENTICATION_REQUIRED`, Edge probe
+`UNRELATED_EDGE_PRESENT`, heartbeat missing and no OST snapshot. Restoration
+in the collector's dedicated profile is not confirmed. No new launch was
+triggered; the daily 07:50 SAST supervisor schedule remains enabled.
+
 **Single next executable task:** reconcile the authenticated Edge window with
 the dedicated collector profile before the 13 December 07:50 SAST start; then
 let the existing supervisor verify the ViewPoint worksheet and capture the OST

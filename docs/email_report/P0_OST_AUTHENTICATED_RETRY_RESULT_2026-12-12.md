@@ -130,6 +130,13 @@ The supervisor task remains enabled and its next daily start is 07:50 SAST on
 13 December; it may open the dedicated context again. The daily attempt and
 recovery counters are unchanged. No further launch was issued.
 
+The owner subsequently reported that the OST/ViewPoint session was restored.
+A read-only status check after that message still showed collector lifecycle
+`EXITED`, broker authentication `AUTHENTICATION_REQUIRED`, profile probe
+`UNRELATED_EDGE_PRESENT`, no heartbeat and no OST snapshot. The restored
+session is therefore not yet verified in the collector profile. No new launch
+was triggered; the existing schedule remains enabled.
+
 **Current next task:** reconcile the authenticated Edge window with the
 dedicated collector profile before the 13 December 07:50 SAST start, then let
 the existing supervisor run and perform one bounded portfolio capture after
