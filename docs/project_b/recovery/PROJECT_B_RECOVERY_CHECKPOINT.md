@@ -12,10 +12,15 @@ removed the unrelated download check from the portfolio read and verified
 the configured account number and name. The second gives an existing Edge
 connection 30 minutes and shows the SAST deadline and automatic start limit
 in [Portfolio & Demo](http://127.0.0.1:5000/#view=portfolio). Read-only
-capture, SHADOW mode and the existing 08:00 report are unchanged. All 249
+capture, SHADOW mode and the existing 08:00 report are unchanged. All 250
 focused tests and 54 protected artifact checks passed. The broader run still
 has missing native futures fixtures. See the [dated result](../../email_report/P0_OST_PROFILE_HANDOFF_RESULT_2026-12-13.md)
 for runtime evidence, agent findings, rollback references and limitations.
+
+The live dashboard check exposed a false attempt time on first load. A read
+without a saved observation no longer advances the displayed collection clock
+or postpones scheduled capture. The no-send preview showed unavailable in
+both HTML and plain text. The post-release evidence is in the dated result.
 
 ### Single next executable task
 

@@ -1160,9 +1160,8 @@ class ViewPointCollector:
             root / 'runtime/portfolio/ost-snapshot.json', source=OST_SOURCE,
             target_path=root / 'runtime/portfolio/target.json',
         )
-        snapshot_exists = store.path.is_file()
-        snapshot = store.read()
-        attempted = parse_instant(snapshot.get('last_attempted_at')) if snapshot_exists else None
+        snapshot = store.report_status(now)
+        attempted = parse_instant(snapshot.get('last_attempted_at'))
         last_auto = parse_instant(status.get('last_attempted_at'))
         last_attempt = max((value for value in (attempted, last_auto) if value), default=None)
         regular_due = last_attempt is None or now - last_attempt >= timedelta(seconds=300)

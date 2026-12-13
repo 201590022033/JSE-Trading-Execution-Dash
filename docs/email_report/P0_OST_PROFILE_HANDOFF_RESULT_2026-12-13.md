@@ -55,6 +55,9 @@ All times are SAST on Sunday 13 December.
   Duplicate and foreign rows cannot be counted as new positions or orders.
   Failures retain same-account last-known information with stale or
   unavailable sections. A dated old broker valuation bounds freshness.
+  A live page check exposed a placeholder timestamp on first load. An absent,
+  rejected or uncollected snapshot now supplies no attempt or retrieval clock
+  to the dashboard or scheduler. A stored failed attempt retains its time.
 - **Dashboard and report.** Manual refresh requests a bounded capture via the
   shared queue. Automatic reads are due every five minutes while serving,
   with weekday priority at 07:58. The protected dashboard and both email
@@ -69,7 +72,7 @@ All times are SAST on Sunday 13 December.
 
 | Check | Result |
 | --- | --- |
-| Final 23 focused test modules | 249 passed, zero failures or skips. Earlier overlapping groups of 177, 100 and 54 checks are superseded. |
+| Final 23 focused test modules | 250 passed, zero failures or skips. Earlier overlapping groups of 177, 100 and 54 checks are superseded. |
 | Isolated Edge replay | Real dashboard button, queue, collector serving loop, nested synthetic OST table, snapshot reopen, then changed data on the scheduled read. Original worksheet restored both times, tab count unchanged, dashboard and both report formats checked. |
 | Collector agent | 82 focused checks passed. Same-name concurrent Edge downloads isolated by frame. Delayed handshake with a temporary Edge profile completed after 96.031 seconds and the test tab was readable. This used a loopback proxy with endpoint and broker selection mocked. The full 30 minutes and actual Edge approval were not tested. |
 | Replay and runtime agents | 35 isolated replay checks passed. Runtime review identified stale recovery markers and duplicate frame-name restoration risk. Both fixes were integrated. |
@@ -90,7 +93,9 @@ Task Scheduler showed 07:50:50 on Monday 14 December for its next check and
 
 ## Changed files and rollback
 
-Local master, code revisions `e67afeb` and `ce5c244`. Remote master remained
+Local master includes `e67afeb`, `ce5c244` and the observation clock repair.
+The rollback tag `rollback/pre-ost-observation-clocks-20261213` points to
+`f0f7636`, the release that exposed the false timestamp. Remote master remained
 `eaac941`. Rollback tags `rollback/pre-ost-attached-read-20261213` and
 `rollback/pre-ost-attach-window-20261213` identify `f794b8e` and `e67afeb`.
 The working set for this recovery includes the following files.

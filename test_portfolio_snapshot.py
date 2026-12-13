@@ -469,6 +469,27 @@ class PortfolioSnapshotTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         self.assertEqual(json.loads(requests[0].read_text(encoding="utf-8"))["kind"], "portfolio")
 
+    def test_missing_or_rejected_snapshot_cannot_invent_an_attempt_or_defer_capture(self):
+        root = Path(self.tmp.name)
+        path = root / "runtime/portfolio/ost-snapshot.json"
+        path.parent.mkdir(parents=True)
+        store = PortfolioSnapshotStore(path, source=OST_SOURCE)
+        collector = ViewPointCollector(SimpleNamespace(root=root, folder=root))
+        for case, content in [("missing", None), ("corrupt", "{"),
+                              ("uncollected", json.dumps(empty_snapshot(NOW, source=OST_SOURCE)))]:
+            with self.subTest(case=case):
+                if content is not None:
+                    path.write_text(content, encoding="utf-8")
+                status = store.report_status(NOW)
+                self.assertIsNone(status["last_attempted_at"])
+                self.assertIsNone(status["retrieved_at"])
+                queue = root / case
+                queue.mkdir()
+                collector._schedule_portfolio(queue, NOW)
+                self.assertEqual(next_request(queue)[2], "portfolio")
+        store.record_attempt(now=NOW, reason="OST_PAGE_UNAVAILABLE")
+        self.assertEqual(store.report_status(NOW)["last_attempted_at"], NOW.isoformat())
+
     def test_regular_refresh_is_due_after_five_minutes(self):
         root = Path(self.tmp.name)
         queue = root / "five-minute-queue"

@@ -4,7 +4,7 @@ Native proof is outstanding. The existing collector can use a uniquely
 identified signed-in OST session in Edge independently of the chart CSV
 check. The recorded OST route verifies FUT-JACKSON and restores the previous
 account and worksheet. Both refresh paths, the saved snapshot, dashboard and
-morning report passed isolated replay. The final focused suite passed 249
+morning report passed isolated replay. The final focused suite passed 250
 tests. Earlier full-suite failures from missing native futures fixtures
 remain recorded.
 

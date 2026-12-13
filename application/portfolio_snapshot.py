@@ -263,17 +263,22 @@ class PortfolioSnapshotStore:
         self.target_path = Path(target_path) if target_path is not None else None
 
     def read(self):
+        snapshot, reason = self._read_saved()
+        return snapshot if snapshot is not None else empty_snapshot(reason=reason, source=self.source)
+
+    def _read_saved(self):
+        """Distinguish an actual collector receipt from a seed for the next write."""
         try:
             value = json.loads(self.path.read_text(encoding="utf-8"))
             snapshot = validate_snapshot(value, expected_source=self.source)
         except FileNotFoundError:
-            return empty_snapshot(source=self.source)
+            return None, "PORTFOLIO_NOT_COLLECTED"
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
-            return empty_snapshot(reason="SNAPSHOT_INVALID", source=self.source)
+            return None, "SNAPSHOT_INVALID"
         try:
             target = portfolio_target(self.target_path or self.path)
         except ValueError:
-            return empty_snapshot(reason="PORTFOLIO_TARGET_INVALID", source=self.source)
+            return None, "PORTFOLIO_TARGET_INVALID"
         has_data = (snapshot.get("last_successful_at") or
                     any(snapshot[section]["rows"] for section in SECTIONS))
         if self.source == VIEWPOINT_SOURCE and target and has_data:
@@ -282,13 +287,13 @@ class PortfolioSnapshotStore:
                     or snapshot.get("account_id") != account_id
                     or any(row.get("account_id") != account_id
                            for section in SECTIONS for row in snapshot[section]["rows"])):
-                return empty_snapshot(reason="PORTFOLIO_ACCOUNT_NOT_VERIFIED", source=self.source)
+                return None, "PORTFOLIO_ACCOUNT_NOT_VERIFIED"
         elif self.source == OST_SOURCE and has_data:
             if not _verified_ost_snapshot(snapshot, target):
                 reason = ("PORTFOLIO_TARGET_NOT_CONFIGURED" if target is None
                           else "PORTFOLIO_ACCOUNT_NOT_VERIFIED")
-                return empty_snapshot(reason=reason, source=self.source)
-        return snapshot
+                return None, reason
+        return snapshot, None
 
     def write(self, snapshot):
         value = validate_snapshot(snapshot, expected_source=self.source)
@@ -327,7 +332,12 @@ class PortfolioSnapshotStore:
         return self.write(previous)
 
     def report_status(self, now=None):
-        value = self.read()
+        value, reason = self._read_saved()
+        if value is None:
+            value = empty_snapshot(reason=reason, source=self.source)
+            value.update(last_attempted_at=None, retrieved_at=None)
+        elif value.get("reason") == "PORTFOLIO_NOT_COLLECTED" and not value.get("last_successful_at"):
+            value.update(last_attempted_at=None, retrieved_at=None)
         now = now or datetime.now(timezone.utc)
         value["freshness"] = (
             "STALE" if value.get("last_successful_at") and value.get("connection_state") != "AVAILABLE"
