@@ -12,6 +12,12 @@ from zoneinfo import ZoneInfo
 
 from application.opportunities.ost_data import atomic_json
 from scripts.local_runtime import process_lock
+from .viewpoint_browser_connection import (
+    BrowserConnectionError,
+    DOWNLOAD_CANARY_NAME,
+    edge_endpoint_state,
+    load_edge_connection_config,
+)
 from .viewpoint_maintenance import (
     read_maintenance_marker,
     request_admission_lock,
@@ -68,6 +74,9 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
         return 'OWNER_LOCK_UNAVAILABLE'
     if browser_state in (None, 'UNAVAILABLE'):
         return 'BROWSER_STATE_UNAVAILABLE'
+    if browser_state.startswith('CDP_') and browser_state not in {
+            'CDP_READY', 'CDP_DOWNLOAD_CANARY_REQUIRED'}:
+        return 'CDP_BROWSER_UNAVAILABLE'
     if browser_state == 'DEDICATED_PROFILE_IN_USE':
         return 'DEDICATED_PROFILE_IN_USE'
     if browser_state == 'BROKER_SESSION_UNCERTAIN':
@@ -105,6 +114,15 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
     # recovery limits again before any launch occurs.
     if failed_recovery_requested:
         return 'FAILED_RECOVERY_START_REQUIRED'
+
+    # Authentication failures do not become recoverable merely because the
+    # SAST date changed. Keep tomorrow's scheduler from opening another login
+    # context until an attached, verified Edge session or an audited one-shot
+    # recovery is available.
+    if (lifecycle and lifecycle.get('state') == 'EXITED'
+            and (lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
+                 or lifecycle.get('exit_reason') == 'AUTHENTICATION_PENDING_WINDOW_ENDED')):
+        return 'AUTHENTICATION_REQUIRED'
 
     if (lifecycle and lifecycle.get('state') == 'EXITED'
             and _same_sast_day(lifecycle.get('started_at_utc'), now)):
@@ -181,6 +199,18 @@ def _browser_process_state(profile, processes):
 
 def _browser_process_state_for_profile(profile):
     """Inspect Edge process identity without blocking on unrelated browser use."""
+    try:
+        connection = load_edge_connection_config(Path(profile).parent)
+    except BrowserConnectionError as exc:
+        return exc.state
+    if connection is not None:
+        # Only chart exports need a download check. The existing OST reader
+        # uses visible menu and table controls on the attached page.
+        return edge_endpoint_state(connection)
+    # A prior attachment is sticky, including when Edge is closed or its
+    # debugging endpoint disappears. Never open a parallel sign-in then.
+    if _requires_attachment(Path(profile).parent):
+        return 'CDP_ENDPOINT_UNAVAILABLE'
     if os.name != 'nt':
         return 'UNAVAILABLE'
     powershell = shutil.which('powershell.exe')
@@ -195,6 +225,7 @@ Get-Process -Name msedge -ErrorAction SilentlyContinue | ForEach-Object {
 }
 $profileInUse = $false
 $brokerSession = $false
+$tabProbeComplete = $false
 $processCount = 0
 $profilePattern = '--user-data-dir(?:=|\s+)(?:"([^"]+)"|(\S+))'
 Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | ForEach-Object {
@@ -225,8 +256,34 @@ Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | ForEach-Object {
 }
 if ($profileInUse) { 'DEDICATED_PROFILE_IN_USE' }
 elseif ($brokerSession) { 'BROKER_SESSION_UNCERTAIN' }
-elseif ($processCount -gt 0) { 'UNRELATED_EDGE_PRESENT' }
-else { 'NONE' }
+else {
+    try {
+        Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+        Add-Type -AssemblyName UIAutomationTypes -ErrorAction Stop
+        $tabCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::TabItem)
+        $tabProbeComplete = $true
+        Get-Process -Name msedge -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.MainWindowHandle -eq 0) { return }
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle)
+            $tabs = $window.FindAll(
+                [System.Windows.Automation.TreeScope]::Descendants, $tabCondition)
+            for ($index = 0; $index -lt $tabs.Count; $index++) {
+                $tabName = $tabs.Item($index).Current.Name
+                if ($tabName -match 'viewpoint|standard online share trading|online trading|standard bank ost') {
+                    $script:brokerSession = $true
+                }
+            }
+        }
+    } catch {
+        $tabProbeComplete = $false
+    }
+    if ($brokerSession) { 'BROKER_SESSION_UNCERTAIN' }
+    elseif (-not $tabProbeComplete -and $processCount -gt 0) { 'BROKER_SESSION_UNCERTAIN' }
+    elseif ($processCount -gt 0) { 'UNRELATED_EDGE_PRESENT' }
+    else { 'NONE' }
+}
 '''
     environment = os.environ.copy()
     environment['JSE_VIEWPOINT_EDGE_PROFILE_PATH'] = os.path.abspath(os.fspath(profile))
@@ -328,7 +385,7 @@ def _startup_failure_class(folder, lifecycle):
         return None
     failure = diagnostic.get('failure_class')
     return failure if isinstance(failure, str) and failure in {
-        'AUTHENTICATION_FORM_VISIBLE', 'WORKSHEET_NOT_DISCOVERED',
+        'AUTHENTICATION_FORM_VISIBLE', 'WORKSHEET_NOT_DISCOVERED', 'CDP_ATTACH_TIMEOUT',
         'VIEWPOINT_NAVIGATION_NOT_COMMITTED', 'VIEWPOINT_NAVIGATION_INTERRUPTED',
         'OST_NAVIGATION_NOT_COMMITTED', 'OST_LAUNCHER_NOT_VERIFIED',
         'AMBIGUOUS_VIEWPOINT_TABS',
@@ -402,10 +459,6 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                     return {'state': 'SUPERVISOR_STATE_INVALID'}
                 if not lifecycle:
                     return {'state': 'FAILED_COLLECTOR_NOT_FOUND'}
-                if (marker and marker.get('phase') in {
-                        'REQUESTED', 'RESTARTING', 'FAILED_RECOVERY_REQUESTED',
-                        'FAILED_RECOVERY_STARTED'}):
-                    return {'state': 'RECOVERY_ALREADY_ACTIVE'}
                 generic_collector_failure = lifecycle.get('exit_reason') == 'COLLECTOR_ERROR'
                 authentication_form_failure = (
                     lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
@@ -429,6 +482,32 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                 if heartbeat not in {'MISSING', 'STALE'}:
                     return {'state': 'COLLECTOR_HEARTBEAT_PRESENT',
                             'heartbeat': heartbeat}
+                if (marker and marker.get('phase') in {
+                        'REQUESTED', 'RESTARTING', 'FAILED_RECOVERY_REQUESTED',
+                        'FAILED_RECOVERY_STARTED'}):
+                    if not _stale_failed_recovery_superseded(
+                            marker, lifecycle, now, owner_state=owner_state,
+                            heartbeat=heartbeat):
+                        return {'state': 'RECOVERY_ALREADY_ACTIVE'}
+                    retired = dict(marker)
+                    retired.update(
+                        phase='FAILED_RECOVERY_FAILED',
+                        state='STALE_PRIOR_RECOVERY_SUPERSEDED',
+                        resolved_at_utc=now.isoformat(),
+                        resolution_reason='LATER_EXITED_COLLECTOR_CONFIRMED',
+                        superseded_by_process_id=lifecycle.get('process_id'),
+                    )
+                    write_maintenance_marker(folder, retired)
+                    _write_event(folder, {
+                        'schema': 'viewpoint-supervisor-event-v1',
+                        'checked_at_utc': now.isoformat(),
+                        'state': 'STALE_FAILED_RECOVERY_RETIRED',
+                        'previous_request_id': marker.get('request_id'),
+                        'previous_launch_process_id': marker.get('launch_process_id'),
+                        'superseded_by_process_id': lifecycle.get('process_id'),
+                        'broker_authentication_state': lifecycle.get(
+                            'broker_authentication_state', 'UNVERIFIED'),
+                    })
                 profile = folder / 'viewpoint-edge-profile'
                 if not profile.is_dir():
                     return {'state': 'COLLECTOR_PROFILE_MISSING'}
@@ -439,7 +518,9 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                     return {'state': 'COLLECTOR_BROWSER_UNAVAILABLE',
                             'browser_state': 'UNAVAILABLE',
                             'error_type': type(exc).__name__}
-                if browser_state not in {'NONE', 'UNRELATED_EDGE_PRESENT'}:
+                if browser_state not in {
+                        'NONE', 'UNRELATED_EDGE_PRESENT', 'CDP_READY',
+                        'CDP_DOWNLOAD_CANARY_REQUIRED'}:
                     return {'state': 'COLLECTOR_BROWSER_UNAVAILABLE',
                             'browser_state': browser_state}
                 pending = _pending_request_count(folder)
@@ -504,6 +585,31 @@ def _failed_recovery_request_valid(marker, lifecycle, state, now, folder):
     return type(recoveries) is int and 0 <= recoveries < MAX_FAILED_RECOVERIES_PER_DAY
 
 
+def _stale_failed_recovery_superseded(marker, lifecycle, now, *, owner_state,
+                                     heartbeat):
+    """Recognize a prior failed launch only after a later collector exited."""
+    launched = _timestamp((marker or {}).get('launched_at_utc'))
+    lifecycle_started = _timestamp((lifecycle or {}).get('started_at_utc'))
+    lifecycle_recorded = _timestamp((lifecycle or {}).get('recorded_at_utc'))
+    return bool(
+        marker and marker.get('phase') == 'FAILED_RECOVERY_STARTED'
+        and marker.get('state') == 'LAUNCHED'
+        and lifecycle and lifecycle.get('state') == 'EXITED'
+        and type(marker.get('launch_process_id')) is int
+        and marker.get('launch_process_id') > 0
+        and type(lifecycle.get('process_id')) is int
+        and lifecycle.get('process_id') > 0
+        and marker.get('launch_process_id') != lifecycle.get('process_id')
+        and launched is not None and lifecycle_started is not None
+        and lifecycle_recorded is not None
+        and lifecycle_started > launched
+        and lifecycle_recorded >= lifecycle_started
+        and owner_state == 'FREE'
+        and heartbeat in {'MISSING', 'STALE'}
+        and now.astimezone(timezone.utc) >= lifecycle_recorded
+    )
+
+
 def _planned_maintenance_release_confirmed(marker, lifecycle, state):
     """Accept only this request's collector-written release and clean lifecycle."""
     if (not marker or marker.get('phase') != 'REQUESTED'
@@ -517,8 +623,8 @@ def _planned_maintenance_release_confirmed(marker, lifecycle, state):
             or lifecycle.get('error_type') not in (None, 'TimeoutError')
             or lifecycle.get('exit_reason') not in {
                 'MAINTENANCE_REQUESTED', 'COLLECTOR_STOPPED_CLEANLY'}
-            or lifecycle.get('broker_authentication_state')
-            != 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+            or lifecycle.get('broker_authentication_state') not in {
+                'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP', 'OST_SESSION_VERIFIED_AT_STARTUP'}
             or not str(lifecycle.get('stage', '')).startswith('serve')):
         return False
     process_id = lifecycle.get('process_id')
@@ -532,6 +638,11 @@ def _planned_maintenance_release_confirmed(marker, lifecycle, state):
     )
 
 
+def _requires_attachment(folder):
+    return ((folder / 'viewpoint-edge-attach-only.json').exists()
+            or (folder / DOWNLOAD_CANARY_NAME).exists())
+
+
 def _launch_setup(root, log_path):
     powershell = shutil.which('powershell.exe')
     if not powershell:
@@ -540,6 +651,9 @@ def _launch_setup(root, log_path):
     if not setup_script.is_file():
         raise FileNotFoundError('VIEWPOINT_SETUP_SCRIPT_MISSING')
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    if _requires_attachment(log_path.parent):
+        environment['JSE_VIEWPOINT_ATTACH_EXISTING_ONLY'] = '1'
     log_handle = log_path.open('ab')
     try:
         flags = _setup_creation_flags()
@@ -548,7 +662,7 @@ def _launch_setup(root, log_path):
              '-File', str(setup_script)],
             cwd=str(root), stdin=subprocess.DEVNULL,
             stdout=log_handle, stderr=subprocess.STDOUT,
-            creationflags=flags,
+            creationflags=flags, env=environment,
         )
     finally:
         log_handle.close()
@@ -569,6 +683,7 @@ def supervisor_exit_code(result):
         'SUPERVISOR_LOCK_UNAVAILABLE',
         'OWNER_LOCK_UNAVAILABLE',
         'BROWSER_STATE_UNAVAILABLE',
+        'CDP_BROWSER_UNAVAILABLE',
         'DEDICATED_PROFILE_IN_USE',
         'BROKER_SESSION_UNCERTAIN',
         'AUTHENTICATION_REQUIRED',
@@ -644,6 +759,24 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
                 / 'viewpoint-edge-profile')
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             browser_error = type(exc).__name__
+
+    if browser_state in {'CDP_READY', 'CDP_DOWNLOAD_CANARY_REQUIRED'}:
+        preference = folder / 'viewpoint-edge-attach-only.json'
+        if not preference.exists():
+            atomic_json(preference, {'schema': 'viewpoint-edge-attach-only-v1'})
+
+    if (maintenance and maintenance.get('phase') == 'FAILED_RECOVERY_STARTED'
+            and maintenance.get('state') == 'LAUNCHED'
+            and owner_state == 'RUNNING' and heartbeat == 'FRESH'
+            and lifecycle and lifecycle.get('state') in {'PANEL_VERIFIED', 'OST_SESSION_VERIFIED'}):
+        launched = _timestamp(maintenance.get('launched_at_utc'))
+        started = _timestamp(lifecycle.get('started_at_utc'))
+        if launched and started and launched < started <= now:
+            maintenance.update(
+                phase='FAILED_RECOVERY_VERIFIED', state=lifecycle['state'],
+                collector_process_id=lifecycle.get('process_id'),
+                resolved_at_utc=now.astimezone(timezone.utc).isoformat())
+            write_maintenance_marker(folder, maintenance)
 
     failed_recovery_requested = bool(
         owner_state == 'FREE' and heartbeat in {'MISSING', 'STALE'}
@@ -731,7 +864,9 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
                                       else 'COLLECTOR_OWNER_UNAVAILABLE')
                 elif heartbeat not in {'MISSING', 'STALE'}:
                     event['state'] = 'COLLECTOR_HEARTBEAT_PRESENT'
-                elif browser_state not in {'NONE', 'UNRELATED_EDGE_PRESENT'}:
+                elif browser_state not in {
+                        'NONE', 'UNRELATED_EDGE_PRESENT', 'CDP_READY',
+                        'CDP_DOWNLOAD_CANARY_REQUIRED'}:
                     event['state'] = 'COLLECTOR_BROWSER_UNAVAILABLE'
                     event['edge_state'] = browser_state or 'UNAVAILABLE'
                 elif _pending_request_count(folder):
@@ -777,6 +912,32 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
             event['error_type'] = type(exc).__name__
             _write_event(folder, event)
             return event
+
+    if (action == 'START_REQUIRED'
+            and _stale_failed_recovery_superseded(
+                maintenance, lifecycle, now, owner_state=owner_state,
+                heartbeat=heartbeat)):
+        retired = dict(maintenance)
+        retired.update(
+            phase='FAILED_RECOVERY_FAILED',
+            state='STALE_PRIOR_RECOVERY_SUPERSEDED',
+            resolved_at_utc=now.astimezone(timezone.utc).isoformat(),
+            resolution_reason='SCHEDULED_RETRY_AFTER_CONFIRMED_EXIT',
+            superseded_by_process_id=lifecycle.get('process_id'),
+        )
+        write_maintenance_marker(folder, retired)
+        _write_event(folder, {
+            'schema': 'viewpoint-supervisor-event-v1',
+            'checked_at_utc': now.astimezone(timezone.utc).isoformat(),
+            'state': 'STALE_FAILED_RECOVERY_RETIRED',
+            'previous_request_id': maintenance.get('request_id'),
+            'previous_launch_process_id': maintenance.get('launch_process_id'),
+            'superseded_by_process_id': lifecycle.get('process_id'),
+            'broker_authentication_state': lifecycle.get(
+                'broker_authentication_state', 'UNVERIFIED'),
+        })
+        maintenance = retired
+        event['maintenance_phase'] = retired['phase']
 
     if action == 'START_REQUIRED':
         maintenance_restart = maintenance_released
@@ -893,7 +1054,7 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
     if owner_state not in {'RUNNING', 'FREE'} or not lifecycle:
         return {'state': 'COLLECTOR_OWNER_NOT_VERIFIED'}
     if owner_state == 'RUNNING':
-        if (lifecycle.get('state') != 'PANEL_VERIFIED'
+        if (lifecycle.get('state') not in {'PANEL_VERIFIED', 'OST_SESSION_VERIFIED'}
                 or heartbeat_state(heartbeat_path, current_time) != 'FRESH'):
             return {'state': 'COLLECTOR_OWNER_NOT_VERIFIED'}
         identity = process_probe(lifecycle.get('process_id'))
@@ -1086,7 +1247,7 @@ def request_maintenance_restart(root=ROOT, *, drain_timeout_seconds=120,
         lifecycle = _read_json(lifecycle_path)
         started = _timestamp(lifecycle.get('started_at_utc')) if lifecycle else None
         is_new_lifecycle = bool(started and (old_started is None or started > old_started))
-        if is_new_lifecycle and lifecycle.get('state') == 'PANEL_VERIFIED':
+        if is_new_lifecycle and lifecycle.get('state') in {'PANEL_VERIFIED', 'OST_SESSION_VERIFIED'}:
             if (owner_probe(lock_path) == 'RUNNING'
                     and heartbeat_state(heartbeat_path, datetime.now(timezone.utc)) == 'FRESH'
                     and process_probe(lifecycle.get('process_id')) == 'COLLECTOR_PROCESS_VERIFIED'):

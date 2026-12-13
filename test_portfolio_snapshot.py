@@ -12,7 +12,7 @@ from application.daily_report.portfolio_contract import clean_portfolio_status
 from application.daily_report.sources import read_portfolio_status
 from application.portfolio_snapshot import (
     OST_SOURCE, OST_SNAPSHOT_PATH, PortfolioSnapshotStore, empty_snapshot, freshness, merge_observation,
-    portfolio_account_key,
+    ost_account_key, portfolio_account_key,
 )
 from application.strategy_radar.ost_portfolio import snapshot_observation
 from application.strategy_radar.intraday_store import SAST
@@ -276,6 +276,32 @@ class PortfolioSnapshotTests(unittest.TestCase):
             self.ost_store.write(wrong)
         self.assertFalse(self.ost_path.exists())
 
+    def test_ost_composite_target_checks_number_and_label_on_write_and_restart(self):
+        self.ost_target_path.write_text(
+            json.dumps({"portfolio_id": "1234567.FUT-JACKSON"}), encoding="utf-8")
+        observation = self.ost_observation(NOW)
+        key = ost_account_key("1234567")
+        observation["account_id"] = key
+        for section in ("accounts", "positions"):
+            observation[section]["rows"][0]["account_id"] = key
+        snapshot = merge_observation(empty_snapshot(NOW, source=OST_SOURCE), observation,
+                                     attempted_at=NOW, source=OST_SOURCE)
+        self.ost_store.write(snapshot)
+        restarted = PortfolioSnapshotStore(self.ost_path, source=OST_SOURCE)
+        self.assertEqual(restarted.read()["account_id"], key)
+        self.assertNotIn("1234567", self.ost_path.read_text(encoding="utf-8"))
+        self.assertEqual(restarted.record_attempt(now=NOW, reason="AUTHENTICATION_REQUIRED")
+                         ["freshness"], "STALE")
+        original = self.ost_path.read_bytes()
+        for target in ("1234568.FUT-JACKSON", "1234567.OTHER"):
+            self.ost_target_path.write_text(json.dumps({"portfolio_id": target}), encoding="utf-8")
+            blocked = restarted.read()
+            self.assertEqual(blocked["reason"], "PORTFOLIO_ACCOUNT_NOT_VERIFIED")
+            self.assertFalse(blocked["positions"]["rows"])
+            with self.assertRaisesRegex(ValueError, "PORTFOLIO_ACCOUNT_NOT_VERIFIED"):
+                restarted.write(snapshot)
+            self.assertEqual(self.ost_path.read_bytes(), original)
+
     def test_ost_and_viewpoint_snapshots_remain_source_separated(self):
         now = NOW
         viewpoint = merge_observation(
@@ -329,6 +355,21 @@ class PortfolioSnapshotTests(unittest.TestCase):
         invalid["last_attempted_at"] = "2026-12-08T06:00:00"
         with self.assertRaises(ValueError):
             self.store.write(invalid)
+
+    def test_repeated_read_cannot_make_an_old_broker_valuation_current(self):
+        now = datetime.now(timezone.utc)
+        saved = self.write_ost_snapshot(now)
+        saved["accounts"]["rows"][0]["valuation_at"] = (now - timedelta(days=1)).isoformat()
+        self.ost_store.write(saved)
+        with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", self.ost_path), \
+                patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
+            dashboard = connected_snapshot()["portfolio_snapshot"]
+            report = read_portfolio_status()["data"]
+        self.assertEqual(report["retrieved_at"], now.isoformat())
+        self.assertEqual(report["freshness"], "STALE")
+        self.assertEqual(report["positions_freshness"], "STALE")
+        self.assertEqual(dashboard["freshness"], "STALE")
+        self.assertEqual(dashboard["working_orders"]["freshness"], "UNAVAILABLE")
 
     def test_daily_email_reads_same_snapshot_and_labels_currency_and_freshness(self):
         email_now = datetime.now(timezone.utc)

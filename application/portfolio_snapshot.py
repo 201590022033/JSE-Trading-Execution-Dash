@@ -52,6 +52,34 @@ def portfolio_account_key(value):
     return "SB-" + sha256(normalize_account_identity(value).encode("utf-8")).hexdigest()[:16]
 
 
+def ost_account_key(number):
+    """Use the original OST numeric identity, preserving leading zeroes."""
+    return "OST-" + sha256(number.encode("utf-8")).hexdigest()[:16]
+
+
+def ost_account_matches(target, account_id, label):
+    """Bind a configured number.label to both parts of OST's number - label."""
+    if not isinstance(target, str) or not target or not isinstance(label, str):
+        return False
+    if not isinstance(account_id, str) or not re.fullmatch(r"OST-[0-9a-f]{16}", account_id):
+        return False
+    number, separator, suffix = target.partition(".")
+    if separator and number.isdecimal():
+        if not suffix or account_id != ost_account_key(number):
+            return False
+        target = suffix
+    return normalize_account_identity(label) == normalize_account_identity(target)
+
+
+def _verified_ost_snapshot(snapshot, target):
+    accounts = snapshot["accounts"]["rows"]
+    account_id = snapshot.get("account_id")
+    return (snapshot.get("account_verified") is True and len(accounts) == 1
+            and ost_account_matches(target, account_id, accounts[0].get("account_label"))
+            and all(row.get("account_id") == account_id
+                    for section in SECTIONS for row in snapshot[section]["rows"]))
+
+
 def portfolio_target(snapshot_path):
     """Read the locally configured, exact broker portfolio ID without logging it."""
     path = Path(snapshot_path).with_name("target.json")
@@ -256,18 +284,8 @@ class PortfolioSnapshotStore:
                            for section in SECTIONS for row in snapshot[section]["rows"])):
                 return empty_snapshot(reason="PORTFOLIO_ACCOUNT_NOT_VERIFIED", source=self.source)
         elif self.source == OST_SOURCE and has_data:
-            expected_label = normalize_account_identity(target) if target else None
-            labels = {
-                normalize_account_identity(row.get("account_label", ""))
-                for row in snapshot["accounts"]["rows"]
-            }
-            account_id = snapshot.get("account_id")
-            if (expected_label is None or snapshot.get("account_verified") is not True
-                    or not any(expected_label == label for label in labels)
-                    or not isinstance(account_id, str) or not account_id.startswith("OST-")
-                    or any(row.get("account_id") != account_id
-                           for section in SECTIONS for row in snapshot[section]["rows"])):
-                reason = ("PORTFOLIO_TARGET_NOT_CONFIGURED" if expected_label is None
+            if not _verified_ost_snapshot(snapshot, target):
+                reason = ("PORTFOLIO_TARGET_NOT_CONFIGURED" if target is None
                           else "PORTFOLIO_ACCOUNT_NOT_VERIFIED")
                 return empty_snapshot(reason=reason, source=self.source)
         return snapshot
@@ -279,17 +297,7 @@ class PortfolioSnapshotStore:
                         any(value[section]["rows"] for section in SECTIONS))
             if has_data:
                 expected = portfolio_target(self.target_path or self.path)
-                expected_label = normalize_account_identity(expected) if expected else None
-                account_id = value.get("account_id")
-                labels = {
-                    normalize_account_identity(row.get("account_label", ""))
-                    for row in value["accounts"]["rows"]
-                }
-                if (expected_label is None or value.get("account_verified") is not True
-                        or expected_label not in labels
-                        or not isinstance(account_id, str) or not account_id.startswith("OST-")
-                        or any(row.get("account_id") != account_id
-                               for section in SECTIONS for row in value[section]["rows"])):
+                if not _verified_ost_snapshot(value, expected):
                     raise ValueError("PORTFOLIO_ACCOUNT_NOT_VERIFIED")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(prefix=".portfolio-", suffix=".tmp", dir=self.path.parent)
@@ -320,6 +328,7 @@ class PortfolioSnapshotStore:
 
     def report_status(self, now=None):
         value = self.read()
+        now = now or datetime.now(timezone.utc)
         value["freshness"] = (
             "STALE" if value.get("last_successful_at") and value.get("connection_state") != "AVAILABLE"
             else freshness(value, now)
@@ -330,4 +339,13 @@ class PortfolioSnapshotStore:
                 "STALE" if item.get("last_successful_at") and item.get("state") != "AVAILABLE"
                 else freshness({"last_successful_at": item.get("last_successful_at")}, now)
             )
+        # Re-reading a static Portfolio page advances the collection clock only.
+        # A dated valuation from that same table bounds both balances and positions.
+        if self.source == OST_SOURCE and value["accounts"]["rows"]:
+            valuation = value["accounts"]["rows"][0].get("valuation_at")
+            if valuation is not None:
+                valuation_state = freshness({"last_successful_at": valuation}, now)
+                for item in (value, value["accounts"], value["positions"]):
+                    if item["freshness"] == "FRESH":
+                        item["freshness"] = valuation_state
         return value

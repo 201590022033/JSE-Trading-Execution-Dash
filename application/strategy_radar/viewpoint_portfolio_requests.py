@@ -19,6 +19,10 @@ PORTFOLIO_RETRY_SECONDS = 30
 _MAINTENANCE_PHASES = {
     "REQUESTED", "RESTARTING", "FAILED_RECOVERY_REQUESTED", "FAILED_RECOVERY_STARTED",
 }
+_VERIFIED_SESSIONS = {
+    "PANEL_VERIFIED": "VIEWPOINT_PANEL_VERIFIED_AT_STARTUP",
+    "OST_SESSION_VERIFIED": "OST_SESSION_VERIFIED_AT_STARTUP",
+}
 
 
 def _queue(root):
@@ -71,6 +75,30 @@ def portfolio_refresh_status(root, request_id, *, now=None):
     return {"state": "QUEUED", "request_id": request_id}
 
 
+def portfolio_collector_state(root, *, now=None):
+    """Expose the same prerequisites for dashboard status and queue admission."""
+    collector = failed_collector_recovery_status(root, now=now)
+    authentication = collector.get("broker_authentication_state")
+    if authentication in {"AUTHENTICATION_REQUIRED", "AUTHENTICATION_PENDING"}:
+        return "AUTHENTICATION_REQUIRED"
+    if collector.get("state") == "STARTING":
+        return "COLLECTOR_STARTING"
+    if collector.get("maintenance_phase") in _MAINTENANCE_PHASES:
+        return "COLLECTOR_MAINTENANCE"
+    expected_auth = _VERIFIED_SESSIONS.get(collector.get("state"))
+    if expected_auth and collector.get("heartbeat") == "FRESH" and authentication == expected_auth:
+        return "READY"
+    if collector.get("last_supervisor_state") == "CDP_BROWSER_UNAVAILABLE":
+        return "EDGE_CONNECTION_UNAVAILABLE"
+    if collector.get("error_type") == "CDP_ATTACH_TIMEOUT":
+        return "EDGE_CONNECTION_TIMED_OUT"
+    if collector.get("exit_reason") in {"CDP_CONTEXT_SPLIT", "CDP_BROKER_TAB_AMBIGUOUS"}:
+        return "BROKER_TABS_AMBIGUOUS"
+    if collector.get("exit_reason") == "CDP_BROKER_TAB_NOT_FOUND":
+        return "BROKER_TAB_UNAVAILABLE"
+    return "COLLECTOR_UNAVAILABLE"
+
+
 def request_portfolio_refresh(root, *, now=None):
     queue = _queue(root)
     now = now or datetime.now(timezone.utc)
@@ -78,17 +106,9 @@ def request_portfolio_refresh(root, *, now=None):
         return {"state": "COLLECTOR_UNAVAILABLE"}
     try:
         with request_admission_lock(queue.parent):
-            collector = failed_collector_recovery_status(root, now=now)
-            if collector.get("maintenance_phase") in _MAINTENANCE_PHASES:
-                return {"state": "COLLECTOR_MAINTENANCE"}
-            if (collector.get("state") != "PANEL_VERIFIED"
-                    or collector.get("heartbeat") != "FRESH"
-                    or collector.get("broker_authentication_state")
-                    != "VIEWPOINT_PANEL_VERIFIED_AT_STARTUP"):
-                authentication = collector.get("broker_authentication_state")
-                return {"state": ("AUTHENTICATION_REQUIRED" if authentication
-                                  in {"AUTHENTICATION_REQUIRED", "AUTHENTICATION_PENDING"}
-                                  else "COLLECTOR_UNAVAILABLE")}
+            state = portfolio_collector_state(root, now=now)
+            if state != "READY":
+                return {"state": state}
             pending = next(pending_portfolio_requests(queue, now), None)
             if pending is not None:
                 path, command = pending

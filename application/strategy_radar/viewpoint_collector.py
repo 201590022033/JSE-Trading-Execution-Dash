@@ -1,7 +1,7 @@
 """Read-only ViewPoint chart export through a dedicated signed-in Edge profile."""
 from datetime import datetime, timezone, timedelta
 from hashlib import sha256
-from os import getpid
+from os import environ, getpid
 import re
 from time import monotonic, sleep
 import json
@@ -22,6 +22,16 @@ from .viewpoint_export_coord import (automatic_futures_slot, export_lock, next_r
                                      AUTO_FUTURES_ORDER,
                                      futures_acquisition_cadence,
                                      futures_source_interval)
+from .viewpoint_browser_connection import (
+    BrowserConnectionError,
+    edge_download_canary,
+    edge_endpoint_info,
+    load_edge_connection_config,
+)
+from .viewpoint_native_download import (
+    NativeBrowserDownload,
+    capture_native_edge_download,
+)
 from .viewpoint_maintenance import (
     read_maintenance_marker,
     request_admission_lock,
@@ -149,6 +159,127 @@ def _git_checkout(path):
 def _viewpoint_pages(context):
     return [page for page in context.pages
             if _safe_browser_page_host(page) == 'viewpoint.iress.co.za']
+
+
+def _existing_ost_shell(page):
+    from .ost_portfolio import MENU, PORTFOLIO, _on, _ost_url
+
+    return (_ost_url(page.url) and not _visible_broker_auth_form(page)
+            and any(_on(frame, MENU) or _on(frame, PORTFOLIO) for frame in page.frames))
+
+
+def _wait_for_attached_session(context, *, on_authentication_required,
+                               timeout_seconds=1800):
+    """Observe normal sign-in on this connection. Never trigger a broker login."""
+    from .ost_portfolio import _ost_url
+    from playwright.sync_api import Error
+
+    deadline = monotonic() + 8  # Allow a loading shell to finish rendering.
+    waiting_for_auth = False
+    while context.pages:
+        selected, state = _select_attached_browser_context(context.browser.contexts)
+        if state != 'CDP_READY':
+            raise BrowserConnectionError(state)
+        if selected is not context:
+            raise BrowserConnectionError('CDP_CONTEXT_SPLIT')
+        candidates = _viewpoint_pages(context) + [
+            page for page in context.pages if _ost_url(page.url)]
+        if any((_visible_viewpoint_panel(page) and not _visible_broker_auth_form(page))
+               or _existing_ost_shell(page) for page in candidates):
+            return
+        if not waiting_for_auth:
+            login = next((page for page in candidates if _visible_broker_auth_form(page)), None)
+            if login is not None:
+                waiting_for_auth = True
+                deadline = monotonic() + timeout_seconds
+                on_authentication_required(login)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return
+        if not candidates:
+            raise BrowserConnectionError('CDP_BROKER_TAB_NOT_FOUND')
+        page = candidates[0]
+        try:
+            page.wait_for_timeout(min(1000, remaining * 1000))
+        except Error:
+            if not page.is_closed():
+                raise
+    raise BrowserConnectionError('CDP_BROKER_TAB_NOT_FOUND')
+
+
+def _attached_broker_page_is_verified(context, page):
+    """Keep the owner bound to its original broker tab and context."""
+    try:
+        selected, state = _select_attached_browser_context(context.browser.contexts)
+        if state != 'CDP_READY' or selected != context or page not in context.pages:
+            return False
+        if _existing_ost_shell(page) and not page.is_closed():
+            return True
+        if (page.is_closed()
+                or _safe_browser_page_host(page) != 'viewpoint.iress.co.za'
+                or _visible_broker_auth_form(page)
+                or not _visible_viewpoint_panel(page)):
+            return False
+        pages = _viewpoint_pages(context)
+        return len(pages) == 1 and pages[0] == page
+    except Exception:
+        return False
+
+
+def _select_attached_browser_context(contexts):
+    """Select the unique Edge context with a ViewPoint or exact OST page."""
+    from .ost_portfolio import _ost_url
+
+    viewpoint_matches = []
+    ost_matches = []
+    for context in contexts:
+        viewpoint_matches.extend(
+            (context, page) for page in _viewpoint_pages(context))
+        ost_matches.extend(
+            (context, page) for page in context.pages if _ost_url(page.url))
+    if len(viewpoint_matches) > 1:
+        return None, 'CDP_BROKER_TAB_AMBIGUOUS'
+    if len(ost_matches) > 1:
+        return None, 'CDP_BROKER_TAB_AMBIGUOUS'
+    if (viewpoint_matches and ost_matches
+            and viewpoint_matches[0][0] is not ost_matches[0][0]):
+        return None, 'CDP_CONTEXT_SPLIT'
+    if viewpoint_matches:
+        return viewpoint_matches[0][0], 'CDP_READY'
+    if ost_matches:
+        return ost_matches[0][0], 'CDP_READY'
+    if not contexts:
+        return None, 'CDP_CONTEXT_UNAVAILABLE'
+    return None, 'CDP_BROKER_TAB_NOT_FOUND'
+
+
+def _attach_existing_edge(playwright, connection):
+    """Attach once and resolve the existing broker context without navigation."""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+    connection_state, websocket_endpoint = edge_endpoint_info(connection)
+    if connection_state != 'CDP_READY':
+        raise BrowserConnectionError(connection_state)
+    try:
+        browser = playwright.chromium.connect_over_cdp(
+            websocket_endpoint, no_defaults=True, timeout=90000)
+    except PlaywrightTimeoutError as exc:
+        raise BrowserConnectionError('CDP_ATTACH_TIMEOUT') from exc
+    context, context_state = _select_attached_browser_context(browser.contexts)
+    if context_state != 'CDP_READY':
+        raise BrowserConnectionError(context_state)
+    return browser, context
+
+
+def _verify_attached_csv_downloads(context, browser, folder, connection):
+    """Verify the CSV capability on the same socket on first chart export."""
+    from scripts.viewpoint_edge_download_canary import verify_attached_download_canary
+
+    browser_version = f'Edg/{browser.version}'
+    if edge_download_canary(folder, browser_version=browser_version, config=connection) is None:
+        verify_attached_download_canary(
+            context, browser, folder, browser_version=browser_version,
+            config=connection)
 
 
 def _wait_for_ost_launch(context, ost_page, *, timeout_seconds, launch_state=None):
@@ -470,10 +601,37 @@ def _restore_portfolio_worksheet(page, tabs, original_tab, folder):
     raise ValueError('Original ViewPoint worksheet could not be verified after restoration')
 
 
-def _download_table(page, dialog):
+def _futures_download_name(name, contract_id):
+    """A verified contract export may carry a GUID or its exact chart symbol."""
+    return bool(isinstance(name, str) and contract_id in FUTURES_IDS and (
+        re.fullmatch(r'[0-9a-f-]{32,36}(?:\.csv)?', name, re.I)
+        or re.search(r'(?<![A-Z0-9.-])' + re.escape(contract_id) + r'(?![A-Z0-9-])',
+                     name, re.I) and name.lower().endswith('.csv')))
+
+
+def _download_table(page, dialog, *, browser=None, symbol=None, futures=False):
     from playwright.sync_api import TimeoutError
 
     button = dialog.get_by_role('button', name='Download', exact=True)
+    if browser is not None:
+        expected_symbol = str(symbol or '').removesuffix('.JSE').upper()
+
+        def expected_filename(name):
+            if futures:
+                return _futures_download_name(name, symbol)
+            match = _EXPORT.fullmatch(name) if isinstance(name, str) else None
+            return bool(match and match[1].upper() == expected_symbol)
+
+        return capture_native_edge_download(
+            browser, page,
+            lambda: button.click(no_wait_after=True),
+            fallback=lambda: (
+                button.focus(),
+                button.press('Enter', no_wait_after=True),
+            ),
+            expected_filename=expected_filename,
+            timeout_ms=14000,
+        )
     try:
         with page.expect_download(timeout=7000) as pending:
             try:
@@ -539,7 +697,7 @@ def _scoped_dialog(page, root, name):
 
 
 def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
-            capture_clocks=False):
+            capture_clocks=False, browser=None):
     root = root or page
     interval_minutes = (int(interval_minutes or futures_source_interval(symbol))
                         if futures else 5)
@@ -601,18 +759,41 @@ def _export(page, symbol, *, root=None, futures=False, interval_minutes=None,
     _step('verify volume', lambda: volume.wait_for(state='visible', timeout=5000))
     export_started_at = datetime.now(timezone.utc).isoformat()
     export_started_clock = monotonic()
-    download = _step('download table', lambda: _download_table(page, dialog))
-    event_observed_at = datetime.now(timezone.utc).isoformat()
-    event_observed_clock = monotonic()
+    download = _step(
+        'download table',
+        lambda: _download_table(
+            page, dialog, browser=browser, symbol=symbol, futures=futures))
+    native_download = isinstance(download, NativeBrowserDownload)
+    event_observed_at = (
+        download.download_event_observed_at_utc if native_download
+        else datetime.now(timezone.utc).isoformat())
+    event_observed_clock = (
+        export_started_clock + download.export_to_download_event_seconds
+        if native_download else monotonic())
     name = download.suggested_filename
-    match = _EXPORT.fullmatch(name)
-    if not futures and (not match or match[1].upper() + '.JSE' != symbol):
-        raise ExportFailure('verify native filename', ValueError('Unexpected export instrument'))
-    path = _step('finish download', download.path)
-    completed_at = datetime.now(timezone.utc).isoformat()
-    download_completed_clock = monotonic()
-    with path.open('rb') as stream:
-        raw = stream.read(_MAX_BYTES + 1)
+    path = download.path if native_download else None
+    try:
+        match = _EXPORT.fullmatch(name)
+        if not futures and (not match or match[1].upper() + '.JSE' != symbol):
+            raise ExportFailure(
+                'verify native filename',
+                ValueError('Unexpected export instrument'))
+        if path is None:
+            path = _step('finish download', download.path)
+        with path.open('rb') as stream:
+            raw = stream.read(_MAX_BYTES + 1)
+    finally:
+        # Attached Edge saves native downloads to the owner's configured
+        # directory. Remove only this collector-triggered file after reading it;
+        # dedicated-profile Playwright downloads remain context-managed.
+        if native_download and path is not None:
+            download.remove_if_unchanged()
+    completed_at = (
+        download.download_completed_at_utc if native_download
+        else datetime.now(timezone.utc).isoformat())
+    download_completed_clock = (
+        event_observed_clock + download.download_event_to_file_complete_seconds
+        if native_download else monotonic())
     read_at = datetime.now(timezone.utc).isoformat()
     if capture_clocks:
         return name, raw, {
@@ -1025,7 +1206,7 @@ class ViewPointCollector:
             status['close_day'] = local_day
         atomic_json(path, status)
 
-    def export_futures(self, page, root, command, *, request_id):
+    def export_futures(self, page, root, command, *, request_id, browser=None):
         """Retain a registered native futures capture in the isolated store."""
         from project_b_futures_store import ingest_verified_viewpoint_contract_capture
         from project_b_viewpoint_replay import VERIFIED_CAPTURE_CONTRACTS
@@ -1041,13 +1222,14 @@ class ViewPointCollector:
         if store_path is None:
             return {'state': 'ISOLATED_FUTURES_STORE_REQUIRED', 'contract_id': contract_id}
         page.set_default_timeout(2500)
+        download_options = {'browser': browser} if browser is not None else {}
         name, raw, clocks = _export(
             page, contract_id, root=root, futures=True,
-            interval_minutes=interval_minutes, capture_clocks=True)
+            interval_minutes=interval_minutes, capture_clocks=True,
+            **download_options)
         # Browser-managed storage paths may be GUIDs. A meaningful suggested
         # filename must still identify the requested contract, not another tab.
-        if (not re.fullmatch(r'[0-9a-f-]{32,36}(?:\.csv)?', name, re.I)
-                and contract_id.upper() not in name.upper()):
+        if not _futures_download_name(name, contract_id):
             raise ValueError('Futures download filename attributes another instrument')
         now = clocks['raw_read_at_utc']
         checked = validate_futures_download(
@@ -1090,7 +1272,8 @@ class ViewPointCollector:
                 'acquired_at_utc': now, 'ingested_at_utc': result['ingested_at_utc'],
                 'capture_path': str(capture), **clocks}
 
-    def export_watches(self, page, watches, *, progress=None, checkpoint=None, root=None):
+    def export_watches(self, page, watches, *, progress=None, checkpoint=None,
+                       root=None, browser=None):
         from playwright.sync_api import Error
 
         from instrument_universe import eligible_watches
@@ -1137,8 +1320,12 @@ class ViewPointCollector:
                     symbol = f'{code}.JSE'
                     if progress:
                         progress('DOWNLOADING')
-                    name, raw = (_export(page, symbol) if root is page else
-                                 _export(page, symbol, root=root))
+                    download_options = ({'browser': browser} if browser is not None
+                                        else {})
+                    name, raw = (_export(page, symbol, **download_options)
+                                 if root is page else
+                                 _export(page, symbol, root=root,
+                                         **download_options))
                     if progress:
                         progress('IMPORTING')
                     stage = 'parse CSV'
@@ -1292,17 +1479,41 @@ class ViewPointCollector:
         contracts[command['contract_id']] = entry
         atomic_json(path, status)
 
-    def serve(self, context):
+    def serve(self, context, *, attached_page=None, browser=None, connection=None,
+              on_ost_only=None):
         from playwright.sync_api import Error
         queue = self.service.folder / 'viewpoint-requests'
         queue.mkdir(parents=True, exist_ok=True)
         heartbeat = queue / 'heartbeat'
         previous_kind = None
+        csv_verified = None
+        # Pin the original OST tab too. If only the chart expires, keep the
+        # verified portfolio session alive without reopening ViewPoint.
+        ost_fallback = None
+        if attached_page is not None:
+            ost_fallback = next((page for page in context.pages
+                                 if page is not attached_page and _existing_ost_shell(page)), None)
+
+        def owner_available():
+            nonlocal attached_page, ost_fallback
+            if attached_page is None or _attached_broker_page_is_verified(context, attached_page):
+                return True
+            if ost_fallback is None or not _attached_broker_page_is_verified(context, ost_fallback):
+                return False
+            attached_page, ost_fallback = ost_fallback, None
+            if on_ost_only is not None:
+                on_ost_only()
+            return True
+
         try:
             while context.pages:
+                if not owner_available():
+                    return 'ATTACHED_BROKER_CONTEXT_LOST'
                 heartbeat.write_text(str(monotonic()), encoding='utf-8')
                 try:
                     with request_admission_lock(self.service.folder):
+                        if not owner_available():
+                            return 'ATTACHED_BROKER_CONTEXT_LOST'
                         maintenance = read_maintenance_marker(self.service.folder)
                         maintenance_requested = bool(
                             maintenance and maintenance.get('phase') == 'REQUESTED')
@@ -1358,13 +1569,41 @@ class ViewPointCollector:
                     stage = 'acquire export lock'
                     try:
                         with export_lock(queue / 'viewpoint-export.lock', timeout_seconds=5):
-                            if kind == 'futures':
+                            if not owner_available():
+                                return 'ATTACHED_BROKER_CONTEXT_LOST'
+                            csv_block = None
+                            if browser is not None and kind != 'portfolio':
+                                charts = _viewpoint_pages(context)
+                                if len(charts) != 1 or not _attached_broker_page_is_verified(context, charts[0]):
+                                    csv_block = 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                                else:
+                                    if csv_verified is None:
+                                        # Attempt once per attachment. A failed download cannot prevent a DOM read.
+                                        try:
+                                            _verify_attached_csv_downloads(context, browser, self.service.folder, connection)
+                                        except (Error, OSError, ValueError, RuntimeError) as exc:
+                                            csv_verified = False
+                                            print('Attached Edge CSV verification failed', type(exc).__name__, flush=True)
+                                        else:
+                                            csv_verified = True
+                                    if not csv_verified:
+                                        csv_block = 'CDP_DOWNLOAD_CANARY_REQUIRED'
+                            if csv_block:
+                                result = {'state': csv_block, 'reason': csv_block}
+                                if kind == 'futures':
+                                    result['contract_id'] = command['contract_id']
+                                else:
+                                    result['instruments'] = {}
+                            elif kind == 'futures':
                                 stage = 'select pinned futures chart'
                                 pinned, result = _futures_target(
                                     context, self.service.folder, command)
                                 if result is None:
                                     stage = 'export futures table'
-                                    result = self.export_futures(*pinned, command, request_id=request.stem)
+                                    result = self.export_futures(
+                                        *pinned, command, request_id=request.stem,
+                                        **({'browser': browser} if browser is not None
+                                           else {}))
                             elif kind == 'portfolio':
                                 stage = 'read standalone OST portfolio'
                                 result = self.collect_ost_portfolio(context)
@@ -1377,10 +1616,14 @@ class ViewPointCollector:
                                     progress = request.with_name(f'{request.stem}-lab.progress')
                                     result = self.export_watches(
                                         chart, watches, root=root,
+                                        **({'browser': browser} if browser is not None
+                                           else {}),
                                         progress=lambda state: atomic_json(progress, {'state': state}))
                                 else:
                                     result = (self.export_watches(chart, watches, root=root,
-                                              checkpoint=checkpoint) if chart else
+                                              checkpoint=checkpoint,
+                                              **({'browser': browser}
+                                                 if browser is not None else {})) if chart else
                                               {'state': 'OST_SIGN_IN_OR_CHART_SETUP_REQUIRED', 'instruments': {}})
                     except (Error, OSError, sqlite3.Error, ValueError, TimeoutError, KeyError, TypeError) as exc:
                         # A single failed request must not tear down the browser.
@@ -1540,11 +1783,25 @@ def _record_browser_event(folder, *, event, stage, page_host='UNKNOWN',
     return True
 
 
+def _close_owned_browser_context(context, *, attached_to_existing_browser,
+                                 pending_error=False):
+    """Close only a context launched by this collector, never the user's Edge."""
+    if attached_to_existing_browser:
+        return
+    from playwright.sync_api import Error
+    try:
+        context.close()
+    except Error:
+        # A context already closed by Edge must not mask the original page error.
+        if not pending_error:
+            raise
+
+
 def setup():
     from playwright.sync_api import Error, sync_playwright
     from .service import RadarService
 
-    stage = 'open dedicated browser'
+    stage = 'open or attach to the existing Edge profile'
     collector = ViewPointCollector(RadarService())
     started_at_utc = datetime.now(timezone.utc).isoformat()
     broker_authentication_state = 'UNVERIFIED'
@@ -1561,10 +1818,23 @@ def setup():
                     started_at_utc=started_at_utc,
                     broker_authentication_state=broker_authentication_state,
                 )
-                with sync_playwright() as browser:
-                    context = browser.chromium.launch_persistent_context(
-                        str(collector.profile), channel='msedge', headless=False,
-                        chromium_sandbox=True)
+                with sync_playwright() as playwright:
+                    connection = load_edge_connection_config(collector.service.folder)
+                    attached_to_existing_browser = connection is not None
+                    if connection is not None or environ.get('JSE_VIEWPOINT_ATTACH_EXISTING_ONLY') == '1':
+                        stage = 'attach to the configured Edge profile'
+                        _record_collector_lifecycle(
+                            collector.service.folder, state='STARTING', stage=stage,
+                            started_at_utc=started_at_utc,
+                            broker_authentication_state=broker_authentication_state)
+                        if connection is None:
+                            raise BrowserConnectionError('CDP_ENDPOINT_UNAVAILABLE')
+                        edge_browser, context = _attach_existing_edge(playwright, connection)
+                    else:
+                        stage = 'open dedicated browser profile'
+                        context = playwright.chromium.launch_persistent_context(
+                            str(collector.profile), channel='msedge', headless=False,
+                            chromium_sandbox=True)
                     cleanup_state = {'started': False}
 
                     def record_page_event(event, page):
@@ -1583,10 +1853,54 @@ def setup():
                         cleanup_started=cleanup_state['started']))
                     for existing_page in context.pages:
                         observe_page(existing_page)
+
+                    def record_ost_session():
+                        nonlocal stage, broker_authentication_state
+                        stage = 'serve existing OST portfolio requests'
+                        broker_authentication_state = 'OST_SESSION_VERIFIED_AT_STARTUP'
+                        _record_collector_lifecycle(
+                            collector.service.folder, state='OST_SESSION_VERIFIED', stage=stage,
+                            started_at_utc=started_at_utc,
+                            broker_authentication_state=broker_authentication_state)
+
+                    def record_attached_authentication(page):
+                        nonlocal stage, broker_authentication_state
+                        stage = 'waiting for normal OST authentication in existing Edge'
+                        broker_authentication_state = 'AUTHENTICATION_REQUIRED'
+                        _record_startup_diagnostic(
+                            collector.service.folder, stage=stage,
+                            failure_class='AUTHENTICATION_FORM_VISIBLE',
+                            page_host=_safe_browser_page_host(page),
+                            authentication_form_visible=True, worksheet_visible=False)
+                        _record_collector_lifecycle(
+                            collector.service.folder, state='AUTHENTICATION_REQUIRED',
+                            stage=stage, started_at_utc=started_at_utc,
+                            broker_authentication_state=broker_authentication_state)
+
+                    def serve_verified_viewpoint(verified_page):
+                        nonlocal broker_authentication_state
+                        result = collector.serve(
+                            context,
+                            attached_page=(verified_page
+                                           if attached_to_existing_browser else None),
+                            browser=(edge_browser if attached_to_existing_browser
+                                     else None),
+                            connection=connection,
+                            on_ost_only=record_ost_session,
+                        )
+                        if (attached_to_existing_browser
+                                and result == 'ATTACHED_BROKER_CONTEXT_LOST'):
+                            broker_authentication_state = 'BROWSER_CONTEXT_UNAVAILABLE'
+                        return result
+
                     try:
                         maintenance = read_maintenance_marker(collector.service.folder)
                         maintenance_restart = bool(
                             maintenance and maintenance.get('phase') == 'RESTARTING')
+                        if attached_to_existing_browser:
+                            stage = 'identify existing OST or ViewPoint session'
+                            _wait_for_attached_session(
+                                context, on_authentication_required=record_attached_authentication)
                         existing = _viewpoint_pages(context)
                         if len(existing) > 1:
                             print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)
@@ -1611,13 +1925,49 @@ def setup():
                                 broker_authentication_state=broker_authentication_state,
                             )
                             stage = 'serve existing ViewPoint chart requests'
-                            result = collector.serve(context)
+                            result = serve_verified_viewpoint(existing[0])
                             exit_code = 0
-                            exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                            exit_reason = (result if result in {
+                                'MAINTENANCE_REQUESTED', 'ATTACHED_BROKER_CONTEXT_LOST'}
                                            else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
-                        ost_pages = [page for page in context.pages
-                                     if _is_standardbank_host(_safe_browser_page_host(page))]
+                        if attached_to_existing_browser:
+                            from .ost_portfolio import _ost_url
+                            ost_pages = [page for page in context.pages if _ost_url(page.url)]
+                            if len(ost_pages) == 1 and _existing_ost_shell(ost_pages[0]):
+                                record_ost_session()
+                                if maintenance_restart:
+                                    maintenance.update(
+                                        phase='COMPLETED', state='OST_SESSION_VERIFIED',
+                                        completed_at_utc=datetime.now(timezone.utc).isoformat())
+                                    write_maintenance_marker(collector.service.folder, maintenance)
+                                result = serve_verified_viewpoint(ost_pages[0])
+                                exit_code = 0
+                                exit_reason = result or 'COLLECTOR_STOPPED_CLEANLY'
+                                return 0
+                            # Attach mode observes existing pages. The dedicated-profile
+                            # recovery below can activate the launcher and is inapplicable.
+                            auth_page = next((p for p in existing + ost_pages if _visible_broker_auth_form(p)), None)
+                            auth_visible = auth_page is not None
+                            page = auth_page or next(iter(existing + ost_pages), None)
+                            stage = 'identify existing OST or ViewPoint session'
+                            exit_reason = 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                            if auth_visible:
+                                broker_authentication_state = 'AUTHENTICATION_REQUIRED'
+                                error_type = 'ViewPointLaunchNotObserved'
+                            else:
+                                broker_authentication_state = 'UNVERIFIED'
+                            _record_startup_diagnostic(
+                                collector.service.folder, stage=stage,
+                                failure_class=('AUTHENTICATION_FORM_VISIBLE' if auth_visible
+                                               else 'WORKSHEET_NOT_DISCOVERED'),
+                                page_host=_safe_browser_page_host(page),
+                                authentication_form_visible=auth_visible, worksheet_visible=False)
+                            return 1
+                        else:
+                            ost_pages = [page for page in context.pages
+                                         if _is_standardbank_host(
+                                             _safe_browser_page_host(page))]
                         if not existing and len(ost_pages) > 1:
                             print('Multiple Standard Bank tabs found; OST launcher is ambiguous.', flush=True)
                             exit_reason = 'AMBIGUOUS_OST_TABS'
@@ -1626,6 +1976,8 @@ def setup():
                         page = (retained[0] if retained else next(
                             (page for page in context.pages if page.url == 'about:blank'), None))
                         if page is None:
+                            if attached_to_existing_browser:
+                                raise BrowserConnectionError('CDP_BROKER_TAB_NOT_FOUND')
                             page = context.new_page()
                         stage = 'restore ViewPoint session'
                         launch_state = {'activated': False}
@@ -1647,9 +1999,10 @@ def setup():
                                 started_at_utc=started_at_utc,
                                 broker_authentication_state=broker_authentication_state,
                             )
-                            result = collector.serve(context)
+                            result = serve_verified_viewpoint(page)
                             exit_code = 0
-                            exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                            exit_reason = (result if result in {
+                                'MAINTENANCE_REQUESTED', 'ATTACHED_BROKER_CONTEXT_LOST'}
                                            else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
                         error_type = restore_error_type
@@ -1681,9 +2034,13 @@ def setup():
                                     started_at_utc=started_at_utc,
                                     broker_authentication_state=broker_authentication_state,
                                 )
+                                sign_in_location = (
+                                    'the existing Edge tab; the collector will not open another browser.'
+                                    if attached_to_existing_browser
+                                    else 'the collector-owned Edge window if normal sign-in is required.')
                                 print(
-                                    'The normal OST sign-in form is visible in the dedicated Edge window. '
-                                    'Complete the usual sign-in in that window if required.',
+                                    'The normal OST sign-in form is visible. Complete the usual sign-in in '
+                                    + sign_in_location,
                                     flush=True,
                                 )
                                 chart = _wait_for_ost_launch(
@@ -1704,9 +2061,11 @@ def setup():
                                         broker_authentication_state=broker_authentication_state,
                                     )
                                     stage = 'serve restored ViewPoint chart requests'
-                                    result = collector.serve(context)
+                                    result = serve_verified_viewpoint(chart)
                                     exit_code = 0
-                                    exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
+                                    exit_reason = (result if result in {
+                                        'MAINTENANCE_REQUESTED',
+                                        'ATTACHED_BROKER_CONTEXT_LOST'}
                                                    else 'COLLECTOR_STOPPED_CLEANLY')
                                     return 0
                             else:
@@ -1740,14 +2099,25 @@ def setup():
                             broker_authentication_state=broker_authentication_state,
                         )
                         if auth_form_visible:
-                            print('The normal broker sign-in form is visible in the dedicated Edge window.',
-                                  flush=True)
+                            sign_in_location = (
+                                'the existing Edge tab; no second browser will be opened.'
+                                if attached_to_existing_browser
+                                else 'the collector-owned Edge window.')
+                            print('The normal broker sign-in form is visible. Use '
+                                  + sign_in_location, flush=True)
                         else:
-                            print('Waiting for the ViewPoint worksheet in the dedicated Edge window.',
-                                  flush=True)
-                        if _wait_for_ost_launch(context, page, timeout_seconds=1800,
-                                                launch_state=launch_state):
-                            print('ViewPoint chart verified. Leave this Edge window and terminal open for Radar.', flush=True)
+                            waiting_location = (
+                                'the existing Edge tab.' if attached_to_existing_browser
+                                else 'the collector-owned Edge window.')
+                            print('Waiting for the ViewPoint worksheet in '
+                                  + waiting_location, flush=True)
+                        chart = _wait_for_ost_launch(
+                            context, page, timeout_seconds=1800,
+                            launch_state=launch_state)
+                        if chart:
+                            print(
+                                'ViewPoint chart verified. Leave the Edge tab and collector '
+                                'available for Radar.', flush=True)
                             error_type = None
                             broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
                             _record_collector_lifecycle(
@@ -1757,9 +2127,11 @@ def setup():
                                 broker_authentication_state=broker_authentication_state,
                             )
                             stage = 'serve chart requests'
-                            collector.serve(context)
+                            result = serve_verified_viewpoint(chart)
                             exit_code = 0
-                            exit_reason = 'COLLECTOR_STOPPED_CLEANLY'
+                            exit_reason = (result if result in {
+                                'MAINTENANCE_REQUESTED', 'ATTACHED_BROKER_CONTEXT_LOST'}
+                                           else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
                         print('No ViewPoint chart appeared. Run setup again to retry.')
                         exit_reason = 'VIEWPOINT_PANEL_NOT_VERIFIED'
@@ -1767,13 +2139,25 @@ def setup():
                     finally:
                         pending_error = sys.exc_info()[0] is not None
                         cleanup_state['started'] = True
-                        try:
-                            context.close()
-                        except Error:
-                            # A context already closed by Edge must not mask the
-                            # original page-close error in the lifecycle record.
-                            if not pending_error:
-                                raise
+                        _close_owned_browser_context(
+                            context,
+                            attached_to_existing_browser=attached_to_existing_browser,
+                            pending_error=pending_error,
+                        )
+            except BrowserConnectionError as exc:
+                error_type = type(exc).__name__
+                exit_reason = exc.state
+                if exc.state == 'CDP_ATTACH_TIMEOUT':
+                    error_type = exc.state
+                    exit_reason = 'COLLECTOR_ERROR'
+                    _record_startup_diagnostic(
+                        collector.service.folder, stage=stage, failure_class=exc.state,
+                        page_host='UNKNOWN', authentication_form_visible=False,
+                        worksheet_visible=False)
+                broker_authentication_state = 'UNVERIFIED'
+                print('Collector did not attach to the configured Edge profile:',
+                      exc.state, flush=True)
+                return 1
             except (Error, OSError) as exc:
                 error_type = type(exc).__name__
                 exit_reason = 'COLLECTOR_ERROR'

@@ -12,6 +12,10 @@ const portfolioCaptureMessages={
   OST_PORTFOLIO_LINK_UNVERIFIED:'The collector could not verify the recorded OST Portfolio link.',
   OST_PORTFOLIO_TABLE_UNVERIFIED:'The OST Portfolio table could not be verified.',
   OST_WORKSHEET_RESTORE_FAILED:'The collector could not restore the original OST worksheet.',
+  OST_ACCOUNT_RESTORE_FAILED:'OST could not confirm the original account after the read.',
+  OST_PORTFOLIO_CHANGED_DURING_READ:'The selected OST portfolio changed during collection.',
+  OST_PAGE_UNAVAILABLE:'The connected Edge session has no open OST page.',
+  OST_PORTFOLIO_PAGE_AMBIGUOUS:'More than one OST portfolio page matches the request.',
   OST_WORKING_ORDERS_NOT_VISIBLE:'Working orders were not available on the OST Portfolio page.',
   OST_PORTFOLIO_TARGET_NOT_CONFIGURED:'The designated OST portfolio is not configured.',
   OST_PORTFOLIO_READ_UNAVAILABLE:'The OST portfolio read was unavailable.',
@@ -113,7 +117,7 @@ function renderConnected() {
   const sb=connected.connections.find(x=>x.broker==='Standard Bank');
   const sbAccount=connected.accounts.find(x=>x.broker==='Standard Bank'&&x.environment==='LIVE');
   const sbTab=sbAccount?'':`<button role="tab" aria-selected="${selectedAccount==='standard-bank'}" data-account="standard-bank">Standard Bank · ${esc(sb?.state||'UNAVAILABLE')}</button>`;
-  $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.source_label||a.broker)} ? ${esc(a.environment)} ? ${esc(a.account_name||a.account_type||'Account')}</button>`).join('')+sbTab;
+  $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.source_label||a.broker)} · ${esc(a.environment)} · ${esc(a.account_name||a.account_type||'Account')}</button>`).join('')+sbTab;
   $('#connected-tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>chooseAccount(b.dataset.account));
   const a=connected.accounts.find(x=>x.key===selectedAccount);
   const isStandardBank=a?.broker==='Standard Bank';
@@ -154,9 +158,9 @@ function renderConnected() {
   const orderWarning=orderRows.length&&(orders.state!=='AVAILABLE'||orders.freshness!=='FRESH')
     ? '<p class="unavailable">Last-known working orders; current order collection is incomplete or stale.</p>' : '';
   const working=orderRows.length?`${orderWarning}<ul>${orderRows.map(order=>
-    `<li>${esc(order.instrument_id||order.instrument_name||'Instrument unavailable')} ? ${esc(order.order_type||'Order')}
-     ? ${esc(order.direction||'Direction unavailable')} ? qty ${esc(order.quantity??'Unavailable')} ? ${esc(order.status||'Status unavailable')}
-     ? trigger ${esc(portfolioField(order.trigger_price,a.account_currency))} ? limit ${esc(portfolioField(order.limit_price,a.account_currency))}</li>`).join('')}</ul>`:
+    `<li>${esc(order.instrument_id||order.instrument_name||'Instrument unavailable')} · ${esc(order.order_type||'Order')}
+     · ${esc(order.direction||'Direction unavailable')} · qty ${esc(order.quantity??'Unavailable')} · ${esc(order.status||'Status unavailable')}
+     · trigger ${esc(portfolioField(order.trigger_price,a.account_currency))} · limit ${esc(portfolioField(order.limit_price,a.account_currency))}</li>`).join('')}</ul>`:
     portfolioSectionEmpty(orders,'working orders');
   const metricFields=nativeOst?[
     ['Portfolio value',a?.total_portfolio_value],['JSET cash balance',a?.jset_cash_balance],
@@ -181,19 +185,19 @@ function renderConnected() {
       return `<div><span>${label}</span><h2 style="color:${colour}">${esc(metricValue(label,value,a.account_currency))}</h2></div>`;
     }).join('');
     const accountWarning=accountState?.state!=='AVAILABLE'||accountState?.freshness!=='FRESH';
-    details=`<h3>${esc(a.source_label||'Standard Bank')} ? LIVE ? ${esc(a.account_name||a.account_type||'Portfolio')}</h3>
+    details=`<h3>${esc(a.source_label||'Standard Bank')} · LIVE · ${esc(a.account_name||a.account_type||'Portfolio')}</h3>
       ${bankSnapshotStatus(standard)}
       ${accountWarning?`<p class="unavailable">Account values are ${esc((accountState?.freshness||a.freshness||'unavailable').toLowerCase())}. Last successful account read ${esc(when(accountState?.last_successful_at||a.retrieved_at))}.</p>`:''}
       <div class="portfolio-metrics">${metrics}</div>
       <h4>Broker-reported open positions</h4>${actualPositions}
       <h4>Broker-reported working orders</h4>${working}`;
   }else if(a){
-    details=`<h3>${esc(a.broker)} ${esc(a.environment)} ? ${esc(a.account_name||a.account_type||'Account')} ? ?${esc(a.account_id.slice(-3))}</h3>
+    details=`<h3>${esc(a.broker)} ${esc(a.environment)} · ${esc(a.account_name||a.account_type||'Account')} · …${esc(a.account_id.slice(-3))}</h3>
       <div class="portfolio-metrics"><div><span>Broker available funds</span><h2>${esc(cashLabel(a.available_funds,a.account_currency))}</h2></div>
       <div><span>Broker balance (not equity)</span><h2>${esc(cashLabel(a.balance,a.account_currency))}</h2></div>
       <div><span>Indicative rand equivalent</span><h2>${esc(cashLabel(a.cash_zar,'ZAR'))}</h2></div></div>
-      <p>Account read ${esc(when(a.retrieved_at))} ? ${esc(a.state)}</p>
-      ${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} ? ${esc(a.conversion.source)} ? ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion.</p>`:''}
+      <p>Account read ${esc(when(a.retrieved_at))} · ${esc(a.state)}</p>
+      ${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} · ${esc(a.conversion.source)} · ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion.</p>`:''}
       ${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}`;
   }else if(selectedAccount==='standard-bank'){
     const snapshot=connected.portfolio_snapshot;
@@ -202,6 +206,11 @@ function renderConnected() {
       ${connected.control_access?'':'<p>Unlock the portfolio to view protected account details and request a capture.</p>'}`;
   }else{
     details='<h3>IG Demo account unavailable</h3>';
+  }
+  if((isStandardBank||selectedAccount==='standard-bank')&&connected.portfolio_collector){
+    const collector=connected.portfolio_collector;
+    const note=collector.state==='READY'?'muted':'unavailable';
+    details += `<p class="${note}" id="ost-collector-status">${esc(collector.message)}</p>`;
   }
   $('#connected-detail').innerHTML=details;
   const usable=!!a&&a.environment==='DEMO'&&a.state==='AVAILABLE'&&connected.control_access;

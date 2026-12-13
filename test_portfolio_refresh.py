@@ -68,6 +68,38 @@ class PortfolioRefreshTests(unittest.TestCase):
         self.assertEqual(response.json["state"], "COLLECTOR_UNAVAILABLE")
         self.assertEqual(list(self.queue.glob("*.json")), [])
 
+    def test_ost_session_requires_matching_authentication_and_a_fresh_heartbeat(self):
+        lifecycle = self.queue.parent / "viewpoint-collector-lifecycle.json"
+        for state, auth in (("OST_SESSION_VERIFIED", "VIEWPOINT_PANEL_VERIFIED_AT_STARTUP"),
+                            ("PANEL_VERIFIED", "OST_SESSION_VERIFIED_AT_STARTUP"),
+                            ("EXITED", "OST_SESSION_VERIFIED_AT_STARTUP"),
+                            ("UNKNOWN", None)):
+            atomic_json(lifecycle, {"state": state, "broker_authentication_state": auth})
+            self.assertEqual(request_portfolio_refresh(self.root)["state"], "COLLECTOR_UNAVAILABLE")
+        atomic_json(lifecycle, {"state": "OST_SESSION_VERIFIED",
+                                "broker_authentication_state": "OST_SESSION_VERIFIED_AT_STARTUP"})
+        self.heartbeat.unlink()
+        self.assertEqual(request_portfolio_refresh(self.root)["state"], "COLLECTOR_UNAVAILABLE")
+        self.heartbeat.touch()
+        now = datetime.fromtimestamp(self.heartbeat.stat().st_mtime, timezone.utc) + timedelta(seconds=1)
+        self.assertEqual(request_portfolio_refresh(self.root, now=now)["state"], "QUEUED")
+
+    def test_edge_timeout_is_distinct_from_broker_authentication(self):
+        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
+            "state": "EXITED", "error_type": "CDP_ATTACH_TIMEOUT",
+        })
+        response = self.client.post(_PATH, json={}, headers=_ORIGIN)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json["state"], "EDGE_CONNECTION_TIMED_OUT")
+        url = "/api/portfolio/accounts"
+        with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", self.root / "ost-snapshot.json"), \
+                patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}):
+            self.assertNotIn("portfolio_collector", self.client.get(url).json)
+            status = self.client.get(url, headers=_AUTH).json["portfolio_collector"]
+        self.assertEqual(status["state"], response.json["state"])
+        self.assertEqual(status["message"], response.json["error"])
+        self.assertEqual(list(self.queue.glob("*.json")), [])
+
     def test_queue_coalesces_and_protects_receipts(self):
         first = self.client.post(_PATH, json={}, headers=_ORIGIN)
         self.assertEqual(first.status_code, 202)
@@ -155,7 +187,11 @@ class PortfolioRefreshTests(unittest.TestCase):
         portfolio_dir.mkdir(parents=True)
         snapshot_path = portfolio_dir / "ost-snapshot.json"
         target_path = portfolio_dir / "target.json"
-        target_path.write_text(json.dumps({"portfolio_id": "FUT-JACKSON"}), encoding="utf-8")
+        target_path.write_text(json.dumps({"portfolio_id": "1234567.FUT-JACKSON"}), encoding="utf-8")
+        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
+            "state": "OST_SESSION_VERIFIED",
+            "broker_authentication_state": "OST_SESSION_VERIFIED_AT_STARTUP",
+        })
         try:
             with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", snapshot_path), patch(
                     "connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"}), sync_playwright() as playwright:
@@ -197,14 +233,22 @@ class PortfolioRefreshTests(unittest.TestCase):
                     broker_page.route("**/*", broker_response)
                     broker_page.goto(f"https://{HOST}{SHELL}")
                     collector = ViewPointCollector(SimpleNamespace(
-                        root=self.root, folder=self.root,
+                        root=self.root, folder=self.queue.parent,
                     ))
-                    captured = collector.collect_ost_portfolio(page.context)
+                    # Drain exactly the dashboard request through the normal serving loop.
+                    atomic_json(self.queue.parent / "viewpoint-maintenance.json", {
+                        "schema": "viewpoint-maintenance-v1", "phase": "REQUESTED",
+                    })
+                    with patch("application.strategy_radar.viewpoint_collector._verify_attached_csv_downloads",
+                               side_effect=AssertionError("Portfolio requested a CSV download")):
+                        self.assertEqual(collector.serve(
+                            context, attached_page=broker_page, browser=browser,
+                        ), "MAINTENANCE_REQUESTED")
+                    captured = json.loads(request.with_suffix(".result").read_text(encoding="utf-8"))
                     self.assertEqual(captured["state"], "AVAILABLE")
                     self.assertEqual(captured["accounts"], "AVAILABLE")
                     self.assertEqual(captured["positions"], "AVAILABLE")
                     self.assertEqual(captured["working_orders"], "UNAVAILABLE")
-                    atomic_json(request.with_suffix(".result"), captured)
                     page.get_by_text(
                         "Portfolio captured with unavailable sections. Check the section status below.",
                         exact=True,
@@ -222,6 +266,11 @@ class PortfolioRefreshTests(unittest.TestCase):
                                      "FUT-JACKSON")
                     self.assertEqual(persisted["positions"]["rows"][0]["instrument_name"],
                                      "Synthetic share")
+                    from application.daily_report.sources import read_portfolio_status
+                    report = read_portfolio_status()["data"]
+                    self.assertEqual(report["account_value"], persisted["accounts"]["rows"][0]["total_portfolio_value"])
+                    self.assertEqual(report["retrieved_at"], persisted["last_successful_at"])
+                    self.assertEqual(report["working_orders_state"], "UNAVAILABLE")
                     self.assertEqual(broker_page.frame(name="data").url,
                                      f"https://{HOST}{HOME}")
                 finally:

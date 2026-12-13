@@ -38,6 +38,344 @@ class DownloadEvent:
 
 
 class ViewPointCollectorTests(unittest.TestCase):
+    def setUp(self):
+        # Collector setup tests use their mocked browser fixtures; never attach
+        # the test runner to the developer's live Edge profile.
+        self.edge_config_patch = patch.object(
+            collector, 'load_edge_connection_config', return_value=None)
+        self.edge_config_patch.start()
+        self.addCleanup(self.edge_config_patch.stop)
+        attach_only = patch.dict(collector.environ, {'JSE_VIEWPOINT_ATTACH_EXISTING_ONLY': '0'})
+        attach_only.start()
+        self.addCleanup(attach_only.stop)
+
+    def test_attached_edge_profile_context_is_never_closed_by_collector(self):
+        context = MagicMock()
+
+        collector._close_owned_browser_context(
+            context, attached_to_existing_browser=True)
+
+        context.close.assert_not_called()
+
+    def test_attached_edge_defers_download_canary_until_first_csv_request(self):
+        context = SimpleNamespace(pages=[SimpleNamespace(
+            url='https://viewpoint.iress.co.za/st')])
+        browser = SimpleNamespace(version='158.0.4370.61', contexts=[context])
+        connect = MagicMock(return_value=browser)
+        playwright = SimpleNamespace(chromium=SimpleNamespace(
+            connect_over_cdp=connect))
+        connection = {'source': 'edge-active-port'}
+        with (
+            TemporaryDirectory() as folder,
+            patch.object(collector, 'edge_endpoint_info',
+                         return_value=('CDP_READY', 'ws://127.0.0.1/devtools/browser/test')),
+            patch.object(collector, 'edge_download_canary', return_value=None),
+            patch('scripts.viewpoint_edge_download_canary.verify_attached_download_canary') as verify,
+        ):
+            attached_browser, selected = collector._attach_existing_edge(playwright, connection)
+            verify.assert_not_called()
+            collector._verify_attached_csv_downloads(selected, attached_browser, folder, connection)
+
+        self.assertIs(attached_browser, browser)
+        self.assertIs(selected, context)
+        connect.assert_called_once_with(
+            'ws://127.0.0.1/devtools/browser/test', no_defaults=True, timeout=90000)
+        verify.assert_called_once()
+        self.assertIs(verify.call_args.args[0], context)
+        self.assertIs(verify.call_args.args[1], browser)
+        self.assertEqual(verify.call_args.args[2], folder)
+        self.assertEqual(
+            verify.call_args.kwargs['browser_version'], 'Edg/158.0.4370.61')
+        self.assertIs(verify.call_args.kwargs['config'], connection)
+
+    def test_attach_only_cannot_launch_after_endpoint_disappears(self):
+        with (
+            TemporaryDirectory() as folder,
+            patch.dict(collector.environ, {'JSE_VIEWPOINT_ATTACH_EXISTING_ONLY': '1'}),
+        ):
+            service = SimpleNamespace(folder=Path(folder))
+            with (
+                patch('application.strategy_radar.service.RadarService', return_value=service),
+                patch('playwright.sync_api.sync_playwright') as playwright,
+                patch('builtins.print'),
+            ):
+                self.assertEqual(collector.setup(), 1)
+            chromium = playwright.return_value.__enter__.return_value.chromium
+            chromium.launch_persistent_context.assert_not_called()
+            chromium.connect_over_cdp.assert_not_called()
+            lifecycle = json.loads((service.folder / 'viewpoint-collector-lifecycle.json').read_text())
+            self.assertEqual(lifecycle['exit_reason'], 'CDP_ENDPOINT_UNAVAILABLE')
+
+    def test_attach_timeout_records_stage_and_error_without_browser_fallback(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            lifecycle = service.folder / 'viewpoint-collector-lifecycle.json'
+
+            def timeout(*args, **kwargs):
+                connecting = json.loads(lifecycle.read_text())
+                self.assertEqual(connecting['state'], 'STARTING')
+                self.assertEqual(connecting['stage'], 'attach to the configured Edge profile')
+                raise PlaywrightTimeoutError('approval timed out')
+
+            with (
+                patch('application.strategy_radar.service.RadarService', return_value=service),
+                patch('playwright.sync_api.sync_playwright') as playwright,
+                patch.object(collector, 'load_edge_connection_config', return_value={}),
+                patch.object(collector, 'edge_endpoint_info', return_value=('CDP_READY', 'local')),
+                patch('builtins.print'),
+            ):
+                chromium = playwright.return_value.__enter__.return_value.chromium
+                chromium.connect_over_cdp.side_effect = timeout
+                self.assertEqual(collector.setup(), 1)
+            chromium.launch_persistent_context.assert_not_called()
+            chromium.connect_over_cdp.assert_called_once()
+            exited = json.loads(lifecycle.read_text())
+            self.assertEqual(exited['exit_reason'], 'COLLECTOR_ERROR')
+            self.assertEqual(exited['error_type'], 'CDP_ATTACH_TIMEOUT')
+            self.assertEqual(exited['broker_authentication_state'], 'UNVERIFIED')
+
+    @staticmethod
+    def _attached_ost():
+        from application.strategy_radar.ost_portfolio import MENU
+        context, page, frame = MagicMock(), MagicMock(), MagicMock()
+        context.browser.contexts = [context]
+        context.pages = [page]
+        page.frames = [frame]
+        page.url = collector.OST
+        page.is_closed.return_value = False
+        page.locator.return_value.count.return_value = 0
+        frame.url = 'https://securities.standardbank.co.za' + MENU
+        frame.locator.return_value.count.return_value = 0
+        return context, page
+
+    def test_existing_ost_sign_in_is_observed_on_one_socket_then_serves_without_viewpoint(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            lifecycle = service.folder / 'viewpoint-collector-lifecycle.json'
+            context, page = self._attached_ost()
+            page.locator.return_value.count.return_value = 1
+
+            def finish_sign_in(_):
+                self.assertEqual(json.loads(lifecycle.read_text())['state'], 'AUTHENTICATION_REQUIRED')
+                page.locator.return_value.count.return_value = 0
+
+            def check_session(active_context, **options):
+                self.assertIs(active_context, context)
+                self.assertIs(options['attached_page'], page)
+                current = json.loads(lifecycle.read_text())
+                self.assertEqual(current['state'], 'OST_SESSION_VERIFIED')
+                self.assertEqual(current['broker_authentication_state'], 'OST_SESSION_VERIFIED_AT_STARTUP')
+
+            page.wait_for_timeout.side_effect = finish_sign_in
+            with (
+                patch('application.strategy_radar.service.RadarService', return_value=service),
+                patch('playwright.sync_api.sync_playwright') as playwright,
+                patch.object(collector, 'load_edge_connection_config', return_value={}),
+                patch.object(collector, 'edge_endpoint_info', return_value=('CDP_READY', 'local')),
+                patch.object(collector.ViewPointCollector, 'serve', side_effect=check_session) as serve,
+                patch.object(collector, '_verify_attached_csv_downloads') as verify,
+                patch.object(collector, '_restore_viewpoint_session') as restore,
+            ):
+                chromium = playwright.return_value.__enter__.return_value.chromium
+                chromium.connect_over_cdp.return_value = context.browser
+                self.assertEqual(collector.setup(), 0)
+            chromium.connect_over_cdp.assert_called_once()
+            chromium.launch_persistent_context.assert_not_called()
+            page.wait_for_timeout.assert_called_once()
+            page.goto.assert_not_called()
+            page.click.assert_not_called()
+            context.new_page.assert_not_called()
+            context.close.assert_not_called()
+            verify.assert_not_called()
+            restore.assert_not_called()
+            serve.assert_called_once()
+
+    def test_existing_sign_in_wait_is_bounded_and_does_not_activate_the_launcher(self):
+        context, page = self._attached_ost()
+        page.locator.return_value.count.return_value = 1
+        notify = MagicMock()
+        with patch.object(collector, 'monotonic', side_effect=[0, 0, 0, 1800]):
+            collector._wait_for_attached_session(context, on_authentication_required=notify)
+        notify.assert_called_once_with(page)
+        page.wait_for_timeout.assert_called_once_with(1000)
+        page.goto.assert_not_called()
+        context.new_page.assert_not_called()
+
+    def test_attached_ost_survives_failed_downloads_and_expired_chart(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            worker = collector.ViewPointCollector(SimpleNamespace(folder=root, root=root))
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            context, ost = self._attached_ost()
+            chart = MagicMock()
+            chart.url = collector.VIEWPOINT
+            chart.is_closed.return_value = False
+            chart.frames = []
+            tabs = MagicMock()
+            tabs.count.return_value = 1
+            tabs.is_visible.return_value = True
+            password = MagicMock()
+            password.count.return_value = 0
+            chart.locator.side_effect = lambda selector: tabs if selector == '#worksheetTabs' else password
+            context.pages = [ost, chart]
+            worker.collect_ost_portfolio = MagicMock(return_value={'state': 'AVAILABLE'})
+            worker.export_futures = MagicMock()
+            worker.export_watches = MagicMock()
+            on_ost_only = MagicMock()
+            commands = [
+                {'watches': [{'instrument': 'MTN'}]},
+                {'kind': 'futures', 'contract_id': 'ALSI-DEC26.EDM', 'interval_minutes': 30},
+                {'kind': 'portfolio'},
+            ]
+            requests = [queue / (digit * 32 + '.json') for digit in 'abc']
+            for request, command in zip(requests, commands):
+                request.write_text(json.dumps(command))
+            collector.write_maintenance_marker(root, {
+                'schema': 'viewpoint-maintenance-v1', 'phase': 'REQUESTED', 'state': 'REQUESTED'})
+
+            def expire_chart(_):
+                if all(request.with_suffix('.result').exists() for request in requests[:2]):
+                    password.count.return_value = 1
+
+            ost.wait_for_timeout.side_effect = expire_chart
+            with (
+                patch.object(collector, '_verify_attached_csv_downloads',
+                             side_effect=PlaywrightTimeoutError('timeout')) as verify,
+                patch('builtins.print'),
+            ):
+                result = worker.serve(context, attached_page=chart, browser=context.browser,
+                                      connection={}, on_ost_only=on_ost_only)
+            self.assertEqual(result, 'MAINTENANCE_REQUESTED')
+            verify.assert_called_once()
+            worker.export_futures.assert_not_called()
+            worker.export_watches.assert_not_called()
+            worker.collect_ost_portfolio.assert_called_once_with(context)
+            on_ost_only.assert_called_once()
+            self.assertEqual([json.loads(req.with_suffix('.result').read_text())['state']
+                              for req in requests], ['CDP_DOWNLOAD_CANARY_REQUIRED',
+                                                     'CDP_DOWNLOAD_CANARY_REQUIRED', 'AVAILABLE'])
+            self.assertFalse((queue / 'heartbeat').exists())
+
+    def test_attached_edge_exports_use_native_cdp_downloads_for_exact_symbol(self):
+        browser = MagicMock()
+        page = MagicMock()
+        dialog = MagicMock()
+        result = object()
+        with patch.object(
+                collector, 'capture_native_edge_download',
+                return_value=result) as capture:
+            downloaded = collector._download_table(
+                page, dialog, browser=browser, symbol='ABC.JSE')
+
+        self.assertIs(downloaded, result)
+        capture.assert_called_once()
+        self.assertIs(capture.call_args.args[0], browser)
+        self.assertIs(capture.call_args.args[1], page)
+        predicate = capture.call_args.kwargs['expected_filename']
+        self.assertTrue(predicate('ABC.JSE (20261213070000000 _ 20261213070500000).csv'))
+        self.assertFalse(predicate('XYZ.JSE (20261213070000000 _ 20261213070500000).csv'))
+        dialog.get_by_role.assert_called_once_with(
+            'button', name='Download', exact=True)
+
+    def test_attached_edge_selects_the_unique_broker_context_across_profiles(self):
+        context = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://viewpoint.iress.co.za/st'),
+            SimpleNamespace(url='https://securities.standardbank.co.za/ost/home'),
+            SimpleNamespace(url='https://www.standardbank.co.za/personal'),
+        ])
+        other_profile = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://www.example.com/')])
+
+        selected, state = collector._select_attached_browser_context(
+            [other_profile, context])
+
+        self.assertIs(selected, context)
+        self.assertEqual(state, 'CDP_READY')
+
+    def test_attached_futures_match_exact_alsi_and_almi_names_or_managed_guids(self):
+        for symbol, other in [('ALSI-DEC26.EDM', 'ALSIMN-DEC26.EDM'),
+                              ('ALSIMN-DEC26.EDM', 'ALSI-DEC26.EDM')]:
+            with patch.object(collector, 'capture_native_edge_download') as capture:
+                collector._download_table(
+                    MagicMock(), MagicMock(), browser=MagicMock(), symbol=symbol, futures=True)
+            predicate = capture.call_args.kwargs['expected_filename']
+            self.assertTrue(predicate(f'{symbol} (20261213070000000 _ 20261213070500000).csv'))
+            self.assertTrue(predicate('85409101-01d5-424d-846a-0d7bde804e8d'))
+            self.assertFalse(predicate(f'{other}.csv'))
+            self.assertFalse(predicate(f'X{symbol}.csv'))
+            self.assertFalse(predicate('MTN.JSE (20261213070000000 _ 20261213070500000).csv'))
+
+    def test_attached_edge_refuses_missing_split_or_ambiguous_broker_tabs(self):
+        retail_only = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://www.standardbank.co.za/personal')])
+        split_context = SimpleNamespace(pages=[SimpleNamespace(
+            url='https://securities.standardbank.co.za/ost/home')])
+        viewpoint_context = SimpleNamespace(pages=[SimpleNamespace(
+            url='https://viewpoint.iress.co.za/st')])
+        ambiguous_viewpoint = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://viewpoint.iress.co.za/st'),
+            SimpleNamespace(url='https://viewpoint.iress.co.za/st?tab=second'),
+        ])
+
+        self.assertEqual(
+            collector._select_attached_browser_context([retail_only]),
+            (None, 'CDP_BROKER_TAB_NOT_FOUND'))
+        self.assertEqual(
+            collector._select_attached_browser_context(
+                [viewpoint_context, split_context]),
+            (None, 'CDP_CONTEXT_SPLIT'))
+        self.assertEqual(
+            collector._select_attached_browser_context([ambiguous_viewpoint]),
+            (None, 'CDP_BROKER_TAB_AMBIGUOUS'))
+
+    def test_attached_edge_uses_unique_exact_ost_tab_from_any_profile(self):
+        unrelated = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://www.standardbank.co.za/personal')])
+        selected = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://securities.standardbank.co.za/ost/home')])
+
+        self.assertEqual(
+            collector._select_attached_browser_context([unrelated, selected]),
+            (selected, 'CDP_READY'))
+
+    def test_attached_edge_rejects_multiple_ost_tabs_across_profiles(self):
+        first = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://securities.standardbank.co.za/ost/home')])
+        second = SimpleNamespace(pages=[
+            SimpleNamespace(url='https://securities.standardbank.co.za/ost/accounts')])
+
+        self.assertEqual(
+            collector._select_attached_browser_context([first, second]),
+            (None, 'CDP_BROKER_TAB_AMBIGUOUS'))
+
+    def test_collector_closes_only_its_own_persistent_context(self):
+        context = MagicMock()
+
+        collector._close_owned_browser_context(
+            context, attached_to_existing_browser=False)
+
+        context.close.assert_called_once_with()
+
+    def test_attached_owner_stops_and_clears_heartbeat_when_broker_tab_closes(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            instance = collector.ViewPointCollector.__new__(collector.ViewPointCollector)
+            instance.service = service
+            page = SimpleNamespace(
+                url='https://viewpoint.iress.co.za/st',
+                is_closed=lambda: True,
+            )
+            context = SimpleNamespace(pages=[page])
+            heartbeat = Path(folder) / 'viewpoint-requests' / 'heartbeat'
+            heartbeat.parent.mkdir(parents=True)
+            heartbeat.write_text('active', encoding='utf-8')
+
+            result = instance.serve(context, attached_page=page)
+
+            self.assertEqual(result, 'ATTACHED_BROKER_CONTEXT_LOST')
+            self.assertFalse(heartbeat.exists())
+
     def test_browser_close_diagnostics_store_only_sanitized_host_and_stage(self):
         with TemporaryDirectory() as folder:
             page = SimpleNamespace(

@@ -1,12 +1,12 @@
 """Read the standalone Standard Bank OST portfolio via its visible UI."""
 from datetime import datetime, timezone
-from hashlib import sha256
 import re
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 from playwright.sync_api import Error
+from application.portfolio_snapshot import ost_account_key, ost_account_matches
 
 HOST = "securities.standardbank.co.za"
 MENU = "/ost/sp/frontofficesecure/security/topmenu.aspx"
@@ -69,6 +69,11 @@ def _open_portfolio(page):
     if len(candidates) != 1:
         return False
     link = candidates[0]
+    target_frame = link.get_attribute("target")
+    if target_frame and target_frame != "_self":
+        destinations = [frame for frame in page.frames if frame.name == target_frame]
+        if len(destinations) != 1 or not _ost_url(destinations[0].url):
+            return False
     href = link.get_attribute("href") or ""
     if href not in {"#", "javascript:void(0)", "javascript:void(0);"}:
         target = urljoin(menu.url, href)
@@ -78,20 +83,116 @@ def _open_portfolio(page):
     return True
 
 
-def _account_selection(frame):
+def _account_identity(label):
+    match = re.fullmatch(r"\s*([0-9]{5,})\s+-\s+(.+?)\s*", label)
+    if not match:
+        return None
+    number, name = match.groups()
+    # A repeated numeric prefix is valid only if it identifies the same account.
+    prefix, dot, suffix = name.partition(".")
+    if dot and prefix.isdecimal():
+        if prefix != number or not suffix:
+            return None
+        name = suffix
+    return ost_account_key(number), name
+
+
+def _account_selection(frame, expected):
     accounts = _visible(frame.locator(ACCOUNT))
     if len(accounts) != 1:
         return None
-    label = accounts[0].evaluate("""element => {
+    labels = accounts[0].evaluate("""element => {
         const selected = element.selectedOptions[0];
         const defaults = Array.from(element.options).filter(option => option.defaultSelected);
         // OST's Go button applies an account change. A pending dropdown edit
         // must not relabel a portfolio rendered for the previous account.
-        return selected && (defaults.length === 1 && defaults[0] === selected
-            || !defaults.length && element.options.length === 1) ? selected.label : '';
+        if (element.multiple || !selected || !(defaults.length === 1 && defaults[0] === selected
+            || !defaults.length && element.options.length === 1)) return null;
+        return {selected: selected.label, options: Array.from(element.options, option => option.label)};
     }""")
-    match = re.fullmatch(r"\s*(\d{5,})\s+-\s+(.+?)\s*", label)
-    return (match.group(1), match.group(2)) if match else None
+    if not labels:
+        return None
+    current = _account_identity(labels["selected"])
+    choices = [_account_identity(label) for label in labels["options"]]
+    matches = [item for item in choices if item and ost_account_matches(expected, *item)]
+    if not current or len(matches) != 1:
+        return None
+    return current, matches[0]
+
+
+def _apply_portfolio_account(frame, original, selected):
+    """Use only the portfolio account selector's same-page Go submission."""
+    if not _on(frame, PORTFOLIO):
+        return False
+    selector = frame.locator(ACCOUNT + ":visible")
+    if selector.count() != 1:
+        return False
+    selector_id = selector.get_attribute("id")
+    if not selector_id or not re.fullmatch(r"[A-Za-z0-9_]+_ctlUAS_ddlUserAccount", selector_id):
+        return False
+    prefix = selector_id.removesuffix("ddlUserAccount")
+    go = frame.get_by_role("button", name="Go", exact=True).and_(
+        frame.locator(f'[id^="{prefix}"]:visible'))
+    if go.count() != 1 or not go.evaluate("""(button, id) => {
+        const account = document.getElementById(id);
+        const form = button.form;
+        return form && account && form === account.form && button.type === 'submit'
+            && !button.disabled && !button.hasAttribute('formaction')
+            && !button.hasAttribute('formtarget') && !button.onclick && !account.onchange
+            && (!form.target || form.target === '_self')
+            && new URL(form.action).origin === location.origin
+            && new URL(form.action).pathname === location.pathname
+            && (!new URL(form.action).search || new URL(form.action).search === location.search);
+    }""", selector_id):
+        return False
+    options = selector.evaluate("""el => {
+        const selection = el.selectedOptions[0];
+        if (!selection || !selection.defaultSelected) return [];
+        return Array.from(el.options, opt => opt.label);
+    }""")
+    identities = [_account_identity(label) for label in options]
+    if identities.count(selected) != 1 or identities.count(original) != 1:
+        return False
+    if selector.evaluate("el => el.selectedIndex") != identities.index(original):
+        return False
+    selected_index = identities.index(selected)
+    selector.select_option(label=options[selected_index], timeout=1500)
+    try:
+        with frame.expect_navigation(wait_until="domcontentloaded", timeout=3500) as loaded:
+            go.click(timeout=1500)
+    except Error:
+        # Revert only our own unsubmitted dropdown edit on the original document.
+        if _on(frame, PORTFOLIO) and selector.count() == 1 and selector.evaluate(
+                """(el, [pending, prior]) => el.selectedOptions[0]?.label === pending
+                    && Array.from(el.options).some(opt => opt.defaultSelected && opt.label === prior)
+                    && !el.onchange""", [options[selected_index], options[identities.index(original)]]):
+            selector.select_option(label=options[identities.index(original)], timeout=1500)
+        raise
+    return bool(loaded.value and loaded.value.ok and _on(frame, PORTFOLIO))
+
+
+def _target_rows(frame, expected, current, target):
+    """Require a fresh server-selected target and restore the previous account."""
+    switched = current != target
+    if switched and not re.fullmatch(r"[0-9]{5,}\..+", expected):
+        return None
+    try:
+        if switched and not _apply_portfolio_account(frame, current, target):
+            return None
+        if _account_selection(frame, expected) != (target, target):
+            return None
+        rows = _portfolio_table(frame)
+        if not _on(frame, PORTFOLIO) or _account_selection(frame, expected) != (target, target):
+            raise ValueError("OST_PORTFOLIO_CHANGED_DURING_READ")
+        return rows
+    finally:
+        if switched:
+            selection = _account_selection(frame, expected)
+            if selection == (target, target):
+                if not _apply_portfolio_account(frame, target, current):
+                    raise ValueError("OST_ACCOUNT_RESTORE_FAILED")
+            if _account_selection(frame, expected) != (current, target):
+                raise ValueError("OST_ACCOUNT_RESTORE_FAILED")
 
 
 def _portfolio_table(frame):
@@ -208,23 +309,24 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
             frames = [frame for frame in page.frames if _on(frame, PORTFOLIO)]
             if len(frames) == 1:
                 frame = frames[0]
-                selection = _account_selection(frame)
+                if not frame.locator(ACCOUNT + ":visible").count() and monotonic() < until:
+                    page.wait_for_timeout(150)
+                    continue
+                selection = _account_selection(frame, expected_portfolio)
                 if selection is None:
                     return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
-                account, portfolio_label = selection
-                if re.sub(r"\s+", "", portfolio_label).casefold() != re.sub(
-                        r"\s+", "", expected_portfolio).casefold():
+                current, target = selection
+                rows = _target_rows(frame, expected_portfolio, current, target)
+                if rows is None:
                     return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
-                rows = _portfolio_table(frame)
+                account, portfolio_label = target
                 if rows:
                     break
+                if current != target:
+                    return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
             if monotonic() >= until:
                 return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
             page.wait_for_timeout(200)
-        rows = _portfolio_table(frame)
-        if (not rows or not _on(frame, PORTFOLIO)
-                or _account_selection(frame) != (account, portfolio_label)):
-            return {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"}
         summary, positions, rejected = _read_rows(rows)
         has_currency_marker = any(
             re.search(r"\bR\s*[-+\d(]", " ".join(row["cells"])) for row in rows
@@ -236,7 +338,7 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
         return {
             "ok": bool(summary or positions), "logged_in": True,
             "source": "Standard Bank OST", "url": f"https://{HOST}{PORTFOLIO}",
-            "account_key": "OST-" + sha256(account.encode()).hexdigest()[:16],
+            "account_key": account,
             "account_label": portfolio_label,
             "currency": "ZAR" if has_currency_marker else None,
             "broker_valuation_at": _valuation_time(rows),
@@ -252,7 +354,9 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
             "working_orders_state": "UNAVAILABLE",
             "message": "Read the selected Standard Bank OST portfolio.",
         }
-    except (Error, ValueError):
+    except (Error, ValueError) as exc:
+        if str(exc) in {"OST_PORTFOLIO_CHANGED_DURING_READ", "OST_ACCOUNT_RESTORE_FAILED"}:
+            return {"ok": False, "reason": str(exc)}
         return {"ok": False, "reason": "OST_PORTFOLIO_READ_UNAVAILABLE"}
 
 
@@ -265,18 +369,20 @@ def read_open_portfolio(pages, *, expected_portfolio):
     if len(candidates) != 1:
         return {"ok": False, "reason": "OST_PORTFOLIO_PAGE_AMBIGUOUS" if candidates else "OST_PAGE_UNAVAILABLE"}
     page = candidates[0]
-    original_frames = [(frame.name, frame.url) for frame in page.frames]
+    original_frames = {frame: frame.url for frame in page.frames if _ost_url(frame.url)}
     result = read_portfolio(page, expected_portfolio=expected_portfolio)
     try:
-        original_by_name = {name: url for name, url in original_frames if _ost_url(url)}
-        restored = True
         for frame in page.frames:
-            original = original_by_name.get(frame.name)
-            if (original and _ost_url(frame.url) and frame.url != original
-                    and _on(frame, PORTFOLIO)):
+            if not _on(frame, PORTFOLIO):
+                continue
+            original = original_frames.get(frame)
+            if original is None:
+                raise Error("Unknown OST worksheet")
+            if frame.url != original:
                 frame.goto(original, timeout=4000, wait_until="domcontentloaded")
-                restored = restored and frame.url == original
-        if not restored:
+        if result.get("ok") and any(
+                frame.is_detached() or frame.url != original
+                for frame, original in original_frames.items()):
             raise Error("Original OST worksheet was not restored")
     except Error:
         return {"ok": False, "reason": "OST_WORKSHEET_RESTORE_FAILED"}

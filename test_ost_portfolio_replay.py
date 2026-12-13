@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import Error, sync_playwright
 
+from application.portfolio_snapshot import ost_account_key
 from application.strategy_radar.ost_portfolio import (
     HOST, MENU, PORTFOLIO, read_open_portfolio, read_portfolio, snapshot_observation,
 )
@@ -86,7 +87,10 @@ class OstPortfolioReplayTests(unittest.TestCase):
         target = urlsplit(route.request.url)
         self.requests.append((route.request.method, target.hostname, target.path))
         if target.hostname == HOST and target.path in self.pages:
-            route.fulfill(content_type="text/html", body=self.pages[target.path])
+            body = self.pages[target.path]
+            if callable(body):
+                body = body(route.request)
+            route.fulfill(content_type="text/html", body=body)
         else:
             route.abort()
 
@@ -154,6 +158,31 @@ class OstPortfolioReplayTests(unittest.TestCase):
         self.assertEqual(read_portfolio(self.page, expected_portfolio="FUT-JACKSON")["reason"],
                          "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
 
+    def test_composite_target_requires_number_and_label_before_any_table_read(self):
+        self.open(SHELL)
+        result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["account_key"], ost_account_key("1234567"))
+        self.assertNotIn("1234567", str(result))
+        self.assertTrue(result["worksheet_restored"])
+        self.open(PORTFOLIO)
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table") as table:
+            for target in ("1234568.FUT-JACKSON", "1234567.OTHER", "01234567.FUT-JACKSON"):
+                result = read_portfolio(self.page, expected_portfolio=target)
+                self.assertEqual(result["reason"], "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
+            table.assert_not_called()
+
+    def test_ambiguous_label_requires_a_specific_account_number(self):
+        self.pages[PORTFOLIO] = portfolio().replace("ANOTHER ACCOUNT", "FUT-JACKSON")
+        self.open(PORTFOLIO)
+        self.assertFalse(read_portfolio(self.page, expected_portfolio="FUT-JACKSON")["ok"])
+        self.assertTrue(read_portfolio(self.page, expected_portfolio="1234567.FUT-JACKSON")["ok"])
+        self.page.locator("select").select_option(index=1)
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table") as table:
+            result = read_portfolio(self.page, expected_portfolio="7654321.FUT-JACKSON")
+            self.assertFalse(result["ok"])
+            table.assert_not_called()
+
     def test_non_designated_account_is_rejected_before_snapshot_mapping(self):
         self.pages[PORTFOLIO] = portfolio(account="ANOTHER ACCOUNT")
         self.open(SHELL)
@@ -164,6 +193,44 @@ class OstPortfolioReplayTests(unittest.TestCase):
                          f"https://{HOST}{HOME}")
         with self.assertRaisesRegex(ValueError, "OST_PORTFOLIO_READ_UNAVAILABLE"):
             snapshot_observation(result)
+
+    def test_scoped_account_go_requires_server_selection_and_restores_prior_account(self):
+        def account_form(request):
+            body = portfolio().replace("<select ", '<select name="view" ').replace(
+                "<option selected>", '<option value="target" selected>').replace(
+                "<option>", '<option value="prior">')
+            if request.post_data != "view=target":
+                body = body.replace('value="target" selected', 'value="target"').replace(
+                    'value="prior"', 'value="prior" selected').replace("1,299.60", "9,999.99")
+            return (f'<form method="post" action="{PORTFOLIO}">{body}'
+                    '<input id="ctl00_MainContent_ctlUAS_btnGo" type="submit" value="Go"></form>')
+
+        self.pages[PORTFOLIO] = account_form
+        self.open(PORTFOLIO)
+        result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["cash_available"], 1299.60)
+        self.assertEqual(self.page.locator("select").input_value(), "prior")
+        self.assertEqual([path for method, _, path in self.requests if method == "POST"],
+                         [PORTFOLIO, PORTFOLIO])
+
+    def test_foreign_go_control_and_ambiguous_navigation_are_rejected(self):
+        body = portfolio().replace("<option selected>", "<option>").replace(
+            "<option>7654321", "<option selected>7654321")
+        self.pages[PORTFOLIO] = (
+            f'<form method="post" action="/order">{body}'
+            '<button id="ctl00_MainContent_ctlUAS_btnGo">Go</button></form>')
+        self.open(PORTFOLIO)
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table") as table:
+            result = read_portfolio(self.page, expected_portfolio="1234567.FUT-JACKSON")
+            self.assertFalse(result["ok"])
+            table.assert_not_called()
+        self.assertTrue(self.page.locator("select").input_value().startswith("7654321"))
+        self.assertNotIn("/order", [path for _, _, path in self.requests])
+        self.pages[MENU] = f'<a href="{PORTFOLIO}" target="_blank">Portfolio</a>'
+        self.open(SHELL)
+        self.assertFalse(read_portfolio(self.page, expected_portfolio="1234567.FUT-JACKSON")["ok"])
+        self.assertEqual(len(self.context.pages), 1)
 
     def test_failed_capture_restores_the_original_worksheet(self):
         self.open(SHELL)
@@ -179,6 +246,28 @@ class OstPortfolioReplayTests(unittest.TestCase):
         self.assertEqual(result["reason"], "OST_PORTFOLIO_TABLE_UNVERIFIED")
         self.assertEqual(self.page.frame(name="data").url,
                          f"https://{HOST}{HOME}")
+
+    def test_a_delayed_selector_is_verified_in_the_loaded_document(self):
+        self.pages[PORTFOLIO] = (
+            "<template>" + portfolio() + "</template>"
+            "<script>setTimeout(() => document.body.append("
+            "document.querySelector('template').content), 250)</script><body></body>")
+        self.open(SHELL)
+        result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["worksheet_restored"])
+
+    def test_missing_original_worksheet_prevents_publication(self):
+        self.open(SHELL)
+
+        def lost_after_navigation(page, *, expected_portfolio):
+            page.frame(name="data").frame_element().evaluate("frame => frame.remove()")
+            return {"ok": True}
+
+        with patch("application.strategy_radar.ost_portfolio.read_portfolio",
+                   side_effect=lost_after_navigation):
+            result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+        self.assertEqual(result, {"ok": False, "reason": "OST_WORKSHEET_RESTORE_FAILED"})
 
     def test_wrong_destination_or_sign_in_cannot_trigger_portfolio_read(self):
         self.pages[MENU] = '<a href="/order">Portfolio</a>'
