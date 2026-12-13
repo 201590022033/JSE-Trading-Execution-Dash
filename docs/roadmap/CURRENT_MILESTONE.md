@@ -1,3 +1,24 @@
+## Project B P0 OST portfolio integration, 13 December 2026
+
+Native proof is outstanding. The existing collector can use a uniquely
+identified signed-in OST session in Edge independently of the chart CSV
+check. The recorded OST route verifies FUT-JACKSON and restores the previous
+account and worksheet. Both refresh paths, the saved snapshot, dashboard and
+morning report passed isolated replay. The final focused suite passed 249
+tests. Earlier full-suite failures from missing native futures fixtures
+remain recorded.
+
+On 13 December the last collector exited at 14:46:39 SAST after a 90-second
+Edge connection timeout. The supervisor completed its day at the automatic
+start limit. No native OST capture or fresh heartbeat exists. The revised
+connection wait is 30 minutes, shown on the protected dashboard. The next
+scheduled check is Monday 14 December at 07:50 SAST. Keep the existing Edge
+session and use only the serialized supervisor.
+
+See the [dated implementation result](../email_report/P0_OST_PROFILE_HANDOFF_RESULT_2026-12-13.md),
+[recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+and [ADR 0110](../adr/0110-viewpoint-attach-to-owner-edge-session.md).
+
 ## Project B P0 OST portfolio integration, 11 December 2026
 
 The P0 continuation uses the existing ViewPoint supervisor and the single

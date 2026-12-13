@@ -1,3 +1,102 @@
+## 13 December 2026, evening SAST - OST read and Edge connection recovery
+
+**Native acceptance remains open.** The last collector exited at 14:46:39
+with CDP_ATTACH_TIMEOUT, before it could evaluate the OST login or account.
+The 17:50 supervisor check recorded DAILY_ATTEMPT_LIMIT. At 21:15 the owner
+lock was free, the heartbeat was missing and no native OST snapshot existed.
+The later approval could not restart the expired connection. Do not open a
+second broker tab, reset the counters or repeat the portfolio recording.
+
+The single master checkout contains `e67afeb` and `ce5c244`. The first
+removed the unrelated download check from the portfolio read and verified
+the configured account number and name. The second gives an existing Edge
+connection 30 minutes and shows the SAST deadline and automatic start limit
+in [Portfolio & Demo](http://127.0.0.1:5000/#view=portfolio). Read-only
+capture, SHADOW mode and the existing 08:00 report are unchanged. All 249
+focused tests and 54 protected artifact checks passed. The broader run still
+has missing native futures fixtures. See the [dated result](../../email_report/P0_OST_PROFILE_HANDOFF_RESULT_2026-12-13.md)
+for runtime evidence, agent findings, rollback references and limitations.
+
+### Single next executable task
+
+Use the existing Monday 14 December 07:50 SAST supervisor run for the first
+native OST comparison. Keep one signed-in OST tab available in the current
+Edge session. If Edge asks, only a new debugging prompt while the dashboard
+shows an active connection window can apply to that run. Aim for connection
+before the 07:58 priority read for the 08:00 report. Require a fresh heartbeat,
+verified FUT-JACKSON identity, restored account and worksheet, a persisted
+OST timestamp shared by the dashboard and no-send preview, and a second
+automatic receipt with a later retrieval time.
+
+### Historical evidence
+
+The entries below describe earlier revisions and checks. The current
+recommendation above supersedes their retry instructions.
+
+## 13 December 2026, 14:44 SAST — OST reader released
+
+The operational dashboard loaded `e67afeb` after the supported preflight and
+graceful restart. One loopback listener serves port 5000 in SHADOW against
+PostgreSQL localhost:5433/trading. Both the dashboard and /project-b returned
+HTTP 200. Rollback tag `rollback/pre-ost-attached-read-20261213` identifies
+the prior code. The attached collector now reads the recorded OST account
+menu and table independently of CSV exports. It checks the full configured
+number and name and restores the starting account and worksheet. Manual
+capture accepts a verified OST session with a fresh heartbeat.
+
+The previous claim that the automatic limit was exhausted was incorrect.
+One regular start and the separate one-shot recovery had been used. The
+ordinary scheduler still had a second start after its cooldown. Follow the
+[dated result](../../email_report/P0_OST_PROFILE_HANDOFF_RESULT_2026-12-13.md)
+for the latest native status. Earlier entries below are historical.
+
+## 13 December 2026, 12:25 SAST — Edge attachment and download recovery
+
+The owner enabled Edge remote debugging and approved the attachment. The
+existing serialized collector connected to the owner’s default Edge user-data
+root, passed process/profile verification, and selected one unique broker
+context. It stopped before broker navigation at the local download canary.
+
+The earlier 07:50 VIEWPOINT_PANEL_NOT_VERIFIED failure was an unavailable
+authentication session in the separate collector profile. The later attached
+run did not fail authentication or a UI selector. It timed out because
+Playwright 1.65.1 with no_defaults=True intentionally does not enable Playwright
+Download events on Edge’s native default download context. The canary incorrectly
+waited for that event.
+
+The collector now uses Browser.downloadWillBegin and Browser.downloadProgress
+through a browser CDP session on the same WebSocket, with behavior=default and
+events briefly enabled. This preserves Edge’s native download policy and target
+folder. Equity and futures exports use the same adapter, read the completed
+file path, and remove only their own completed download after reading it. The
+canary uses a unique local filename and cleans its own successful or failed
+download. Offline tests pass; no native download has yet verified this adapter.
+
+The supervisor blocks same-day routine retry while the canary is pending. The
+13 December counters remain one automatic attempt and one failed recovery.
+The existing daily supervisor schedule starts at 07:50 SAST and repeats every
+five minutes through 17:50. A single next-day scheduled retry is allowed within
+that window and uses the same Edge profile; it does not launch the dedicated
+collector profile. If authentication has expired, the collector records that
+state and stops without opening another login context.
+
+Current runtime: dashboard http://127.0.0.1:5000/#view=portfolio, health HTTP
+200, revision 5270530f6f24e87e53bb6d0e3c5c388a4beef818, SHADOW, live execution
+false, PostgreSQL localhost:5433/trading. Supervisor task is enabled and Ready.
+Collector lifecycle is EXITED at the download-check stage with TimeoutError;
+heartbeat is MISSING; supervisor state is CDP_DOWNLOAD_CANARY_REQUIRED. The
+canary marker is PENDING. Two earlier generated canary files were removed only
+after matching the exact payload. The OST snapshot is absent; last successful
+native portfolio capture remains none. No email was sent.
+
+Focused ViewPoint connection, canary, collector, supervisor and native-download
+tests: 100 passed after scheduled-retry marker coverage was added. Portfolio,
+account-isolation, dashboard-refresh and reporting regression tests: 54 passed.
+Compilation and git diff --check passed. The
+previous full suite remains 2,635 run, 1 failure, 22 errors, and 5 skipped;
+the failures depend on absent ignored native futures fixtures and were not
+modified.
+
 ## 12 December 2026, 09:54 SAST — scheduled acceptance check processed
 
 The disabled 08:00 SAST native-acceptance task was run manually with its
@@ -1721,3 +1820,85 @@ verified. No profile switch or browser restart was attempted.
 collector to the authenticated Matthew profile before 13 December 07:50 SAST,
 without opening a second OST login context; then let it verify ViewPoint and
 capture the OST portfolio once.
+
+## 13 December 2026 - scheduled OST retry
+
+The daily supervisor started the existing collector at 07:50 SAST. Its
+dedicated profile again showed `AUTHENTICATION_FORM_VISIBLE` at 07:50:28 and
+exited at 08:20:27 without `PANEL_VERIFIED`. No snapshot or heartbeat exists;
+today's automatic attempt is 1, failed-recovery count is 0, and no further
+launch was issued. The owner identifies the authenticated tabs as being in the
+Matthew Profile, while the collector still uses its separate
+`viewpoint-edge-profile`. The active Edge window does not match that profile;
+no remote-debugging port was found, and standard local Edge/Chrome profile
+metadata did not identify Matthew. The actual user-data directory remains
+unresolved. No browser was closed or restarted.
+
+**Single next executable task:** identify Matthew's actual browser/user-data
+directory and implement a safe single-owner handoff in the existing collector
+before the next 07:50 SAST start; then verify the ViewPoint panel and capture
+the portfolio once.
+
+## 13 December 2026 - session-safe handoff and test results
+
+The 07:50 SAST scheduled run did open the collector's separate Edge profile;
+it showed the Standard Bank authentication form at 07:50:28 and exited at
+08:20:27 without `PANEL_VERIFIED`. That created an additional broker sign-in
+context after the owner had warned about duplicate OST/ViewPoint sessions. The
+overlap could have caused the reported ViewPoint error, but the broker-side
+cause is not provable from local logs. The owner-facing results record accepts
+responsibility and documents the event.
+
+The existing supervisor now holds launches while the broker session is
+uncertain and a broker tab is visible without a verified CDP endpoint. Its
+latest state is `BROKER_SESSION_UNCERTAIN`; task result `2` is a blocked check,
+not a collector start. The task remains enabled for existing equity and
+futures scheduling. Its 10:55:55 SAST run returned result `2`. The 10:52 SAST
+process check found one normal Edge root, no collector browser process, and no
+`DevToolsActivePort`; heartbeat and OST snapshot are absent. The dashboard
+remains healthy at revision `5270530` on port 5000 in `SHADOW` against
+`localhost:5433/trading`.
+
+The new profile handoff and download canary guard passed 177 focused tests;
+Python compilation, `git diff --check`, and 54 protected-artifact checks also
+passed. The complete offline suite ran 2,635 tests with 1 failure, 22 errors,
+and 5 skips. All 22 errors and the one dependent API failure are due to absent
+ignored retained-native-futures fixtures under
+`runtime/project-b-audit/evidence/native-futures/2026-12-04/`. No native OST
+capture has succeeded; the dashboard and email tests are synthetic-only.
+
+See the [13 December session-safe results](../../email_report/P0_OST_PROFILE_HANDOFF_RESULT_2026-12-13.md)
+and [ADR 0110](../../adr/0110-viewpoint-attach-to-owner-edge-session.md).
+
+**Single next executable task:** enable remote debugging for the already-open
+Matthew Edge instance in `edge://inspect` without logging out or back in; then
+run the existing bounded download canary and, if it passes, one read-only
+portfolio capture through the existing collector.
+
+## 13 December 2026, 12:41 SAST - scheduled guard and regression verification
+
+The owner reports that a new Edge DevTools approval prompt appeared and was
+approved; this is remote-debugging permission, not an OST sign-in. The latest
+scheduled supervisor check at 12:40:02 SAST recorded
+`CDP_DOWNLOAD_CANARY_REQUIRED` and did not launch a collector. The supervisor
+task remains enabled and Ready; its next five-minute check is due at 12:45:45.
+
+Current runtime remains: dashboard health HTTP 200 at revision `5270530`,
+SHADOW, live execution false, PostgreSQL `localhost:5433/trading`; collector
+EXITED at the download-canary stage with `TimeoutError`, authentication
+unverified, heartbeat missing; one automatic and one failed-recovery attempt;
+canary `PENDING`; no OST snapshot or successful native portfolio capture. The
+approval report does not establish that the updated collector attached or
+passed its native download canary. No screenshot or email was produced.
+
+Verification: ViewPoint connection/canary/collector/supervisor suite 100
+passed; portfolio/dashboard/reporting regression suite 54 passed; compilation
+and `git diff --check` passed. The earlier full-suite result remains 2,635 run,
+1 failure, 22 errors and 5 skipped, dependent on absent ignored native futures
+fixtures.
+
+**Single next executable task:** at the next permitted 07:50 SAST cycle on
+14 December, let the existing supervisor attempt the native download canary
+through the same Edge session; if it passes, read and verify FUT-JACKSON,
+restore the original worksheet, persist the validated snapshot, and compare
+the dashboard and no-send morning report against it.

@@ -149,3 +149,24 @@ the authenticated Matthew profile before the 13 December 07:50 SAST start,
 without opening a second OST login context; then verify `PANEL_VERIFIED` and
 perform one bounded portfolio capture. The supervisor remains enabled because
 it also owns equity, ALSI and ALMI collection.
+
+## 13 December scheduled retry follow-through
+
+The daily supervisor did start the existing collector at **07:50 SAST**. Its
+dedicated profile again displayed the Standard Bank login form
+(`AUTHENTICATION_FORM_VISIBLE` at 07:50:28 SAST), then the collector exited at
+08:20:27 SAST without `PANEL_VERIFIED`. The current snapshot remains absent;
+today's automatic attempt count is 1, failed-recovery count 0, and heartbeat
+is missing. No further launch was issued.
+
+The owner identifies the intended authenticated tabs as being in the Matthew
+Profile. The current collector still uses the separate
+`viewpoint-edge-profile`. A read-only process check found the active Edge
+window is not that profile, no remote-debugging port is configured, and the
+standard local Edge/Chrome profile metadata did not identify a profile named
+Matthew. The exact accessible user-data directory for Matthew remains
+unresolved. No browser was closed or restarted.
+
+The subsequent [13 December result](P0_OST_PROFILE_HANDOFF_RESULT_2026-12-13.md)
+and [canonical recovery checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md)
+record the attachment repair and remaining native check.
