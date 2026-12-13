@@ -25,7 +25,7 @@ from application.strategy_radar.viewpoint_portfolio_requests import (
 from application.strategy_radar.viewpoint_supervisor import _pending_request_count
 from connected_accounts import _portfolio_for_account
 from connected_portfolio_api import create_connected_blueprint
-from test_ost_portfolio_replay import HOST, HOME, INNER, MENU, PORTFOLIO, SHELL, portfolio
+from test_ost_portfolio_replay import HOST, HOME, INNER, MENU, PORTFOLIO, SHELL, portfolio, row
 from test_portfolio_browser import HTML, ROOT, sync_playwright
 
 
@@ -84,6 +84,19 @@ class PortfolioRefreshTests(unittest.TestCase):
         now = datetime.fromtimestamp(self.heartbeat.stat().st_mtime, timezone.utc) + timedelta(seconds=1)
         self.assertEqual(request_portfolio_refresh(self.root, now=now)["state"], "QUEUED")
 
+    def test_edge_wait_deadline_expires_without_claiming_an_ost_login_failure(self):
+        from application.strategy_radar.viewpoint_portfolio_requests import portfolio_collector_status
+        start = datetime.now(timezone.utc)
+        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
+            "state": "STARTING", "stage": "attach to the configured Edge profile",
+            "recorded_at_utc": start.isoformat(),
+        })
+        deadline = start + timedelta(minutes=30)
+        self.assertEqual(portfolio_collector_status(self.root, now=start + timedelta(minutes=10)),
+                         {"state": "COLLECTOR_STARTING", "deadline_utc": deadline.isoformat()})
+        self.assertEqual(request_portfolio_refresh(self.root, now=deadline),
+                         {"state": "EDGE_CONNECTION_TIMED_OUT"})
+
     def test_edge_timeout_is_distinct_from_broker_authentication(self):
         atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
             "state": "EXITED", "error_type": "CDP_ATTACH_TIMEOUT",
@@ -99,6 +112,19 @@ class PortfolioRefreshTests(unittest.TestCase):
         self.assertEqual(status["state"], response.json["state"])
         self.assertEqual(status["message"], response.json["error"])
         self.assertEqual(list(self.queue.glob("*.json")), [])
+
+    def test_automatic_limit_label_rolls_over_at_sast_midnight(self):
+        from application.strategy_radar.viewpoint_portfolio_requests import portfolio_collector_status
+        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
+            "state": "EXITED", "error_type": "CDP_ATTACH_TIMEOUT",
+        })
+        atomic_json(self.queue.parent / "viewpoint-supervisor-state.json", {
+            "date_sast": "2026-12-13", "attempts": 2,
+        })
+        now = datetime(2026, 12, 13, 21, 59, tzinfo=timezone.utc)
+        self.assertTrue(portfolio_collector_status(self.root, now=now)["automatic_limit_reached"])
+        self.assertEqual(portfolio_collector_status(self.root, now=now + timedelta(minutes=1)),
+                         {"state": "EDGE_CONNECTION_TIMED_OUT"})
 
     def test_queue_coalesces_and_protects_receipts(self):
         first = self.client.post(_PATH, json={}, headers=_ORIGIN)
@@ -188,9 +214,10 @@ class PortfolioRefreshTests(unittest.TestCase):
         snapshot_path = portfolio_dir / "ost-snapshot.json"
         target_path = portfolio_dir / "target.json"
         target_path.write_text(json.dumps({"portfolio_id": "1234567.FUT-JACKSON"}), encoding="utf-8")
-        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
-            "state": "OST_SESSION_VERIFIED",
-            "broker_authentication_state": "OST_SESSION_VERIFIED_AT_STARTUP",
+        lifecycle = self.queue.parent / "viewpoint-collector-lifecycle.json"
+        atomic_json(lifecycle, {
+            "state": "STARTING", "stage": "attach to the configured Edge profile",
+            "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
         })
         try:
             with patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", snapshot_path), patch(
@@ -200,6 +227,15 @@ class PortfolioRefreshTests(unittest.TestCase):
                 try:
                     page = context.new_page()
                     page.goto(f"http://127.0.0.1:{server.server_port}/")
+                    connection = page.locator("#ost-collector-status")
+                    connection.filter(has_text="Connection window ends at").wait_for(timeout=6000)
+                    self.assertIn("SAST", connection.inner_text())
+                    atomic_json(lifecycle, {
+                        "state": "OST_SESSION_VERIFIED",
+                        "broker_authentication_state": "OST_SESSION_VERIFIED_AT_STARTUP",
+                    })
+                    page.reload()
+                    connection.filter(has_text="Automatic portfolio checks").wait_for(timeout=6000)
                     button = page.get_by_role("button", name="Refresh Standard Bank OST portfolio")
                     with page.expect_response(lambda response: response.url.endswith(_PATH)
                                               and response.request.method == "POST") as submitted:
@@ -271,8 +307,62 @@ class PortfolioRefreshTests(unittest.TestCase):
                     self.assertEqual(report["account_value"], persisted["accounts"]["rows"][0]["total_portfolio_value"])
                     self.assertEqual(report["retrieved_at"], persisted["last_successful_at"])
                     self.assertEqual(report["working_orders_state"], "UNAVAILABLE")
+                    self.assertIsNone(report["unrealised_pnl"])
+                    self.assertIsNone(report["margin_used"])
+                    self.assertIsNone(report["available_margin"])
+                    self.assertIsNone(report["realised_pnl"])
                     self.assertEqual(broker_page.frame(name="data").url,
                                      f"https://{HOST}{HOME}")
+
+                    # Exercise the next scheduled read with a changed valuation.
+                    # The collector should reuse the same tab and publish a new receipt.
+                    extra = (row(["Account currency:", "ZAR"]) + row(["Portfolio equity:", "R 2,299"])
+                             + row(["Cash balance:", "R 81.19"]) + row(["Margin utilised:", "R 37.55"])
+                             + row(["Available margin:", "R 193.00"]) + row(["Unrealised P&L:", "R (14.35)"])
+                             + row(["Realised P&L:", "R 0.00"]))
+                    broker_documents[PORTFOLIO] = portfolio().replace("2,286.89", "2,310.12").replace(
+                        "</table>", extra + "</table>")
+                    clock = datetime.fromisoformat(persisted["last_attempted_at"])
+                    collector._schedule_portfolio(self.queue, clock + timedelta(minutes=5, seconds=1))
+                    scheduled, command, kind = next_request(self.queue)
+                    self.assertTrue(command["auto"])
+                    self.assertEqual(kind, "portfolio")
+                    self.assertNotEqual(scheduled.stem, ticket)
+                    atomic_json(self.queue.parent / "viewpoint-maintenance.json", {
+                        "schema": "viewpoint-maintenance-v1", "phase": "REQUESTED",
+                    })
+                    self.assertEqual(collector.serve(
+                        context, attached_page=broker_page, browser=browser,
+                    ), "MAINTENANCE_REQUESTED")
+                    receipt = json.loads((self.queue / "portfolio-auto-status.json").read_text(encoding="utf-8"))
+                    self.assertEqual(receipt["last_request_id"], scheduled.stem)
+                    self.assertEqual(receipt["last_result"], "AVAILABLE")
+                    restored = PortfolioSnapshotStore(
+                        snapshot_path, source=OST_SOURCE, target_path=target_path,
+                    ).read()
+                    self.assertGreater(restored["last_successful_at"], persisted["last_successful_at"])
+                    refreshed = read_portfolio_status()["data"]
+                    self.assertEqual(refreshed["retrieved_at"], restored["last_successful_at"])
+                    self.assertEqual(refreshed["account_value"], 2310.12)
+                    self.assertEqual(refreshed["cash_balance"], 81.19)
+                    self.assertEqual(refreshed["account_equity"], 2299.0)
+                    self.assertEqual(refreshed["margin_used"], 37.55)
+                    self.assertEqual(refreshed["available_margin"], 193.0)
+                    self.assertEqual(refreshed["unrealised_pnl"], -14.35)
+                    self.assertEqual(refreshed["realised_pnl"], 0.0)
+                    from application.daily_report.email_layout import _portfolio_html, _portfolio_text
+                    text = "\n".join(_portfolio_text(refreshed))
+                    html = _portfolio_html(refreshed)
+                    for view in (text, html):
+                        for field in ("Available margin", "Margin used", "Unrealised P", "Realised P", "14.35"):
+                            self.assertIn(field, view)
+                    page.reload()
+                    details.get_by_text("Synthetic share").wait_for()
+                    self.assertIn("ZAR 2 310,12", " ".join(details.inner_text().split()))
+                    self.assertIn("Unrealised P&L", details.inner_text())
+                    self.assertIn("14,35", details.inner_text())
+                    self.assertEqual(context.pages, [page, broker_page])
+                    self.assertEqual(broker_page.frame(name="data").url, f"https://{HOST}{HOME}")
                 finally:
                     context.close()
                     browser.close()

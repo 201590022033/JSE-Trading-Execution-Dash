@@ -158,6 +158,19 @@ class OstPortfolioReplayTests(unittest.TestCase):
         self.assertEqual(read_portfolio(self.page, expected_portfolio="FUT-JACKSON")["reason"],
                          "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
 
+    def test_currency_and_conflicting_balance_guards_restore_the_worksheet(self):
+        for extra, reason in (
+            (row(["Account currency:", "USD"]), "OST_PORTFOLIO_CURRENCY_UNVERIFIED"),
+            (row(["Margin utilised:", "R 10"]) + row(["Margin used:", "R 15"]),
+             "OST_PORTFOLIO_CONFLICTING_BALANCES"),
+        ):
+            with self.subTest(reason=reason):
+                self.pages[PORTFOLIO] = portfolio().replace("</table>", extra + "</table>")
+                self.open(SHELL)
+                result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+                self.assertEqual(result, {"ok": False, "reason": reason})
+                self.assertEqual(self.page.frame(name="data").url, f"https://{HOST}{HOME}")
+
     def test_composite_target_requires_number_and_label_before_any_table_read(self):
         self.open(SHELL)
         result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")

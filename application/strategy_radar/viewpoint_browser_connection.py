@@ -14,6 +14,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 
 CONFIG_NAME = 'viewpoint-edge-cdp.json'
+# Keep a single connection pending through the normal morning sign-in window.
+EDGE_ATTACH_SECONDS = 30 * 60
 CONFIG_SCHEMA = 'viewpoint-edge-cdp-v1'
 DOWNLOAD_CANARY_NAME = 'viewpoint-edge-download-canary.json'
 DOWNLOAD_CANARY_SCHEMA = 'viewpoint-edge-download-canary-v1'

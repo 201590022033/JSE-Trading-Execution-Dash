@@ -22,6 +22,17 @@ SUMMARY_FIELDS = {
     "portfolio value": "portfolio_value",
     "available trading funds": "available_trading_funds",
     "value available before auto close out": "available_before_auto_close_out",
+    "cash balance": "cash_balance",
+    "available funds": "available_funds",
+    "account equity": "account_equity",
+    "portfolio equity": "account_equity",
+    "margin utilised": "margin_used",
+    "margin used": "margin_used",
+    "available margin": "available_margin",
+    "unrealised p&l": "unrealised_pnl",
+    "unrealised profit and loss": "unrealised_pnl",
+    "realised p&l": "realised_pnl",
+    "realised profit and loss": "realised_pnl",
 }
 POSITION_COLUMNS = {
     3: "unit_cost", 4: "total_cost", 5: "previous_close_or_mtm",
@@ -279,9 +290,12 @@ def _read_rows(rows):
                 continue
             positions[ticker] = item
         elif len(cells) >= 2:
-            field = SUMMARY_FIELDS.get(cells[0].strip().rstrip(":").casefold())
+            field = SUMMARY_FIELDS.get(" ".join(cells[0].rstrip(":").casefold().split()))
             if field is not None:
-                summary[field] = _number(cells[1])
+                amount = _number(cells[1])
+                if field in summary and summary[field] != amount:
+                    raise ValueError("OST_PORTFOLIO_CONFLICTING_BALANCES")
+                summary[field] = amount
     return summary, list(positions.values()), rejected
 
 
@@ -331,6 +345,12 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
         has_currency_marker = any(
             re.search(r"\bR\s*[-+\d(]", " ".join(row["cells"])) for row in rows
         )
+        currencies = {row["cells"][1].strip().upper() for row in rows
+                      if not row["position"] and len(row["cells"]) >= 2
+                      and row["cells"][0].rstrip(":").strip().casefold() == "account currency"}
+        if currencies and currencies != {"ZAR"}:
+            # This recorded layout quotes costs and margin in rand.
+            return {"ok": False, "reason": "OST_PORTFOLIO_CURRENCY_UNVERIFIED"}
         explicit_empty = any(
             re.search(r"\bno\s+(?:open\s+)?positions\b", " ".join(row["cells"]), re.I)
             for row in rows
@@ -340,7 +360,7 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
             "source": "Standard Bank OST", "url": f"https://{HOST}{PORTFOLIO}",
             "account_key": account,
             "account_label": portfolio_label,
-            "currency": "ZAR" if has_currency_marker else None,
+            "currency": "ZAR" if currencies or has_currency_marker else None,
             "broker_valuation_at": _valuation_time(rows),
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
             "navigated_to_portfolio": navigated,
@@ -355,7 +375,8 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
             "message": "Read the selected Standard Bank OST portfolio.",
         }
     except (Error, ValueError) as exc:
-        if str(exc) in {"OST_PORTFOLIO_CHANGED_DURING_READ", "OST_ACCOUNT_RESTORE_FAILED"}:
+        if str(exc) in {"OST_PORTFOLIO_CHANGED_DURING_READ", "OST_ACCOUNT_RESTORE_FAILED",
+                        "OST_PORTFOLIO_CONFLICTING_BALANCES"}:
             return {"ok": False, "reason": str(exc)}
         return {"ok": False, "reason": "OST_PORTFOLIO_READ_UNAVAILABLE"}
 
@@ -417,8 +438,14 @@ def snapshot_observation(result):
         "daily_derivatives_pnl": summary.get("daily_derivatives_pnl"),
         "total_cash": summary.get("total_cash"),
         "available_trading_funds": summary.get("available_trading_funds"),
-        "available_funds": summary.get("available_trading_funds"),
+        "available_funds": summary.get("available_funds", summary.get("available_trading_funds")),
         "available_before_auto_close_out": summary.get("available_before_auto_close_out"),
+        "account_equity": summary.get("account_equity"),
+        "cash_balance": summary.get("cash_balance"),
+        "margin_used": summary.get("margin_used"),
+        "available_margin": summary.get("available_margin"),
+        "unrealised_pnl": summary.get("unrealised_pnl"),
+        "realised_pnl": summary.get("realised_pnl"),
     }
     holdings = result.get("holdings") if isinstance(result.get("holdings"), list) else []
     positions = []

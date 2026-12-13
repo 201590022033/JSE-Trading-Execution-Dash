@@ -15,6 +15,7 @@ from scripts.local_runtime import process_lock
 from .viewpoint_browser_connection import (
     BrowserConnectionError,
     DOWNLOAD_CANARY_NAME,
+    EDGE_ATTACH_SECONDS,
     edge_endpoint_state,
     load_edge_connection_config,
 )
@@ -410,8 +411,15 @@ def failed_collector_recovery_status(root=ROOT, *, now=None):
         maintenance_restarts = (
             state.get('maintenance_restarts_today', 0)
             if state.get('date_sast') == today else 0)
+        attach_deadline = None
+        if (lifecycle.get('state') == 'STARTING'
+                and lifecycle.get('stage') == 'attach to the configured Edge profile'):
+            recorded = _timestamp(lifecycle.get('recorded_at_utc'))
+            if recorded:
+                attach_deadline = (recorded + timedelta(seconds=EDGE_ATTACH_SECONDS)).isoformat()
         return {
             'state': lifecycle.get('state', 'UNKNOWN'),
+            'edge_attach_deadline_utc': attach_deadline,
             'exit_reason': lifecycle.get('exit_reason'),
             'error_type': lifecycle.get('error_type'),
             'startup_failure_class': _startup_failure_class(folder, lifecycle),

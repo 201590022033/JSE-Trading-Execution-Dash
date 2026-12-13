@@ -24,6 +24,7 @@ from .viewpoint_export_coord import (automatic_futures_slot, export_lock, next_r
                                      futures_source_interval)
 from .viewpoint_browser_connection import (
     BrowserConnectionError,
+    EDGE_ATTACH_SECONDS,
     edge_download_canary,
     edge_endpoint_info,
     load_edge_connection_config,
@@ -262,7 +263,7 @@ def _attach_existing_edge(playwright, connection):
         raise BrowserConnectionError(connection_state)
     try:
         browser = playwright.chromium.connect_over_cdp(
-            websocket_endpoint, no_defaults=True, timeout=90000)
+            websocket_endpoint, no_defaults=True, timeout=EDGE_ATTACH_SECONDS * 1000)
     except PlaywrightTimeoutError as exc:
         raise BrowserConnectionError('CDP_ATTACH_TIMEOUT') from exc
     context, context_state = _select_attached_browser_context(browser.contexts)

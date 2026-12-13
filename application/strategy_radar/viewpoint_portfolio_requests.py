@@ -12,7 +12,7 @@ from .viewpoint_export_coord import (
     manual_portfolio_expired, pending_portfolio_requests, read_portfolio_command,
 )
 from .viewpoint_maintenance import request_admission_lock
-from .viewpoint_supervisor import failed_collector_recovery_status
+from .viewpoint_supervisor import MAX_START_ATTEMPTS_PER_DAY, failed_collector_recovery_status
 
 
 PORTFOLIO_RETRY_SECONDS = 30
@@ -75,9 +75,24 @@ def portfolio_refresh_status(root, request_id, *, now=None):
     return {"state": "QUEUED", "request_id": request_id}
 
 
-def portfolio_collector_state(root, *, now=None):
+def portfolio_collector_status(root, *, now=None):
     """Expose the same prerequisites for dashboard status and queue admission."""
+    now = now or datetime.now(timezone.utc)
     collector = failed_collector_recovery_status(root, now=now)
+    deadline = parse_instant(collector.get("edge_attach_deadline_utc"))
+    if deadline is not None:
+        if deadline <= now:
+            return {"state": "EDGE_CONNECTION_TIMED_OUT"}
+        return {"state": "COLLECTOR_STARTING", "deadline_utc": deadline.isoformat()}
+    status = {"state": _collector_state(collector)}
+    attempts = collector.get("automatic_attempts_today")
+    if (collector.get("state") == "EXITED" and type(attempts) is int
+            and attempts >= MAX_START_ATTEMPTS_PER_DAY):
+        status["automatic_limit_reached"] = True
+    return status
+
+
+def _collector_state(collector):
     authentication = collector.get("broker_authentication_state")
     if authentication in {"AUTHENTICATION_REQUIRED", "AUTHENTICATION_PENDING"}:
         return "AUTHENTICATION_REQUIRED"
@@ -106,7 +121,7 @@ def request_portfolio_refresh(root, *, now=None):
         return {"state": "COLLECTOR_UNAVAILABLE"}
     try:
         with request_admission_lock(queue.parent):
-            state = portfolio_collector_state(root, now=now)
+            state = portfolio_collector_status(root, now=now)["state"]
             if state != "READY":
                 return {"state": state}
             pending = next(pending_portfolio_requests(queue, now), None)

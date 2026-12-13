@@ -79,7 +79,7 @@ class ViewPointCollectorTests(unittest.TestCase):
         self.assertIs(attached_browser, browser)
         self.assertIs(selected, context)
         connect.assert_called_once_with(
-            'ws://127.0.0.1/devtools/browser/test', no_defaults=True, timeout=90000)
+            'ws://127.0.0.1/devtools/browser/test', no_defaults=True, timeout=1800000)
         verify.assert_called_once()
         self.assertIs(verify.call_args.args[0], context)
         self.assertIs(verify.call_args.args[1], browser)

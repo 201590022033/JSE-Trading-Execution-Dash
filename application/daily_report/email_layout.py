@@ -163,6 +163,27 @@ def _broker_collection_note(portfolio, section, label, has_rows):
     return f"{label.capitalize()} unavailable or not collected."
 
 
+def _ost_metrics(portfolio):
+    fields = [
+        ("Portfolio value", "account_value"),
+        ("JSET cash balance", "jset_cash_balance"),
+        ("Total cash", "total_cash"),
+        ("Available trading funds", "available_trading_funds"),
+        ("Derivatives initial margin", "derivatives_initial_margin"),
+        ("Today's derivatives P&L", "daily_derivatives_pnl"),
+        ("Value available before auto close out", "available_before_auto_close_out"),
+        ("Account equity", "account_equity"),
+        ("Cash balance", "cash_balance"),
+        ("Margin used", "margin_used"),
+        ("Available margin", "available_margin"),
+        ("Unrealised P&L", "unrealised_pnl"),
+        ("Realised P&L", "realised_pnl"),
+    ]
+    if portfolio.get("available_funds") != portfolio.get("available_trading_funds"):
+        fields.append(("Available funds", "available_funds"))
+    return fields
+
+
 def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=None):
     portfolio = _portfolio_status(portfolio_status)
     if not portfolio:
@@ -176,15 +197,8 @@ def _portfolio_html(portfolio_status, report_session=None, unavailable_detail=No
     if portfolio.get("broker_data"):
         currency = portfolio.get("account_currency")
         native_ost = portfolio.get("source_label") == "Standard Bank OST"
-        metrics = ((
-            ("Portfolio value", "account_value"),
-            ("JSET cash balance", "jset_cash_balance"),
-            ("Total cash", "total_cash"),
-            ("Available trading funds", "available_trading_funds"),
-            ("Derivatives initial margin", "derivatives_initial_margin"),
-            ("Today's derivatives P&amp;L", "daily_derivatives_pnl"),
-            ("Value available before auto close out", "available_before_auto_close_out"),
-        ) if native_ost else (
+        metrics = ([(escape(label, quote=False), key) for label, key in _ost_metrics(portfolio)]
+                   if native_ost else (
             ("Total portfolio value", "account_value"),
             ("Account balance", "account_balance"),
             ("Account equity", "account_equity"),
@@ -478,15 +492,7 @@ def _portfolio_text(value, report_session=None, unavailable_detail=None):
         lines.append("Market report session: " + (_text(report_session, 20) or "unavailable"))
         if unavailable_detail:
             lines.append(unavailable_detail)
-        metrics = ((
-            ("Portfolio value", "account_value"),
-            ("JSET cash balance", "jset_cash_balance"),
-            ("Total cash", "total_cash"),
-            ("Available trading funds", "available_trading_funds"),
-            ("Derivatives initial margin", "derivatives_initial_margin"),
-            ("Today's derivatives P&L", "daily_derivatives_pnl"),
-            ("Value available before auto close out", "available_before_auto_close_out"),
-        ) if native_ost else (
+        metrics = (_ost_metrics(portfolio) if native_ost else (
             ("Total portfolio value", "account_value"),
             ("Account balance", "account_balance"),
             ("Account equity", "account_equity"),

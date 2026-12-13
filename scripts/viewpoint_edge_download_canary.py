@@ -167,7 +167,7 @@ def run_canary(folder=RUNTIME):
             stage = 'connect_over_cdp'
             with sync_playwright() as playwright:
                 browser = playwright.chromium.connect_over_cdp(
-                    endpoint, no_defaults=True, timeout=0)
+                    endpoint, no_defaults=True, timeout=90000)
                 stage = 'select_unique_broker_context'
                 contexts = browser.contexts
                 context, context_state = _select_attached_browser_context(contexts)

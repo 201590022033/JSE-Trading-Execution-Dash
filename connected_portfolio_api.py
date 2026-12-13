@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request
 from application.dashboard_control import DashboardControl
 from application.opportunities.operator_api import has_access
 from application.strategy_radar.viewpoint_portfolio_requests import (
-    portfolio_collector_state, portfolio_refresh_status, request_portfolio_refresh,
+    portfolio_collector_status, portfolio_refresh_status, request_portfolio_refresh,
 )
 from connected_accounts import connected_snapshot
 from manual_demo_journal import ManualDemoJournal
@@ -14,7 +14,7 @@ from manual_demo_journal import ManualDemoJournal
 _CAPTURE_ERRORS = {
     'COLLECTOR_STARTING': (409, 'The collector is connecting to Edge. Check for a DevTools prompt in the open window.'),
     'BROKER_TAB_UNAVAILABLE': (409, 'Edge connected but the collector could not find an OST or ViewPoint tab.'),
-    'EDGE_CONNECTION_TIMED_OUT': (409, 'Edge timed out while the collector tried to connect to the open browser.'),
+    'EDGE_CONNECTION_TIMED_OUT': (409, 'The Edge connection window expired. An old prompt cannot reconnect the collector.'),
     'EDGE_CONNECTION_UNAVAILABLE': (409, 'The collector cannot reach the open Edge session. Check remote debugging in Edge.'),
     'BROKER_TABS_AMBIGUOUS': (409, 'The collector found competing broker tabs or profiles. It needs one OST session.'),
     'AUTHENTICATION_REQUIRED': (409, 'The existing Standard Bank session requires authentication.'),
@@ -39,9 +39,10 @@ def create_connected_blueprint(factory, provider=connected_snapshot, *, root=Non
                       'groups': {k: v for k, v in result['groups'].items() if k == 'DEMO'}}
             result.pop('portfolio_snapshot', None)
         else:
-            state = portfolio_collector_state(root)
+            collector = portfolio_collector_status(root)
+            state = collector['state']
             result = {**result, 'portfolio_collector': {
-                'state': state,
+                **collector,
                 'message': ('Automatic portfolio checks every five minutes.' if state == 'READY'
                             else _CAPTURE_ERRORS[state][1]),
             }}

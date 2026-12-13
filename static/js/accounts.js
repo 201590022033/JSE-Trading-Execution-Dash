@@ -14,6 +14,8 @@ const portfolioCaptureMessages={
   OST_WORKSHEET_RESTORE_FAILED:'The collector could not restore the original OST worksheet.',
   OST_ACCOUNT_RESTORE_FAILED:'OST could not confirm the original account after the read.',
   OST_PORTFOLIO_CHANGED_DURING_READ:'The selected OST portfolio changed during collection.',
+  OST_PORTFOLIO_CONFLICTING_BALANCES:'OST returned different values for the same label.',
+  OST_PORTFOLIO_CURRENCY_UNVERIFIED:'The currency did not match the verified rand portfolio layout.',
   OST_PAGE_UNAVAILABLE:'The connected Edge session has no open OST page.',
   OST_PORTFOLIO_PAGE_AMBIGUOUS:'More than one OST portfolio page matches the request.',
   OST_WORKING_ORDERS_NOT_VISIBLE:'Working orders were not available on the OST Portfolio page.',
@@ -167,7 +169,11 @@ function renderConnected() {
     ['Total cash',a?.total_cash],['Available trading funds',a?.available_trading_funds],
     ['Derivatives initial margin',a?.derivatives_initial_margin],
     ["Today's derivatives P&amp;L",a?.daily_derivatives_pnl],
-    ['Value available before auto close out',a?.available_before_auto_close_out]
+    ['Value available before auto close out',a?.available_before_auto_close_out],
+    ['Account equity',a?.account_equity],['Cash balance',a?.cash_balance],
+    ...(a?.available_funds!==a?.available_trading_funds?[['Available funds',a?.available_funds]]:[]),
+    ['Margin used',a?.margin_used],['Available margin',a?.available_margin],
+    ['Unrealised P&amp;L',a?.unrealised_pnl],['Realised P&amp;L',a?.realised_pnl]
   ]:[
     ['Total portfolio value',a?.total_portfolio_value],['Account balance',a?.balance],
     ['Account equity',a?.account_equity],['Cash balance',a?.cash_balance],
@@ -210,7 +216,10 @@ function renderConnected() {
   if((isStandardBank||selectedAccount==='standard-bank')&&connected.portfolio_collector){
     const collector=connected.portfolio_collector;
     const note=collector.state==='READY'?'muted':'unavailable';
-    details += `<p class="${note}" id="ost-collector-status">${esc(collector.message)}</p>`;
+    const deadline=collector.deadline_utc?' Connection window ends at '+new Date(collector.deadline_utc)
+      .toLocaleTimeString('en-GB',{timeZone:'Africa/Johannesburg'})+' SAST.':'';
+    const limit=collector.automatic_limit_reached?' The collector has used all automatic starts for today.':'';
+    details += `<p class="${note}" id="ost-collector-status">${esc(collector.message+deadline+limit)}</p>`;
   }
   $('#connected-detail').innerHTML=details;
   const usable=!!a&&a.environment==='DEMO'&&a.state==='AVAILABLE'&&connected.control_access;
