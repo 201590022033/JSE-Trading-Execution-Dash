@@ -3,6 +3,43 @@
 [Portfolio & Demo](http://127.0.0.1:5000/#view=portfolio) runs on this PC.
 All times below are South African Standard Time (UTC+2).
 
+## Afternoon release, 14:18 SAST
+
+At 14:12 SAST the latest collector had already exited. The 12:21 audited
+recovery timed out at 12:51 and the existing comparison stopped with zero
+matching reads. The supervisor used its second ordinary start at 12:55.
+That connection expired at 13:25:08. Both timed out before broker access.
+Edge was reachable when checked at 14:15. The collector was stopped with
+no heartbeat. Both automatic starts and the single audited recovery were
+used. No new tab or broker connection was requested during this follow-up.
+
+The last attempt is still the failed 07:50:33 OST read. **There is no
+successful native portfolio capture.** The protected API, saved snapshot and
+both no-send email formats agree on the unavailable state. The displayed
+connection window now comes from the active collector's recorded deadline
+and requires a held owner lock. The normal 07:50 SAST start can wait until
+17:50 on one connection. Edge may independently close its prompt or socket
+earlier. Broker credentials and sign-in are separate from Edge permission.
+
+The guarded restart loaded `12caeac`. Rollback reference
+`rollback/pre-ost-daytime-attachment-20261214` points to `7887ff3`.
+Dashboard and Project B returned HTTP 200 with one listener on
+127.0.0.1:5000 in SHADOW mode, PostgreSQL localhost:5433/trading and
+live execution disabled. The protected refresh correctly returned HTTP
+409 EDGE_CONNECTION_TIMED_OUT. The page displayed tomorrow's scheduled
+window with no JavaScript errors or invented values.
+
+All 274 focused tests, 54 protected file checks, JavaScript syntax and
+Git whitespace checks passed. A 125-test subset passed after rounding the
+timeout up to the nearest millisecond. Replaying the counters in an isolated
+directory blocked another Monday start. With the endpoint ready, Tuesday's
+07:50:50 check simulated one start with a 17:50 cutoff. The same owner
+remained at 09:50 and 14:12. A missing endpoint produced no start. A full
+day waiting for native permission has not been observed.
+
+Additional evidence in the local folder below includes
+`release-afternoon.json`, `portfolio-expired.png` and `refresh-expired.png`.
+
 ## Morning evidence
 
 | SAST | Verified observation |
@@ -56,7 +93,7 @@ The prior full offline run had 2,635 tests with one failure, 22 errors and
 five skips, linked to absent 4 December native futures fixtures. That run was
 not repeated and no missing evidence was recreated.
 
-## Live release
+## First live release
 
 After the supported preflight and graceful restart, the dashboard and Project B
 returned HTTP 200. One listener served 127.0.0.1:5000 in SHADOW mode with
@@ -80,22 +117,26 @@ portfolio values matched the saved snapshot, dashboard projection and both
 report formats. The worksheet was restored, one test tab remained and
 working orders stayed unavailable. This fixture never contacted OST.
 
-A temporary local comparison checks the protected API and the report
-renderer when the existing collector receipt changes. It has no browser
-access, triggers no captures and sends no messages. It stops when two
-distinct native timestamps match, the collector exits or changes, or the
-12:59 SAST observation window ends. It is not a scheduled job.
+A temporary local comparison checked the protected API and the report
+renderer when the existing collector receipt changed. It had no browser
+access, triggered no captures and sent no messages. It finished when the
+collector exited at 12:51 SAST. No scheduled job was added.
 
 Local, ignored evidence is under
 `runtime/project-b-audit/p0-ost-portfolio-2026-12-14/`. The release check is
 `release-verification.json`, the time-stamped snapshot comparisons are
 `comparison-*.json` and the dashboard evidence includes
 `portfolio-unavailable.png`. The isolated timing receipt is
-`synthetic-continuous-refresh.json`. The current read-only comparison uses
-`compare-current-receipts.py` and writes `recovery-comparison.json` there. No browser profile, account number, financial
+`synthetic-continuous-refresh.json`. The read-only comparison used
+`compare-current-receipts.py` and wrote `recovery-comparison.json` there.
+No browser profile, account number, financial
 values or credentials are included in this report.
 
-## Files changed
+## Files changed across both releases
+
+- `application/strategy_radar/viewpoint_browser_connection.py`
+- `test_viewpoint_browser_connection.py`
+- `docs/adr/0110-viewpoint-attach-to-owner-edge-session.md`
 
 - `application/daily_report/portfolio_contract.py`
 - `application/strategy_radar/ost_portfolio.py`
@@ -113,7 +154,7 @@ values or credentials are included in this report.
 - `docs/project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md`
 - `docs/roadmap/CURRENT_MILESTONE.md`
 
-## Collector and native snapshot status
+## Earlier collector status, superseded by the afternoon release
 
 At 12:34 SAST the only collector was waiting for Edge to approve the
 connection started at 12:21:11. Edge showed the permission dialog in the
@@ -124,7 +165,10 @@ The two matching simulated reads 300.596 seconds apart are offline evidence.
 
 ## Single next executable task
 
-Complete the existing Edge permission step before its deadline if the
-12:21 connection is still pending. Check the comparison receipt for two
-distinct verified native timestamps. If the connection has expired, its old
-prompt cannot restore it. Preserve the running supervisor and its limits.
+Use the existing Tuesday 15 December 07:50 SAST supervisor run with the
+already open OST tab. If Edge requests permission, approve the new prompt
+during the active connection window. An available snapshot before the
+07:58 priority check gives the 08:00 report the best chance of including
+it. A later read can update the dashboard but cannot change a sent report.
+Check the protected dashboard and no-send report against the same successful
+OST timestamp and the following five-minute receipt.

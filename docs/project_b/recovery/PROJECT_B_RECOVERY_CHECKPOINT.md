@@ -1,4 +1,37 @@
-## 14 December 2026 - live OST recovery
+## 14 December 2026, 14:18 SAST - OST connection window
+
+The supported restart loaded `12caeac` after a clean preflight. All 274
+focused checks and 54 protected file checks passed. The dashboard and
+Project B returned HTTP 200. See the [dated result](../../email_report/P0_OST_LIVE_RECOVERY_RESULT_2026-12-14.md)
+for the schedule replay, evidence and rollback tags.
+
+At 14:12 SAST the latest collector had already exited. The 12:21 audited
+recovery timed out at 12:51 and the existing comparison stopped with zero
+matching reads. The supervisor used its second ordinary start at 12:55.
+That connection expired at 13:25:08. Both timed out before broker access.
+Edge was reachable when checked at 14:15. The collector was stopped with
+no heartbeat. Both automatic starts and the single audited recovery were
+used. No new tab or broker connection was requested during this follow-up.
+
+The last attempt is still the failed 07:50:33 OST read. **There is no
+successful native portfolio capture.** The protected API, saved snapshot and
+both no-send email formats agree on the unavailable state. The displayed
+connection window now comes from the active collector's recorded deadline
+and requires a held owner lock. The normal 07:50 SAST start can wait until
+17:50 on one connection. Edge may independently close its prompt or socket
+earlier. Broker credentials and sign-in are separate from Edge permission.
+
+### Single next executable task
+
+Use the existing Tuesday 15 December 07:50 SAST supervisor run with the
+already open OST tab. If Edge requests permission, approve the new prompt
+during the active connection window. An available snapshot before the
+07:58 priority check gives the 08:00 report the best chance of including
+it. A later read can update the dashboard but cannot change a sent report.
+Check the protected dashboard and no-send report against the same successful
+OST timestamp and the following five-minute receipt.
+
+## 14 December 2026 - earlier live OST recovery
 
 The 07:50 run connected to Edge and the native download check passed. The
 chart closed during an equity request. The OST fallback read failed at
@@ -23,13 +56,6 @@ window containing the OST tab. The connection deadline is 12:51:11 SAST.
 There was no serving heartbeat or successful native OST capture. Broker
 authentication remained unverified. No separate broker login was opened.
 The two matching simulated reads 300.596 seconds apart are offline evidence.
-
-### Single next executable task
-
-Complete the existing Edge permission step before its deadline if the
-12:21 connection is still pending. Check the comparison receipt for two
-distinct verified native timestamps. If the connection has expired, its old
-prompt cannot restore it. Preserve the running supervisor and its limits.
 
 ## 13 December 2026, evening SAST - OST read and Edge connection recovery
 

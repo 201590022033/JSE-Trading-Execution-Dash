@@ -1,11 +1,13 @@
 ## Project B P0 OST portfolio integration, 14 December 2026
 
-The operational dashboard runs `9110a5d` on the single master checkout. The
+The operational dashboard runs `12caeac` on the single master checkout. The
 existing Edge connection and native download check succeeded at 07:50. The
 first balance read failed during a browser tab change. The 08:00 report
 accurately disclosed the unavailable data. The guarded release repaired
 context-loss recovery, the recorded nested menu path and startup priority.
-The current status is recorded in the
+Both afternoon connection attempts expired before broker access. Approval
+can now remain pending through the scheduled day on a single connection.
+No native OST snapshot has been accepted yet. See the
 [dated recovery result](../email_report/P0_OST_LIVE_RECOVERY_RESULT_2026-12-14.md)
 and [canonical checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
 

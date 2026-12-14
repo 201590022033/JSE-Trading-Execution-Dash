@@ -104,3 +104,15 @@ change. A delayed loopback handshake in isolated Edge succeeded at 96.031 s.
 
 The browser behavior is documented by [Playwright's noDefaults option](https://playwright.dev/docs/api/class-browsertype)
 and the [Chrome DevTools Protocol download methods and events](https://chromedevtools.github.io/devtools-protocol/tot/Browser/).
+
+## 14 December amendment to the connection deadline
+
+The 12:21 and 12:55 permission windows both expired before the 14:12 owner
+response. Use the remaining 07:50 to 17:50 SAST supervisor window for a
+single Playwright request. Retain a 30-minute minimum for late or off-hours
+starts. The collector records the deadline and the dashboard checks the
+owner lock before displaying it. Older lifecycle records keep their original
+30-minute interpretation. Existing tab replacement and authentication waits
+use the same bounded duration on the original connection. Edge can end an
+attempt earlier. No browser permission, cooldown, attempt limit, login
+procedure or morning report schedule changes.
