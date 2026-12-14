@@ -69,6 +69,7 @@ class ViewPointCollectorTests(unittest.TestCase):
             TemporaryDirectory() as folder,
             patch.object(collector, 'edge_endpoint_info',
                          return_value=('CDP_READY', 'ws://127.0.0.1/devtools/browser/test')),
+            patch.object(collector, 'edge_wait_seconds', return_value=35949),
             patch.object(collector, 'edge_download_canary', return_value=None),
             patch('scripts.viewpoint_edge_download_canary.verify_attached_download_canary') as verify,
         ):
@@ -79,7 +80,7 @@ class ViewPointCollectorTests(unittest.TestCase):
         self.assertIs(attached_browser, browser)
         self.assertIs(selected, context)
         connect.assert_called_once_with(
-            'ws://127.0.0.1/devtools/browser/test', no_defaults=True, timeout=1800000)
+            'ws://127.0.0.1/devtools/browser/test', no_defaults=True, timeout=35949000)
         verify.assert_called_once()
         self.assertIs(verify.call_args.args[0], context)
         self.assertIs(verify.call_args.args[1], browser)
@@ -115,6 +116,10 @@ class ViewPointCollectorTests(unittest.TestCase):
                 connecting = json.loads(lifecycle.read_text())
                 self.assertEqual(connecting['state'], 'STARTING')
                 self.assertEqual(connecting['stage'], 'attach to the configured Edge profile')
+                deadline = datetime.fromisoformat(connecting['edge_attach_deadline_utc'])
+                recorded = datetime.fromisoformat(connecting['recorded_at_utc'])
+                self.assertAlmostEqual((deadline - recorded).total_seconds(),
+                                       kwargs['timeout'] / 1000, delta=2)
                 raise PlaywrightTimeoutError('approval timed out')
 
             with (
@@ -132,6 +137,7 @@ class ViewPointCollectorTests(unittest.TestCase):
             exited = json.loads(lifecycle.read_text())
             self.assertEqual(exited['exit_reason'], 'COLLECTOR_ERROR')
             self.assertEqual(exited['error_type'], 'CDP_ATTACH_TIMEOUT')
+            self.assertNotIn('edge_attach_deadline_utc', exited)
             self.assertEqual(exited['broker_authentication_state'], 'UNVERIFIED')
 
     @staticmethod

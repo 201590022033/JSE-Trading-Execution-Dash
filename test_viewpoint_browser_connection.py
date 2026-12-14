@@ -27,6 +27,18 @@ class _Response:
 
 
 class EdgeConnectionContractTests(unittest.TestCase):
+    def test_one_pending_connection_covers_remaining_supervisor_window(self):
+        for utc, expected in (
+            ('05:49:59', 1800), ('05:50:00', 36000), ('05:50:51', 35949),
+            ('10:21:11', 19729), ('12:12:20', 13060), ('15:19:59', 1801),
+            ('15:46:00', 1800), ('15:50:00', 1800), ('21:00:00', 1800),
+        ):
+            with self.subTest(utc=utc):
+                start = datetime.fromisoformat('2026-12-14T' + utc + '+00:00')
+                self.assertEqual(connection.edge_wait_seconds(start), expected)
+        with self.assertRaises(ValueError):
+            connection.edge_wait_seconds(datetime(2026, 12, 14, 7, 50))
+
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.folder = Path(self.temp.name)

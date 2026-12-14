@@ -11,16 +11,29 @@ import subprocess
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+from zoneinfo import ZoneInfo
 
 
 CONFIG_NAME = 'viewpoint-edge-cdp.json'
-# Keep a single connection pending through the normal morning sign-in window.
+# Minimum for late/manual starts and the fixed wait in older lifecycle records.
 EDGE_ATTACH_SECONDS = 30 * 60
 CONFIG_SCHEMA = 'viewpoint-edge-cdp-v1'
 DOWNLOAD_CANARY_NAME = 'viewpoint-edge-download-canary.json'
 DOWNLOAD_CANARY_SCHEMA = 'viewpoint-edge-download-canary-v1'
 DOWNLOAD_CANARY_PAYLOAD = b'JSE_VIEWPOINT_DOWNLOAD_CANARY_V1\n'
 DOWNLOAD_CANARY_PAYLOAD_SHA256 = sha256(DOWNLOAD_CANARY_PAYLOAD).hexdigest()
+
+
+def edge_wait_seconds(start):
+    """Cover the remaining 07:50 SAST + PT10H supervisor window on one socket."""
+    if start.tzinfo is None or start.utcoffset() is None:
+        raise ValueError('Edge connection clock must be timezone-aware')
+    local = start.astimezone(ZoneInfo('Africa/Johannesburg'))
+    opening = local.replace(hour=7, minute=50, second=0, microsecond=0)
+    closing = opening + timedelta(hours=10)
+    if opening <= local < closing:
+        return max(EDGE_ATTACH_SECONDS, (closing - local).total_seconds())
+    return EDGE_ATTACH_SECONDS
 
 
 class BrowserConnectionError(RuntimeError):

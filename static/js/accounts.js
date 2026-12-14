@@ -225,7 +225,7 @@ function renderConnected() {
     const note=collector.state==='READY'?'muted':'unavailable';
     const deadline=collector.deadline_utc?' Connection window ends at '+new Date(collector.deadline_utc)
       .toLocaleTimeString('en-GB',{timeZone:'Africa/Johannesburg'})+' SAST.':'';
-    const limit=collector.automatic_limit_reached?' The collector has used all automatic starts for today.':'';
+    const limit=collector.automatic_limit_reached?' Today’s automatic starts are used up. The next scheduled window opens tomorrow at 07:50 SAST.':'';
     details += `<p class="${note}" id="ost-collector-status">${esc(collector.message+deadline+limit)}</p>`;
   }
   $('#connected-detail').innerHTML=details;

@@ -83,6 +83,8 @@ def portfolio_collector_status(root, *, now=None):
     if deadline is not None:
         if deadline <= now:
             return {"state": "EDGE_CONNECTION_TIMED_OUT"}
+        if collector.get("edge_attach_owner") != "RUNNING":
+            return {"state": "COLLECTOR_UNAVAILABLE"}
         return {"state": "COLLECTOR_STARTING", "deadline_utc": deadline.isoformat()}
     status = {"state": _collector_state(collector)}
     attempts = collector.get("automatic_attempts_today")

@@ -1,6 +1,7 @@
 """Read-only ViewPoint chart export through a dedicated signed-in Edge profile."""
 from datetime import datetime, timezone, timedelta
 from hashlib import sha256
+from math import ceil
 from os import environ, getpid
 import re
 from time import monotonic, sleep
@@ -24,7 +25,7 @@ from .viewpoint_export_coord import (automatic_futures_slot, export_lock, next_r
                                      futures_source_interval)
 from .viewpoint_browser_connection import (
     BrowserConnectionError,
-    EDGE_ATTACH_SECONDS,
+    edge_wait_seconds,
     edge_download_canary,
     edge_endpoint_info,
     load_edge_connection_config,
@@ -293,21 +294,26 @@ def _wait_for_broker_page(browser, *, original=None, on_wait=None, timeout_secon
     return None, 'CDP_CONTEXT_UNAVAILABLE'
 
 
-def _attach_existing_edge(playwright, connection, *, on_wait=None):
+def _attach_existing_edge(playwright, connection, *, on_wait=None, on_connect=None):
     """Attach once and resolve the existing broker context without navigation."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
     connection_state, websocket_endpoint = edge_endpoint_info(connection)
     if connection_state != 'CDP_READY':
         raise BrowserConnectionError(connection_state)
+    started = datetime.now(timezone.utc)
+    timeout_ms = ceil(edge_wait_seconds(started) * 1000)
+    if on_connect:
+        on_connect(started + timedelta(milliseconds=timeout_ms))
     try:
         browser = playwright.chromium.connect_over_cdp(
-            websocket_endpoint, no_defaults=True, timeout=EDGE_ATTACH_SECONDS * 1000)
+            websocket_endpoint, no_defaults=True, timeout=timeout_ms)
     except PlaywrightTimeoutError as exc:
         raise BrowserConnectionError('CDP_ATTACH_TIMEOUT') from exc
     context, context_state = _select_attached_browser_context(browser.contexts)
     if context_state == 'CDP_BROKER_TAB_NOT_FOUND' and on_wait:
-        context, context_state = _wait_for_broker_page(browser, on_wait=on_wait)
+        context, context_state = _wait_for_broker_page(
+            browser, on_wait=on_wait, timeout_seconds=edge_wait_seconds(datetime.now(timezone.utc)))
     if context_state != 'CDP_READY':
         raise BrowserConnectionError(context_state)
     return browser, context
@@ -1542,7 +1548,8 @@ class ViewPointCollector:
                     # An OST redirect or chart reload can temporarily remove all
                     # verified pages. Never wait while holding a queue/export lock.
                     replacement, reason = _wait_for_broker_page(
-                        browser, original=context, on_wait=on_wait)
+                        browser, original=context, on_wait=on_wait,
+                        timeout_seconds=edge_wait_seconds(datetime.now(timezone.utc)))
                     if replacement is None:
                         return ('AUTHENTICATION_PENDING_WINDOW_ENDED'
                                 if reason == 'AUTHENTICATION_REQUIRED'
@@ -1726,13 +1733,14 @@ class ViewPointCollector:
 
 def _record_collector_lifecycle(folder, *, state, stage, started_at_utc,
                                 broker_authentication_state, exit_code=None,
-                                error_type=None, exit_reason=None):
+                               error_type=None, exit_reason=None, edge_deadline=None):
     atomic_json(folder / 'viewpoint-collector-lifecycle.json', {
         'schema': 'viewpoint-collector-lifecycle-v1',
         'state': state,
         'stage': stage,
         'started_at_utc': started_at_utc,
         'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+        **({'edge_attach_deadline_utc': edge_deadline.isoformat()} if edge_deadline else {}),
         'process_id': getpid(),
         'broker_authentication_state': broker_authentication_state,
         'exit_code': exit_code,
@@ -1876,14 +1884,18 @@ def setup():
                     attached_to_existing_browser = connection is not None
                     if connection is not None or environ.get('JSE_VIEWPOINT_ATTACH_EXISTING_ONLY') == '1':
                         stage = 'attach to the configured Edge profile'
-                        _record_collector_lifecycle(
-                            collector.service.folder, state='STARTING', stage=stage,
-                            started_at_utc=started_at_utc,
-                            broker_authentication_state=broker_authentication_state)
+
+                        def record_connection_window(deadline):
+                            _record_collector_lifecycle(
+                                collector.service.folder, state='STARTING', stage=stage,
+                                started_at_utc=started_at_utc, edge_deadline=deadline,
+                                broker_authentication_state=broker_authentication_state)
+
                         if connection is None:
                             raise BrowserConnectionError('CDP_ENDPOINT_UNAVAILABLE')
                         edge_browser, context = _attach_existing_edge(
-                            playwright, connection, on_wait=record_wait)
+                            playwright, connection, on_wait=record_wait,
+                            on_connect=record_connection_window)
                     else:
                         stage = 'open dedicated browser profile'
                         context = playwright.chromium.launch_persistent_context(
@@ -1969,7 +1981,8 @@ def setup():
                         if attached_to_existing_browser:
                             stage = 'identify existing OST or ViewPoint session'
                             _wait_for_attached_session(
-                                context, on_authentication_required=record_attached_authentication)
+                                context, on_authentication_required=record_attached_authentication,
+                                timeout_seconds=edge_wait_seconds(datetime.now(timezone.utc)))
                         existing = _viewpoint_pages(context)
                         if len(existing) > 1:
                             print('Multiple ViewPoint tabs found; collector target is ambiguous.', flush=True)

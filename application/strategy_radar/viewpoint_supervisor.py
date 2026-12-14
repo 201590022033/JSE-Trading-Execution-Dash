@@ -422,14 +422,22 @@ def failed_collector_recovery_status(root=ROOT, *, now=None):
             state.get('maintenance_restarts_today', 0)
             if state.get('date_sast') == today else 0)
         attach_deadline = None
+        attach_owner = None
         if (lifecycle.get('state') == 'STARTING'
                 and lifecycle.get('stage') == 'attach to the configured Edge profile'):
             recorded = _timestamp(lifecycle.get('recorded_at_utc'))
-            if recorded:
+            deadline = _timestamp(lifecycle.get('edge_attach_deadline_utc'))
+            if deadline is not None:
+                attach_deadline = deadline.isoformat()
+            elif recorded:
+                # A collector launched by the previous revision only waits 30 minutes.
                 attach_deadline = (recorded + timedelta(seconds=EDGE_ATTACH_SECONDS)).isoformat()
+            lock_path = folder / 'viewpoint-collector.lock'
+            attach_owner = (_collector_owner_state(lock_path) if lock_path.exists() else 'FREE')
         return {
             'state': lifecycle.get('state', 'UNKNOWN'),
             'edge_attach_deadline_utc': attach_deadline,
+            'edge_attach_owner': attach_owner,
             'exit_reason': lifecycle.get('exit_reason'),
             'error_type': lifecycle.get('error_type'),
             'startup_failure_class': _startup_failure_class(folder, lifecycle),

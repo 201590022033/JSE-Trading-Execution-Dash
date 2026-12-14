@@ -25,6 +25,7 @@ from application.strategy_radar.viewpoint_portfolio_requests import (
 from application.strategy_radar.viewpoint_supervisor import _pending_request_count
 from connected_accounts import _portfolio_for_account
 from connected_portfolio_api import create_connected_blueprint
+from scripts.local_runtime import process_lock
 from test_ost_portfolio_replay import HOST, HOME, INNER, MENU, PORTFOLIO, SHELL, portfolio, row
 from test_portfolio_browser import HTML, ROOT, sync_playwright
 
@@ -92,10 +93,29 @@ class PortfolioRefreshTests(unittest.TestCase):
             "recorded_at_utc": start.isoformat(),
         })
         deadline = start + timedelta(minutes=30)
-        self.assertEqual(portfolio_collector_status(self.root, now=start + timedelta(minutes=10)),
-                         {"state": "COLLECTOR_STARTING", "deadline_utc": deadline.isoformat()})
+        with process_lock(self.queue.parent / "viewpoint-collector.lock"):
+            self.assertEqual(portfolio_collector_status(self.root, now=start + timedelta(minutes=10)),
+                             {"state": "COLLECTOR_STARTING", "deadline_utc": deadline.isoformat()})
         self.assertEqual(request_portfolio_refresh(self.root, now=deadline),
                          {"state": "EDGE_CONNECTION_TIMED_OUT"})
+
+    def test_late_approval_requires_an_active_collector_and_its_real_deadline(self):
+        from application.strategy_radar.viewpoint_portfolio_requests import portfolio_collector_status
+        # Today's reported connection was at 14:12 SAST, after both former timeouts.
+        now = datetime(2026, 12, 14, 12, 12, tzinfo=timezone.utc)
+        deadline = now.replace(hour=15, minute=50)
+        atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
+            "state": "STARTING", "stage": "attach to the configured Edge profile",
+            "recorded_at_utc": now.replace(hour=10, minute=21).isoformat(),
+            "edge_attach_deadline_utc": deadline.isoformat(),
+        })
+        with process_lock(self.queue.parent / "viewpoint-collector.lock"):
+            self.assertEqual(portfolio_collector_status(self.root, now=now),
+                             {"state": "COLLECTOR_STARTING", "deadline_utc": deadline.isoformat()})
+            self.assertEqual(portfolio_collector_status(self.root, now=deadline),
+                             {"state": "EDGE_CONNECTION_TIMED_OUT"})
+        self.assertEqual(portfolio_collector_status(self.root, now=now),
+                         {"state": "COLLECTOR_UNAVAILABLE"})
 
     def test_edge_timeout_is_distinct_from_broker_authentication(self):
         atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {
@@ -239,9 +259,10 @@ class PortfolioRefreshTests(unittest.TestCase):
                 context = browser.new_context(extra_http_headers=_AUTH)
                 try:
                     page = context.new_page()
-                    page.goto(f"http://127.0.0.1:{server.server_port}/")
-                    connection = page.locator("#ost-collector-status")
-                    connection.filter(has_text="Connection window ends at").wait_for(timeout=6000)
+                    with process_lock(self.queue.parent / "viewpoint-collector.lock"):
+                        page.goto(f"http://127.0.0.1:{server.server_port}/")
+                        connection = page.locator("#ost-collector-status")
+                        connection.filter(has_text="Connection window ends at").wait_for(timeout=6000)
                     self.assertIn("SAST", connection.inner_text())
                     atomic_json(lifecycle, {
                         "state": "OST_SESSION_VERIFIED",
