@@ -35,6 +35,7 @@ MAX_START_ATTEMPTS_PER_DAY = 2
 MAX_FAILED_RECOVERIES_PER_DAY = 1
 MAX_MAINTENANCE_RESTARTS_PER_DAY = 1
 SAST = ZoneInfo('Africa/Johannesburg')
+ATTACHED_LOSS = 'ATTACHED_BROKER_CONTEXT_LOST'
 
 
 def heartbeat_state(path, now):
@@ -82,6 +83,15 @@ def startup_decision(*, owner_state, browser_state, heartbeat, state, lifecycle,
         return 'DEDICATED_PROFILE_IN_USE'
     if browser_state == 'BROKER_SESSION_UNCERTAIN':
         return 'BROKER_SESSION_UNCERTAIN'
+    if lifecycle and lifecycle.get('exit_reason') == ATTACHED_LOSS:
+        if browser_state != 'CDP_READY':
+            return 'CDP_BROWSER_UNAVAILABLE'
+        # A lost tab must not trigger another approval prompt on every check.
+        # Both older clean-exit receipts and newer error receipts are eligible
+        # for the same audited recovery, followed by normal next-day startup.
+        if (not failed_recovery_requested
+                and _same_sast_day(lifecycle.get('recorded_at_utc'), now)):
+            return ATTACHED_LOSS
 
     if maintenance_phase == 'RESTARTING':
         launch_started = _timestamp(maintenance_launch_started_at_utc)
@@ -441,6 +451,39 @@ def failed_collector_recovery_status(root=ROOT, *, now=None):
         return {'state': 'STATUS_UNAVAILABLE', 'live_execution': False}
 
 
+def _recoverable_failure(folder, lifecycle):
+    """Validate the failure identically at operator request and at launch."""
+    if (not lifecycle or lifecycle.get('state') != 'EXITED'
+            or type(lifecycle.get('process_id')) is not int
+            or lifecycle['process_id'] <= 0):
+        return False
+    reason = lifecycle.get('exit_reason')
+    error = lifecycle.get('error_type')
+    if reason == ATTACHED_LOSS:
+        # Earlier attached collectors recorded a lost broker tab as exit 0.
+        # Only these exact receipts permit recovery with a null error type.
+        code = lifecycle.get('exit_code')
+        return (type(code) is int and 'error_type' in lifecycle
+                and ((code == 0 and error is None) or (code == 1 and error == ATTACHED_LOSS))
+                and lifecycle.get('broker_authentication_state') == 'BROWSER_CONTEXT_UNAVAILABLE'
+                and lifecycle.get('stage') in {
+                    'serve existing OST portfolio requests',
+                    'serve existing ViewPoint chart requests'})
+    if not isinstance(error, str) or not error:
+        return False
+    return (reason == 'COLLECTOR_ERROR'
+            or (reason == 'VIEWPOINT_PANEL_NOT_VERIFIED'
+                and lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
+                and _startup_failure_class(folder, lifecycle) == 'AUTHENTICATION_FORM_VISIBLE'))
+
+
+def _recovery_browser_available(folder, lifecycle, browser_state):
+    if lifecycle.get('exit_reason') == ATTACHED_LOSS:
+        return browser_state == 'CDP_READY' and _requires_attachment(folder)
+    return browser_state in {
+        'NONE', 'UNRELATED_EDGE_PRESENT', 'CDP_READY', 'CDP_DOWNLOAD_CANARY_REQUIRED'}
+
+
 def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                                       browser_probe=None):
     """Queue one bounded recovery for a failed owner; the supervisor does the launch."""
@@ -467,19 +510,7 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                     return {'state': 'SUPERVISOR_STATE_INVALID'}
                 if not lifecycle:
                     return {'state': 'FAILED_COLLECTOR_NOT_FOUND'}
-                generic_collector_failure = lifecycle.get('exit_reason') == 'COLLECTOR_ERROR'
-                authentication_form_failure = (
-                    lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
-                    and lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
-                    and _startup_failure_class(folder, lifecycle)
-                    == 'AUTHENTICATION_FORM_VISIBLE'
-                )
-                if (lifecycle.get('state') != 'EXITED'
-                        or not (generic_collector_failure or authentication_form_failure)
-                        or not isinstance(lifecycle.get('error_type'), str)
-                        or not lifecycle.get('error_type')
-                        or type(lifecycle.get('process_id')) is not int
-                        or lifecycle.get('process_id') <= 0):
+                if not _recoverable_failure(folder, lifecycle):
                     return {'state': 'FAILED_COLLECTOR_NOT_RECOVERABLE'}
                 owner_state = owner_probe(folder / 'viewpoint-collector.lock')
                 if owner_state != 'FREE':
@@ -526,9 +557,7 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                     return {'state': 'COLLECTOR_BROWSER_UNAVAILABLE',
                             'browser_state': 'UNAVAILABLE',
                             'error_type': type(exc).__name__}
-                if browser_state not in {
-                        'NONE', 'UNRELATED_EDGE_PRESENT', 'CDP_READY',
-                        'CDP_DOWNLOAD_CANARY_REQUIRED'}:
+                if not _recovery_browser_available(folder, lifecycle, browser_state):
                     return {'state': 'COLLECTOR_BROWSER_UNAVAILABLE',
                             'browser_state': browser_state}
                 pending = _pending_request_count(folder)
@@ -554,6 +583,7 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
                     'failed_process_id': lifecycle.get('process_id'),
                     'failed_error_type': lifecycle.get('error_type'),
                     'failed_exit_reason': lifecycle.get('exit_reason'),
+                    'failed_started_at_utc': lifecycle.get('started_at_utc'),
                     'request_id': os.urandom(16).hex(),
                 }
                 write_maintenance_marker(folder, marker)
@@ -567,24 +597,16 @@ def request_failed_collector_recovery(root=ROOT, *, now=None, owner_probe=None,
 
 
 def _failed_recovery_request_valid(marker, lifecycle, state, now, folder):
-    failure_matches = bool(
-        lifecycle and (
-            lifecycle.get('exit_reason') == 'COLLECTOR_ERROR'
-            or (lifecycle.get('exit_reason') == 'VIEWPOINT_PANEL_NOT_VERIFIED'
-                and lifecycle.get('broker_authentication_state') == 'AUTHENTICATION_REQUIRED'
-                and _startup_failure_class(folder, lifecycle)
-                == 'AUTHENTICATION_FORM_VISIBLE')
-        )
-    )
     if (not marker or marker.get('phase') != 'FAILED_RECOVERY_REQUESTED'
-            or marker.get('state') != 'REQUESTED' or not lifecycle
-            or lifecycle.get('state') != 'EXITED'
-            or not failure_matches
-            or not lifecycle.get('error_type')
-            or type(lifecycle.get('process_id')) is not int
-            or lifecycle.get('process_id') <= 0
+            or marker.get('state') != 'REQUESTED'
+            or not _recoverable_failure(folder, lifecycle)
             or marker.get('failed_process_id') != lifecycle.get('process_id')
+            or marker.get('failed_exit_reason') != lifecycle.get('exit_reason')
+            or 'failed_error_type' not in marker
             or marker.get('failed_error_type') != lifecycle.get('error_type')):
+        return False
+    if (lifecycle.get('exit_reason') == ATTACHED_LOSS
+            and marker.get('failed_started_at_utc') != lifecycle.get('started_at_utc')):
         return False
     if not _same_sast_day(marker.get('requested_at_utc'), now):
         return False
@@ -692,6 +714,7 @@ def supervisor_exit_code(result):
         'OWNER_LOCK_UNAVAILABLE',
         'BROWSER_STATE_UNAVAILABLE',
         'CDP_BROWSER_UNAVAILABLE',
+        ATTACHED_LOSS,
         'DEDICATED_PROFILE_IN_USE',
         'BROKER_SESSION_UNCERTAIN',
         'AUTHENTICATION_REQUIRED',
@@ -864,6 +887,7 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
                 heartbeat = heartbeat_state(heartbeat_path, now)
                 browser_state = browser_probe(
                     folder / 'viewpoint-edge-profile') if owner_state == 'FREE' else None
+                lifecycle = _read_json(lifecycle_path)
                 if not _failed_recovery_request_valid(
                         maintenance, lifecycle, state, now, folder):
                     event['state'] = 'FAILED_RECOVERY_REQUEST_INVALID'
@@ -872,9 +896,7 @@ def _supervise(root, now, owner_probe, browser_probe, launcher):
                                       else 'COLLECTOR_OWNER_UNAVAILABLE')
                 elif heartbeat not in {'MISSING', 'STALE'}:
                     event['state'] = 'COLLECTOR_HEARTBEAT_PRESENT'
-                elif browser_state not in {
-                        'NONE', 'UNRELATED_EDGE_PRESENT', 'CDP_READY',
-                        'CDP_DOWNLOAD_CANARY_REQUIRED'}:
+                elif not _recovery_browser_available(folder, lifecycle, browser_state):
                     event['state'] = 'COLLECTOR_BROWSER_UNAVAILABLE'
                     event['edge_state'] = browser_state or 'UNAVAILABLE'
                 elif _pending_request_count(folder):

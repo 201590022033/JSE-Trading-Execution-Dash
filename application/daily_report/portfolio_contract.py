@@ -126,6 +126,15 @@ PORTFOLIO_UNAVAILABLE_DETAILS = {
     "OST_WORKING_ORDERS_NOT_VISIBLE": "Working orders were not available on the verified OST Portfolio page.",
     "OST_PORTFOLIO_TARGET_NOT_CONFIGURED": "The designated OST portfolio is not configured.",
     "OST_PORTFOLIO_READ_UNAVAILABLE": "The last OST portfolio read was unavailable.",
+    "OST_MENU_TIMEOUT": "The OST account menu did not open in time.",
+    "OST_PORTFOLIO_NAVIGATION_TIMEOUT": "The OST Portfolio frame did not finish opening.",
+    "OST_PORTFOLIO_NAVIGATION_FAILED": "The collector could not open the OST Portfolio frame.",
+    "OST_PORTFOLIO_ACCOUNT_TIMEOUT": "The OST account selector did not respond in time.",
+    "OST_PORTFOLIO_TABLE_TIMEOUT": "The OST Portfolio table did not finish loading.",
+    "OST_PORTFOLIO_CURRENCY_UNVERIFIED": "The OST portfolio currency could not be verified.",
+    "OST_PORTFOLIO_CONFLICTING_BALANCES": "OST showed conflicting balances for the same label.",
+    "OST_PAGE_CLOSED": "The OST tab closed during the portfolio read.",
+    "OST_FRAME_CHANGED": "The OST worksheet changed during the portfolio read.",
 }
 
 

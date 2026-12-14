@@ -113,6 +113,19 @@ class PortfolioRefreshTests(unittest.TestCase):
         self.assertEqual(status["message"], response.json["error"])
         self.assertEqual(list(self.queue.glob("*.json")), [])
 
+    def test_tab_recovery_pauses_manual_requests_until_verified(self):
+        lifecycle = self.queue.parent / "viewpoint-collector-lifecycle.json"
+        for state, expected in (("CDP_BROKER_TAB_NOT_FOUND", "BROKER_TAB_PENDING"),
+                                ("BROKER_TAB_PENDING", "BROKER_TAB_PENDING"),
+                                ("CDP_BROKER_TAB_AMBIGUOUS", "BROKER_TABS_AMBIGUOUS"),
+                                ("CDP_CONTEXT_SPLIT", "BROKER_TABS_AMBIGUOUS"),
+                                ("EXITED", "BROKER_CONTEXT_LOST")):
+            atomic_json(lifecycle, {"state": state, "exit_reason": "ATTACHED_BROKER_CONTEXT_LOST"})
+            response = self.client.post(_PATH, json={}, headers=_ORIGIN)
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json["state"], expected)
+        self.assertEqual(list(self.queue.glob("*.json")), [])
+
     def test_automatic_limit_label_rolls_over_at_sast_midnight(self):
         from application.strategy_radar.viewpoint_portfolio_requests import portfolio_collector_status
         atomic_json(self.queue.parent / "viewpoint-collector-lifecycle.json", {

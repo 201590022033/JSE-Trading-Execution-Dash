@@ -98,6 +98,13 @@ def _collector_state(collector):
         return "AUTHENTICATION_REQUIRED"
     if collector.get("state") == "STARTING":
         return "COLLECTOR_STARTING"
+    if collector.get("state") in {"CDP_CONTEXT_SPLIT", "CDP_BROKER_TAB_AMBIGUOUS"}:
+        return "BROKER_TABS_AMBIGUOUS"
+    if collector.get("state") in {"CDP_BROKER_TAB_NOT_FOUND", "BROKER_TAB_PENDING"}:
+        return "BROKER_TAB_PENDING"
+    if collector.get("exit_reason") == "ATTACHED_BROKER_CONTEXT_LOST" and collector.get(
+            "maintenance_phase") not in _MAINTENANCE_PHASES:
+        return "BROKER_CONTEXT_LOST"
     if collector.get("maintenance_phase") in _MAINTENANCE_PHASES:
         return "COLLECTOR_MAINTENANCE"
     expected_auth = _VERIFIED_SESSIONS.get(collector.get("state"))

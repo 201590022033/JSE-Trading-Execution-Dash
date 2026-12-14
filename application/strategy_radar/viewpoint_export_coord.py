@@ -159,7 +159,7 @@ def pending_portfolio_requests(queue, now):
             yield path, command
 
 
-def next_request(queue, previous_kind=None):
+def next_request(queue, previous_kind=None, *, prefer_initial_portfolio=False):
     """Oldest waiting kind wins, alternating after each completed request.
 
     A continuously arriving equity stream cannot starve futures and vice versa.
@@ -185,6 +185,13 @@ def next_request(queue, previous_kind=None):
     if morning_priority:
         _, _, path, command = min(morning_priority)
         return path, command, "portfolio"
+    # A due automated balance read should finish before the first chart action.
+    # Resume normal alternation after this one request.
+    if prefer_initial_portfolio and previous_kind is None:
+        scheduled = [item for item in buckets["portfolio"] if item[3].get("auto") is True]
+        if scheduled:
+            _, _, path, command = min(scheduled)
+            return path, command, "portfolio"
     available = [kind for kind in REQUEST_ORDER if buckets[kind]]
     if not available:
         return None

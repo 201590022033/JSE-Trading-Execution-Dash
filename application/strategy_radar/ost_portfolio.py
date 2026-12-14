@@ -5,7 +5,7 @@ from time import monotonic
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
-from playwright.sync_api import Error
+from playwright.sync_api import Error, TimeoutError as PlaywrightTimeoutError
 from application.portfolio_snapshot import ost_account_key, ost_account_matches
 
 HOST = "securities.standardbank.co.za"
@@ -65,17 +65,56 @@ def _visible(locator):
     return [item for item in locator.all() if item.is_visible()]
 
 
+def _recorded_menu_link(menu):
+    """Activate the recorded nested Portfolio anchor without requiring pointer focus.
+
+    None leaves other layouts to the visible menu route. False rejects ambiguous
+    or unsafe links in the recorded layout, including new browsing targets.
+    """
+    return menu.evaluate(r"""({host, menuPath, portfolioPath}) => {
+        if (location.origin !== 'https://' + host ||
+                location.pathname.toLowerCase() !== menuPath) return false;
+        const links = Array.from(document.querySelectorAll('a')).filter(
+            a => a.textContent.trim().toLowerCase() === 'portfolio');
+        if (links.length === 0) return null;
+        if (links.length !== 1) return false;
+        const link = links[0];
+        if (!link.matches('ul > li > ul > li > a')) return null;
+        const frames = Array.from(document.querySelectorAll('iframe,frame'));
+        if (!frames.length) return null;
+        const destination = frames.filter(f => f.name === link.target);
+        if (!link.target || link.target.startsWith('_') || destination.length !== 1 ||
+                link.hasAttribute('download') || link.hasAttribute('onclick') ||
+                link.onclick || link.getAttribute('aria-disabled') === 'true' ||
+                link.origin !== location.origin || link.pathname.toLowerCase() !== portfolioPath ||
+                link.search || link.hash) return false;
+        const content = destination[0].contentDocument;
+        if (!content || content.location.origin !== location.origin ||
+                !content.location.pathname.toLowerCase().startsWith('/ost/sp/frontofficesecure/'))
+            return false;
+        link.click();
+        return true;
+    }""", {"host": HOST, "menuPath": MENU, "portfolioPath": PORTFOLIO})
+
+
 def _open_portfolio(page):
     menus = [frame for frame in page.frames if _on(frame, MENU)]
     if len(menus) != 1:
         return False
     menu = menus[0]
+    activated = _recorded_menu_link(menu)
+    if activated is not None:
+        return activated
     portfolio = menu.get_by_role("link", name="Portfolio", exact=True)
     if not _visible(portfolio):
         parent = _visible(menu.get_by_text("My account", exact=True))
         if len(parent) != 1:
             return False
-        parent[0].hover(timeout=1500)
+        try:
+            parent[0].hover(timeout=1500)
+            portfolio.first.wait_for(state="visible", timeout=1000)
+        except PlaywrightTimeoutError as exc:
+            raise ValueError("OST_MENU_TIMEOUT") from exc
     candidates = _visible(portfolio)
     if len(candidates) != 1:
         return False
@@ -86,10 +125,9 @@ def _open_portfolio(page):
         if len(destinations) != 1 or not _ost_url(destinations[0].url):
             return False
     href = link.get_attribute("href") or ""
-    if href not in {"#", "javascript:void(0)", "javascript:void(0);"}:
-        target = urljoin(menu.url, href)
-        if not _ost_url(target) or urlsplit(target).path.casefold() != PORTFOLIO:
-            return False
+    target = urljoin(menu.url, href)
+    if not _ost_url(target) or urlsplit(target).path.casefold() != PORTFOLIO:
+        return False
     link.click(timeout=2500)
     return True
 
@@ -301,7 +339,10 @@ def _read_rows(rows):
 
 def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
     """Verify the designated portfolio before accepting its visible table."""
+    timeout_reason = "OST_PORTFOLIO_NAVIGATION_TIMEOUT"
     try:
+        if page.is_closed():
+            return {"ok": False, "reason": "OST_PAGE_CLOSED"}
         if not isinstance(expected_portfolio, str) or not expected_portfolio.strip():
             return {"ok": False, "reason": "OST_PORTFOLIO_TARGET_NOT_CONFIGURED"}
         if not _ost_url(page.url):
@@ -320,10 +361,19 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
         portfolio_label = None
         rows = []
         while True:
+            if page.is_closed():
+                return {"ok": False, "reason": "OST_PAGE_CLOSED"}
             frames = [frame for frame in page.frames if _on(frame, PORTFOLIO)]
+            if len(frames) > 1:
+                return {"ok": False, "reason": "OST_PORTFOLIO_PAGE_AMBIGUOUS"}
+            if frame is not None and (not frames or frame is not frames[0]):
+                return {"ok": False, "reason": "OST_FRAME_CHANGED"}
             if len(frames) == 1:
                 frame = frames[0]
-                if not frame.locator(ACCOUNT + ":visible").count() and monotonic() < until:
+                timeout_reason = "OST_PORTFOLIO_ACCOUNT_TIMEOUT"
+                if not frame.locator(ACCOUNT + ":visible").count():
+                    if monotonic() >= until:
+                        return {"ok": False, "reason": timeout_reason}
                     page.wait_for_timeout(150)
                     continue
                 selection = _account_selection(frame, expected_portfolio)
@@ -338,8 +388,9 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
                     break
                 if current != target:
                     return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
+                timeout_reason = "OST_PORTFOLIO_TABLE_TIMEOUT"
             if monotonic() >= until:
-                return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
+                return {"ok": False, "reason": timeout_reason}
             page.wait_for_timeout(200)
         summary, positions, rejected = _read_rows(rows)
         has_currency_marker = any(
@@ -374,11 +425,48 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
             "working_orders_state": "UNAVAILABLE",
             "message": "Read the selected Standard Bank OST portfolio.",
         }
-    except (Error, ValueError) as exc:
+    except PlaywrightTimeoutError:
+        return {"ok": False, "reason": timeout_reason}
+    except Error as exc:
+        message = str(exc).casefold()
+        if page.is_closed() or "target page, context or browser has been closed" in message:
+            return {"ok": False, "reason": "OST_PAGE_CLOSED"}
+        if any(part in message for part in ("frame was detached", "frame has been detached",
+                                            "execution context was destroyed", "frame is detached")):
+            return {"ok": False, "reason": "OST_FRAME_CHANGED"}
+        reason = ("OST_PORTFOLIO_NAVIGATION_FAILED" if timeout_reason == "OST_PORTFOLIO_NAVIGATION_TIMEOUT"
+                  else "OST_PORTFOLIO_READ_UNAVAILABLE")
+        return {"ok": False, "reason": reason}
+    except ValueError as exc:
         if str(exc) in {"OST_PORTFOLIO_CHANGED_DURING_READ", "OST_ACCOUNT_RESTORE_FAILED",
-                        "OST_PORTFOLIO_CONFLICTING_BALANCES"}:
+                        "OST_PORTFOLIO_CONFLICTING_BALANCES", "OST_MENU_TIMEOUT"}:
             return {"ok": False, "reason": str(exc)}
         return {"ok": False, "reason": "OST_PORTFOLIO_READ_UNAVAILABLE"}
+
+
+def _menu_evidence(page):
+    """Report only structure checks for the account menu, never browser content."""
+    try:
+        menus = [frame for frame in page.frames if _on(frame, MENU)]
+        if len(menus) != 1:
+            return {"unique_menu": False}
+        return menus[0].evaluate("""path => {
+            const links = Array.from(document.links).filter(
+                a => a.textContent.trim().toLowerCase() === 'portfolio');
+            if (links.length !== 1) return {unique_menu: true, unique_link: false};
+            const link = links[0];
+            const frames = Array.from(document.querySelectorAll('iframe,frame'));
+            return {unique_menu: true, unique_link: true,
+                    recorded_structure: link.matches('ul > li > ul > li > a'),
+                    same_origin: link.origin === location.origin,
+                    recorded_path: link.pathname.toLowerCase() === path,
+                    query_present: Boolean(link.search || link.hash),
+                    scripted: Boolean(link.onclick || link.hasAttribute('onclick')),
+                    target_present: Boolean(link.target),
+                    target_unique: frames.filter(f => f.name === link.target).length === 1};
+        }""", PORTFOLIO)
+    except Error:
+        return {"menu_inspection_failed": True}
 
 
 def read_open_portfolio(pages, *, expected_portfolio):
@@ -392,6 +480,11 @@ def read_open_portfolio(pages, *, expected_portfolio):
     page = candidates[0]
     original_frames = {frame: frame.url for frame in page.frames if _ost_url(frame.url)}
     result = read_portfolio(page, expected_portfolio=expected_portfolio)
+    if result.get("reason") in {"OST_PORTFOLIO_LINK_UNVERIFIED", "OST_MENU_TIMEOUT",
+                                "OST_PORTFOLIO_NAVIGATION_TIMEOUT"}:
+        result["menu_checks"] = _menu_evidence(page)
+    if page.is_closed():
+        return {"ok": False, "reason": "OST_PAGE_CLOSED"}
     try:
         for frame in page.frames:
             if not _on(frame, PORTFOLIO):
@@ -400,7 +493,9 @@ def read_open_portfolio(pages, *, expected_portfolio):
             if original is None:
                 raise Error("Unknown OST worksheet")
             if frame.url != original:
-                frame.goto(original, timeout=4000, wait_until="domcontentloaded")
+                restored = frame.goto(original, timeout=4000, wait_until="domcontentloaded")
+                if not restored or not restored.ok or frame.url != original:
+                    raise Error("Original OST worksheet was not restored")
         if result.get("ok") and any(
                 frame.is_detached() or frame.url != original
                 for frame, original in original_frames.items()):

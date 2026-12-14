@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 import unittest
 from unittest.mock import patch
 
-from playwright.sync_api import Error, sync_playwright
+from playwright.sync_api import Error, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 from application.portfolio_snapshot import ost_account_key
 from application.strategy_radar.ost_portfolio import (
@@ -96,6 +96,63 @@ class OstPortfolioReplayTests(unittest.TestCase):
 
     def open(self, path):
         self.page.goto(f"https://{HOST}{path}")
+
+    def recorded_shell(self, anchor):
+        # The redacted trace reports the link at iframe 1.1, data at 1.1.2.
+        self.pages[INNER] = f'<iframe src="{MENU}"></iframe>'
+        self.pages[MENU] = (
+            '<ul><li>Home</li><li><span>My account</span><ul hidden><li>'
+            + anchor + '</li></ul></li></ul>'
+            '<iframe name="sidebar" src="about:blank"></iframe>'
+            f'<iframe name="data" src="{HOME}"></iframe>'
+            '<div style="position:fixed;inset:0;z-index:5"></div>'
+        )
+        self.open(SHELL)
+
+    def test_recorded_covered_menu_activates_only_the_nested_portfolio_frame(self):
+        self.recorded_shell(f'<a href="{PORTFOLIO}" target="data">Portfolio</a>')
+        data = self.page.frame(name="data")
+        result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["worksheet_restored"])
+        self.assertEqual(data.url, f"https://{HOST}{HOME}")
+        self.assertEqual(len(self.context.pages), 1)
+        self.assertEqual(self.requests.count(("GET", HOST, PORTFOLIO)), 1)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.requests))
+
+    def test_recorded_collapsed_menu_rejects_other_targets_and_unsafe_links(self):
+        valid = f'<a href="{PORTFOLIO}" target="data">Portfolio</a>'
+        for link in (valid + valid, valid.replace("data", "_blank"),
+                     valid.replace("data", "missing"), valid.replace(PORTFOLIO, "/order"),
+                     valid.replace(PORTFOLIO, "#"), valid.replace(PORTFOLIO, "javascript:void(0)"),
+                     valid.replace(PORTFOLIO, "https://wrong.example" + PORTFOLIO),
+                     valid.replace("<a ", "<a onclick='window.open()' ")):
+            with self.subTest(link=link):
+                self.recorded_shell(link)
+                result = read_open_portfolio(self.context.pages, expected_portfolio="FUT-JACKSON")
+                self.assertEqual(result["reason"], "OST_PORTFOLIO_LINK_UNVERIFIED")
+                self.assertEqual(len(self.context.pages), 1)
+        self.assertFalse(any(path in {PORTFOLIO, "/order"} for _, _, path in self.requests))
+
+    def test_browser_failures_are_classified_without_disclosing_browser_messages(self):
+        self.open(SHELL)
+        for error, reason in (
+                (Error("Frame was detached private"), "OST_FRAME_CHANGED"),
+                (Error("untrusted URL private"), "OST_PORTFOLIO_NAVIGATION_FAILED"),
+                (PlaywrightTimeoutError("private"), "OST_PORTFOLIO_NAVIGATION_TIMEOUT")):
+            with patch("application.strategy_radar.ost_portfolio._open_portfolio", side_effect=error):
+                result = read_portfolio(self.page, expected_portfolio="FUT-JACKSON")
+                self.assertEqual(result, {"ok": False, "reason": reason})
+        self.page.close()
+        self.assertEqual(read_portfolio(self.page, expected_portfolio="FUT-JACKSON")["reason"],
+                         "OST_PAGE_CLOSED")
+
+    def test_visible_fallback_classifies_a_blocked_hover(self):
+        self.pages[MENU] += '<div style="position:fixed;inset:0;z-index:5"></div>'
+        self.open(SHELL)
+        result = read_portfolio(self.page, expected_portfolio="FUT-JACKSON")
+        self.assertEqual(result, {"ok": False, "reason": "OST_MENU_TIMEOUT"})
+        self.assertFalse(any(path == PORTFOLIO for _, _, path in self.requests))
 
     def test_existing_route_replays_nested_menu_and_reads_distinct_fields(self):
         self.open(SHELL)

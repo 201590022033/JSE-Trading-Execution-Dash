@@ -292,6 +292,106 @@ class FailedCollectorRecoveryTests(unittest.TestCase):
         self.assertEqual(event['state'], 'FAILED_RECOVERY_LAUNCHED')
         self.assertEqual(launches, [12345])
 
+    def attached_loss(self, **overrides):
+        self.write_json(self.folder / 'viewpoint-edge-attach-only.json',
+                        {'schema': 'viewpoint-edge-attach-only-v1'})
+        self.browser_probe = lambda _: 'CDP_READY'
+        lifecycle = {
+            'state': 'EXITED', 'process_id': 6160, 'exit_code': 0, 'error_type': None,
+            'exit_reason': 'ATTACHED_BROKER_CONTEXT_LOST',
+            'broker_authentication_state': 'BROWSER_CONTEXT_UNAVAILABLE',
+            'stage': 'serve existing OST portfolio requests',
+            'started_at_utc': '2026-12-10T08:00:05+00:00',
+            'recorded_at_utc': '2026-12-10T08:00:40+00:00',
+        }
+        lifecycle.update(overrides)
+        self.write_json(self.lifecycle_path, lifecycle)
+
+    def test_legacy_attached_loss_allows_one_attach_only_recovery(self):
+        self.attached_loss()
+        setup = self.root / 'scripts/setup_viewpoint_collector.ps1'
+        setup.parent.mkdir()
+        setup.touch()
+        self.assertEqual(self.request()['state'], 'FAILED_RECOVERY_REQUESTED')
+        with (patch.object(viewpoint_supervisor.shutil, 'which', return_value='powershell.exe'),
+              patch.object(viewpoint_supervisor.subprocess, 'Popen') as popen):
+            popen.return_value.pid = 10001
+            event = viewpoint_supervisor.run_once(
+                self.root, now=self.now, owner_probe=self.owner_probe, browser_probe=self.browser_probe)
+        self.assertEqual(event['state'], 'FAILED_RECOVERY_LAUNCHED')
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args.kwargs['env']['JSE_VIEWPOINT_ATTACH_EXISTING_ONLY'], '1')
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual((state['attempts'], state['failed_recovery_attempts']), (2, 1))
+        self.assertEqual(self.request()['state'], 'RECOVERY_ALREADY_ACTIVE')
+
+    def test_typed_attached_loss_requires_audited_recovery_until_next_day(self):
+        self.attached_loss(exit_code=1, error_type='ATTACHED_BROKER_CONTEXT_LOST',
+                           stage='serve existing ViewPoint chart requests')
+        lifecycle = json.loads(self.lifecycle_path.read_text())
+        decision = dict(owner_state='FREE', heartbeat='MISSING', lifecycle=lifecycle,
+                        state={'date_sast': '2026-12-10', 'attempts': 1})
+        self.assertEqual(viewpoint_supervisor.startup_decision(
+            **decision, now=self.now, browser_state='CDP_READY'), 'ATTACHED_BROKER_CONTEXT_LOST')
+        self.assertEqual(viewpoint_supervisor.startup_decision(
+            **decision, now=self.now.replace(day=11), browser_state='NONE'), 'CDP_BROWSER_UNAVAILABLE')
+        self.assertEqual(viewpoint_supervisor.startup_decision(
+            **decision, now=self.now.replace(day=11), browser_state='CDP_READY'), 'START_REQUIRED')
+        self.assertEqual(self.request()['state'], 'FAILED_RECOVERY_REQUESTED')
+        event = viewpoint_supervisor.run_once(
+            self.root, now=self.now, owner_probe=self.owner_probe, browser_probe=self.browser_probe,
+            launcher=lambda *_: 12345)
+        self.assertEqual(event['state'], 'FAILED_RECOVERY_LAUNCHED')
+
+    def test_ordinary_clean_exits_and_inconsistent_loss_receipts_remain_blocked(self):
+        for change in ({'exit_reason': 'COLLECTOR_STOPPED_CLEANLY'}, {'stage': 'open dedicated browser profile'},
+                       {'broker_authentication_state': 'UNVERIFIED'}, {'exit_code': 1},
+                       {'error_type': 'ATTACHED_BROKER_CONTEXT_LOST'}, {'exit_code': False}):
+            with self.subTest(change=change):
+                self.attached_loss(**change)
+                self.assertEqual(self.request()['state'], 'FAILED_COLLECTOR_NOT_RECOVERABLE')
+                self.assertIsNone(viewpoint_supervisor.read_maintenance_marker(self.folder))
+
+    def test_attached_loss_requires_endpoint_and_attach_only_policy_at_admission(self):
+        self.attached_loss()
+        for state in ('NONE', 'UNRELATED_EDGE_PRESENT', 'CDP_ENDPOINT_UNAVAILABLE',
+                      'CDP_DOWNLOAD_CANARY_REQUIRED'):
+            with self.subTest(state=state):
+                self.browser_probe = lambda _: state
+                self.assertEqual(self.request()['state'], 'COLLECTOR_BROWSER_UNAVAILABLE')
+        self.browser_probe = lambda _: 'CDP_READY'
+        (self.folder / 'viewpoint-edge-attach-only.json').unlink()
+        self.assertEqual(self.request()['state'], 'COLLECTOR_BROWSER_UNAVAILABLE')
+        self.assertIsNone(viewpoint_supervisor.read_maintenance_marker(self.folder))
+
+    def test_attached_loss_rechecks_endpoint_and_receipt_immediately_before_launch(self):
+        self.attached_loss()
+        self.assertEqual(self.request()['state'], 'FAILED_RECOVERY_REQUESTED')
+        for changed in ('endpoint', 'policy', 'lifecycle'):
+            with self.subTest(changed=changed):
+                self.attached_loss()
+                probes = []
+
+                def probe(_):
+                    probes.append(True)
+                    if len(probes) == 1:
+                        return 'CDP_READY'
+                    if changed == 'policy':
+                        (self.folder / 'viewpoint-edge-attach-only.json').unlink(missing_ok=True)
+                    elif changed == 'lifecycle':
+                        self.attached_loss(started_at_utc='2026-12-10T08:00:10+00:00')
+                    return 'NONE' if changed == 'endpoint' else 'CDP_READY'
+
+                event = viewpoint_supervisor.run_once(
+                    self.root, now=self.now, owner_probe=self.owner_probe,
+                    browser_probe=probe, launcher=lambda *_: self.fail('unexpected launch'))
+                expected = ('FAILED_RECOVERY_REQUEST_INVALID' if changed == 'lifecycle'
+                            else 'COLLECTOR_BROWSER_UNAVAILABLE')
+                self.assertEqual(event['state'], expected)
+                self.assertEqual(len(probes), 2)
+                state = json.loads(self.state_path.read_text())
+                self.assertEqual(state.get('failed_recovery_attempts', 0), 0)
+
     def test_scheduled_supervisor_obeys_limit_when_canary_is_missing(self):
         self.browser_probe = lambda _path: 'CDP_DOWNLOAD_CANARY_REQUIRED'
         launches = []

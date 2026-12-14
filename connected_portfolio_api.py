@@ -14,6 +14,8 @@ from manual_demo_journal import ManualDemoJournal
 _CAPTURE_ERRORS = {
     'COLLECTOR_STARTING': (409, 'The collector is connecting to Edge. Check for a DevTools prompt in the open window.'),
     'BROKER_TAB_UNAVAILABLE': (409, 'Edge connected but the collector could not find an OST or ViewPoint tab.'),
+    'BROKER_TAB_PENDING': (409, 'Edge is connected. The collector is waiting for the existing OST or ViewPoint page to finish loading.'),
+    'BROKER_CONTEXT_LOST': (409, 'The collector lost its verified broker tab and stopped. The last saved portfolio may be stale.'),
     'EDGE_CONNECTION_TIMED_OUT': (409, 'The Edge connection window expired. An old prompt cannot reconnect the collector.'),
     'EDGE_CONNECTION_UNAVAILABLE': (409, 'The collector cannot reach the open Edge session. Check remote debugging in Edge.'),
     'BROKER_TABS_AMBIGUOUS': (409, 'The collector found competing broker tabs or profiles. It needs one OST session.'),

@@ -254,7 +254,46 @@ def _select_attached_browser_context(contexts):
     return None, 'CDP_BROKER_TAB_NOT_FOUND'
 
 
-def _attach_existing_edge(playwright, connection):
+def _wait_for_broker_page(browser, *, original=None, on_wait=None, timeout_seconds=1800):
+    """Observe tab changes over the same connection without driving any page."""
+    from playwright.sync_api import Error, TimeoutError as PlaywrightTimeoutError
+    from .ost_portfolio import _ost_url
+
+    deadline = monotonic() + timeout_seconds
+    reported = None
+    while browser.is_connected() and browser.contexts:
+        context, reason = _select_attached_browser_context(browser.contexts)
+        if original is not None and original not in browser.contexts:
+            break
+        if context is not None and original is not None and context is not original:
+            return None, 'CDP_CONTEXT_SPLIT'
+        if context is not None:
+            if original is None:
+                return context, 'CDP_READY'
+            pages = _viewpoint_pages(context) + [p for p in context.pages if _ost_url(p.url)]
+            ready = next((p for p in pages if _attached_broker_page_is_verified(context, p)), None)
+            if ready is not None:
+                return ready, 'CDP_READY'
+            reason = ('AUTHENTICATION_REQUIRED' if any(_visible_broker_auth_form(p) for p in pages)
+                      else 'BROKER_TAB_PENDING')
+        if reason != reported and on_wait:
+            on_wait(reason)
+        reported = reason
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return None, reason
+        try:
+            # Pump Playwright events even during a gap with no open broker pages.
+            (original or browser.contexts[0]).wait_for_event(
+                'page', timeout=max(1, min(1000, int(remaining * 1000))))
+        except PlaywrightTimeoutError:
+            pass
+        except Error:
+            break
+    return None, 'CDP_CONTEXT_UNAVAILABLE'
+
+
+def _attach_existing_edge(playwright, connection, *, on_wait=None):
     """Attach once and resolve the existing broker context without navigation."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -267,6 +306,8 @@ def _attach_existing_edge(playwright, connection):
     except PlaywrightTimeoutError as exc:
         raise BrowserConnectionError('CDP_ATTACH_TIMEOUT') from exc
     context, context_state = _select_attached_browser_context(browser.contexts)
+    if context_state == 'CDP_BROKER_TAB_NOT_FOUND' and on_wait:
+        context, context_state = _wait_for_broker_page(browser, on_wait=on_wait)
     if context_state != 'CDP_READY':
         raise BrowserConnectionError(context_state)
     return browser, context
@@ -1116,6 +1157,8 @@ class ViewPointCollector:
         result = read_open_portfolio(context.pages, expected_portfolio=expected)
         reason = result.get('reason')
         if not result.get('ok'):
+            if result.get('menu_checks'):
+                print('OST portfolio menu checks', json.dumps(result['menu_checks']), flush=True)
             return unavailable(reason if isinstance(reason, str) else 'OST_PORTFOLIO_READ_FAILED')
         try:
             observation = snapshot_observation(result)
@@ -1480,40 +1523,39 @@ class ViewPointCollector:
         atomic_json(path, status)
 
     def serve(self, context, *, attached_page=None, browser=None, connection=None,
-              on_ost_only=None):
+              on_ost_only=None, on_chart=None, on_wait=None):
         from playwright.sync_api import Error
         queue = self.service.folder / 'viewpoint-requests'
         queue.mkdir(parents=True, exist_ok=True)
         heartbeat = queue / 'heartbeat'
         previous_kind = None
         csv_verified = None
-        # Pin the original OST tab too. If only the chart expires, keep the
-        # verified portfolio session alive without reopening ViewPoint.
-        ost_fallback = None
-        if attached_page is not None:
-            ost_fallback = next((page for page in context.pages
-                                 if page is not attached_page and _existing_ost_shell(page)), None)
-
         def owner_available():
-            nonlocal attached_page, ost_fallback
-            if attached_page is None or _attached_broker_page_is_verified(context, attached_page):
-                return True
-            if ost_fallback is None or not _attached_broker_page_is_verified(context, ost_fallback):
-                return False
-            attached_page, ost_fallback = ost_fallback, None
-            if on_ost_only is not None:
-                on_ost_only()
-            return True
+            return attached_page is None or _attached_broker_page_is_verified(context, attached_page)
 
         try:
-            while context.pages:
+            while context.pages or attached_page is not None:
                 if not owner_available():
-                    return 'ATTACHED_BROKER_CONTEXT_LOST'
+                    heartbeat.unlink(missing_ok=True)
+                    if browser is None:
+                        return 'ATTACHED_BROKER_CONTEXT_LOST'
+                    # An OST redirect or chart reload can temporarily remove all
+                    # verified pages. Never wait while holding a queue/export lock.
+                    replacement, reason = _wait_for_broker_page(
+                        browser, original=context, on_wait=on_wait)
+                    if replacement is None:
+                        return ('AUTHENTICATION_PENDING_WINDOW_ENDED'
+                                if reason == 'AUTHENTICATION_REQUIRED'
+                                else 'ATTACHED_BROKER_CONTEXT_LOST')
+                    attached_page = replacement
+                    callback = on_ost_only if _existing_ost_shell(replacement) else on_chart
+                    if callback:
+                        callback()
                 heartbeat.write_text(str(monotonic()), encoding='utf-8')
                 try:
                     with request_admission_lock(self.service.folder):
                         if not owner_available():
-                            return 'ATTACHED_BROKER_CONTEXT_LOST'
+                            continue
                         maintenance = read_maintenance_marker(self.service.folder)
                         maintenance_requested = bool(
                             maintenance and maintenance.get('phase') == 'REQUESTED')
@@ -1534,7 +1576,8 @@ class ViewPointCollector:
                 except (OSError, ValueError, TimeoutError) as exc:
                     print('Collector request admission unavailable',
                           type(exc).__name__, flush=True)
-                pending = next_request(queue, previous_kind)
+                pending = next_request(queue, previous_kind,
+                                       prefer_initial_portfolio=browser is not None and previous_kind is None)
                 if pending is None:
                     try:
                         with request_admission_lock(self.service.folder):
@@ -1570,7 +1613,7 @@ class ViewPointCollector:
                     try:
                         with export_lock(queue / 'viewpoint-export.lock', timeout_seconds=5):
                             if not owner_available():
-                                return 'ATTACHED_BROKER_CONTEXT_LOST'
+                                continue
                             csv_block = None
                             if browser is not None and kind != 'portfolio':
                                 charts = _viewpoint_pages(context)
@@ -1819,6 +1862,16 @@ def setup():
                     broker_authentication_state=broker_authentication_state,
                 )
                 with sync_playwright() as playwright:
+                    def record_wait(reason):
+                        # Keep the active service stage for loss diagnosis after the wait.
+                        _record_collector_lifecycle(
+                            collector.service.folder, state=reason,
+                            stage='waiting for the existing Edge broker tab',
+                            started_at_utc=started_at_utc,
+                            broker_authentication_state=(
+                                'AUTHENTICATION_REQUIRED' if reason == 'AUTHENTICATION_REQUIRED'
+                                else 'UNVERIFIED'))
+
                     connection = load_edge_connection_config(collector.service.folder)
                     attached_to_existing_browser = connection is not None
                     if connection is not None or environ.get('JSE_VIEWPOINT_ATTACH_EXISTING_ONLY') == '1':
@@ -1829,7 +1882,8 @@ def setup():
                             broker_authentication_state=broker_authentication_state)
                         if connection is None:
                             raise BrowserConnectionError('CDP_ENDPOINT_UNAVAILABLE')
-                        edge_browser, context = _attach_existing_edge(playwright, connection)
+                        edge_browser, context = _attach_existing_edge(
+                            playwright, connection, on_wait=record_wait)
                     else:
                         stage = 'open dedicated browser profile'
                         context = playwright.chromium.launch_persistent_context(
@@ -1853,6 +1907,15 @@ def setup():
                         cleanup_started=cleanup_state['started']))
                     for existing_page in context.pages:
                         observe_page(existing_page)
+
+                    def record_chart_session():
+                        nonlocal stage, broker_authentication_state
+                        stage = 'serve existing ViewPoint chart requests'
+                        broker_authentication_state = 'VIEWPOINT_PANEL_VERIFIED_AT_STARTUP'
+                        _record_collector_lifecycle(
+                            collector.service.folder, state='PANEL_VERIFIED', stage=stage,
+                            started_at_utc=started_at_utc,
+                            broker_authentication_state=broker_authentication_state)
 
                     def record_ost_session():
                         nonlocal stage, broker_authentication_state
@@ -1878,7 +1941,7 @@ def setup():
                             broker_authentication_state=broker_authentication_state)
 
                     def serve_verified_viewpoint(verified_page):
-                        nonlocal broker_authentication_state
+                        nonlocal broker_authentication_state, error_type
                         result = collector.serve(
                             context,
                             attached_page=(verified_page
@@ -1887,10 +1950,16 @@ def setup():
                                      else None),
                             connection=connection,
                             on_ost_only=record_ost_session,
+                            on_chart=record_chart_session,
+                            on_wait=record_wait,
                         )
                         if (attached_to_existing_browser
                                 and result == 'ATTACHED_BROKER_CONTEXT_LOST'):
                             broker_authentication_state = 'BROWSER_CONTEXT_UNAVAILABLE'
+                            error_type = result
+                        if result == 'AUTHENTICATION_PENDING_WINDOW_ENDED':
+                            broker_authentication_state = 'AUTHENTICATION_REQUIRED'
+                            error_type = result
                         return result
 
                     try:
@@ -1926,9 +1995,11 @@ def setup():
                             )
                             stage = 'serve existing ViewPoint chart requests'
                             result = serve_verified_viewpoint(existing[0])
+                            if result in {'ATTACHED_BROKER_CONTEXT_LOST', 'AUTHENTICATION_PENDING_WINDOW_ENDED'}:
+                                exit_reason = result
+                                return 1
                             exit_code = 0
-                            exit_reason = (result if result in {
-                                'MAINTENANCE_REQUESTED', 'ATTACHED_BROKER_CONTEXT_LOST'}
+                            exit_reason = (result if result == 'MAINTENANCE_REQUESTED'
                                            else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
                         if attached_to_existing_browser:
@@ -1942,6 +2013,9 @@ def setup():
                                         completed_at_utc=datetime.now(timezone.utc).isoformat())
                                     write_maintenance_marker(collector.service.folder, maintenance)
                                 result = serve_verified_viewpoint(ost_pages[0])
+                                if result in {'ATTACHED_BROKER_CONTEXT_LOST', 'AUTHENTICATION_PENDING_WINDOW_ENDED'}:
+                                    exit_reason = result
+                                    return 1
                                 exit_code = 0
                                 exit_reason = result or 'COLLECTOR_STOPPED_CLEANLY'
                                 return 0

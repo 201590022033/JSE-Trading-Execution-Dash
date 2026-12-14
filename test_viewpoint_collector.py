@@ -376,6 +376,91 @@ class ViewPointCollectorTests(unittest.TestCase):
             self.assertEqual(result, 'ATTACHED_BROKER_CONTEXT_LOST')
             self.assertFalse(heartbeat.exists())
 
+    def test_rebinding_waits_without_heartbeat_then_reads_on_same_connection(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            queue = root / 'viewpoint-requests'
+            queue.mkdir()
+            heartbeat = queue / 'heartbeat'
+            heartbeat.touch()
+            request = queue / ('e' * 32 + '.json')
+            request.write_text(json.dumps({'kind': 'portfolio'}))
+            context, replacement = self._attached_ost()
+            previous = MagicMock()
+            previous.url = collector.VIEWPOINT
+            previous.is_closed.return_value = True
+            context.pages = []
+            worker = collector.ViewPointCollector(SimpleNamespace(folder=root, root=root))
+            worker.collect_ost_portfolio = MagicMock(return_value={'state': 'AVAILABLE'})
+            collector.write_maintenance_marker(root, {
+                'schema': 'viewpoint-maintenance-v1', 'phase': 'REQUESTED', 'state': 'REQUESTED'})
+            waiting, verified = MagicMock(), MagicMock()
+
+            def restored(*args, **kwargs):
+                self.assertFalse(heartbeat.exists())
+                self.assertTrue(request.exists())
+                worker.collect_ost_portfolio.assert_not_called()
+                context.pages = [replacement]
+
+            context.wait_for_event.side_effect = restored
+            result = worker.serve(context, attached_page=previous, browser=context.browser,
+                                  on_ost_only=verified, on_wait=waiting)
+            self.assertEqual(result, 'MAINTENANCE_REQUESTED')
+            waiting.assert_called_once_with('CDP_BROKER_TAB_NOT_FOUND')
+            verified.assert_called_once_with()
+            worker.collect_ost_portfolio.assert_called_once_with(context)
+            context.new_page.assert_not_called()
+            replacement.goto.assert_not_called()
+            self.assertTrue(request.with_suffix('.result').exists())
+            self.assertFalse(heartbeat.exists())
+
+    def test_rebinding_never_switches_context_or_accepts_duplicate_tabs(self):
+        original, page = self._attached_ost()
+        other, _ = self._attached_ost()
+        original.browser.contexts = [original, other]
+        self.assertEqual(collector._wait_for_broker_page(
+            original.browser, original=original, timeout_seconds=0), (None, 'CDP_BROKER_TAB_AMBIGUOUS'))
+        original.pages = []
+        self.assertEqual(collector._wait_for_broker_page(
+            original.browser, original=original, timeout_seconds=0), (None, 'CDP_CONTEXT_SPLIT'))
+        original.pages = [page]
+        original.browser.contexts = [original]
+        page.locator.return_value.count.return_value = 1
+        self.assertEqual(collector._wait_for_broker_page(
+            original.browser, original=original, timeout_seconds=0), (None, 'AUTHENTICATION_REQUIRED'))
+        page.goto.assert_not_called()
+        original.new_page.assert_not_called()
+
+    def test_unplanned_context_loss_is_not_reported_as_a_clean_exit(self):
+        with TemporaryDirectory() as folder:
+            service = SimpleNamespace(folder=Path(folder))
+            context, _ = self._attached_ost()
+            with (
+                patch('application.strategy_radar.service.RadarService', return_value=service),
+                patch('playwright.sync_api.sync_playwright') as playwright,
+                patch.object(collector, 'load_edge_connection_config', return_value={}),
+                patch.object(collector, 'edge_endpoint_info', return_value=('CDP_READY', 'local')),
+                patch.object(collector.ViewPointCollector, 'serve', return_value='ATTACHED_BROKER_CONTEXT_LOST'),
+            ):
+                playwright.return_value.__enter__.return_value.chromium.connect_over_cdp.return_value = context.browser
+                self.assertEqual(collector.setup(), 1)
+            exit_record = json.loads((service.folder / 'viewpoint-collector-lifecycle.json').read_text())
+            self.assertEqual(exit_record['exit_code'], 1)
+            self.assertEqual(exit_record['error_type'], 'ATTACHED_BROKER_CONTEXT_LOST')
+            self.assertEqual(exit_record['exit_reason'], 'ATTACHED_BROKER_CONTEXT_LOST')
+            self.assertEqual(exit_record['broker_authentication_state'], 'BROWSER_CONTEXT_UNAVAILABLE')
+            context.close.assert_not_called()
+
+    def test_first_attached_automatic_portfolio_read_precedes_older_charts_once(self):
+        with TemporaryDirectory() as folder:
+            queue = Path(folder)
+            chart = queue / ('a' * 32 + '.json')
+            portfolio = queue / ('b' * 32 + '.json')
+            chart.write_text(json.dumps({'kind': 'equity', 'watches': []}))
+            portfolio.write_text(json.dumps({'kind': 'portfolio', 'auto': True}))
+            self.assertEqual(collector.next_request(queue, prefer_initial_portfolio=True)[0], portfolio)
+            self.assertEqual(collector.next_request(queue, 'portfolio', prefer_initial_portfolio=True)[0], chart)
+
     def test_browser_close_diagnostics_store_only_sanitized_host_and_stage(self):
         with TemporaryDirectory() as folder:
             page = SimpleNamespace(
