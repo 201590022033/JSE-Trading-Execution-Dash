@@ -1,3 +1,36 @@
+## 14 December 2026 - live OST recovery
+
+The 07:50 run connected to Edge and the native download check passed. The
+chart closed during an equity request. The OST fallback read failed at
+07:50:35 and the collector lost the remaining verified context at 07:50:40.
+The earlier clean exit code prevented recovery. The 08:00 morning message
+recorded delivery and marked the failed portfolio unavailable.
+
+The dashboard loaded `9110a5d` after its guarded restart. A due portfolio
+read takes priority over the first chart export on attachment. The collector
+checks the recorded nested menu, waits on the original connection during
+temporary tab changes and reports context loss as a failure. All 272 focused
+tests and 54 protected file checks passed. The audited recovery began at
+12:21 SAST on the existing Edge session. No other collector or scheduled
+verification job is needed.
+
+See the [dated recovery result](../../email_report/P0_OST_LIVE_RECOVERY_RESULT_2026-12-14.md)
+for detailed evidence and rollback. Earlier entries below are historical.
+
+At 12:34 SAST the only collector was waiting for Edge to approve the
+connection started at 12:21:11. Edge showed the permission dialog in the
+window containing the OST tab. The connection deadline is 12:51:11 SAST.
+There was no serving heartbeat or successful native OST capture. Broker
+authentication remained unverified. No separate broker login was opened.
+The two matching simulated reads 300.596 seconds apart are offline evidence.
+
+### Single next executable task
+
+Complete the existing Edge permission step before its deadline if the
+12:21 connection is still pending. Check the comparison receipt for two
+distinct verified native timestamps. If the connection has expired, its old
+prompt cannot restore it. Preserve the running supervisor and its limits.
+
 ## 13 December 2026, evening SAST - OST read and Edge connection recovery
 
 **Native acceptance remains open.** The last collector exited at 14:46:39

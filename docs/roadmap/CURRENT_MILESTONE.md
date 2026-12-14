@@ -1,3 +1,14 @@
+## Project B P0 OST portfolio integration, 14 December 2026
+
+The operational dashboard runs `9110a5d` on the single master checkout. The
+existing Edge connection and native download check succeeded at 07:50. The
+first balance read failed during a browser tab change. The 08:00 report
+accurately disclosed the unavailable data. The guarded release repaired
+context-loss recovery, the recorded nested menu path and startup priority.
+The current status is recorded in the
+[dated recovery result](../email_report/P0_OST_LIVE_RECOVERY_RESULT_2026-12-14.md)
+and [canonical checkpoint](../project_b/recovery/PROJECT_B_RECOVERY_CHECKPOINT.md).
+
 ## Project B P0 OST portfolio integration, 13 December 2026
 
 Native proof is outstanding. The existing collector can use a uniquely
