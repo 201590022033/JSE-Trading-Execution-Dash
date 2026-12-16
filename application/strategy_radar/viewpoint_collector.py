@@ -164,16 +164,106 @@ def _viewpoint_pages(context):
 
 
 def _existing_ost_shell(page):
-    from .ost_portfolio import MENU, PORTFOLIO, _on, _ost_url
+    from .ost_portfolio import MENU, PORTFOLIO, _on, ost_page
 
-    return (_ost_url(page.url) and not _visible_broker_auth_form(page)
+    return (ost_page(page) and not _visible_broker_auth_form(page)
             and any(_on(frame, MENU) or _on(frame, PORTFOLIO) for frame in page.frames))
+
+
+def _portfolio_page_check(context):
+    """Reconcile Playwright with Edge on the owner's socket. Never log URLs or IDs."""
+    from playwright.sync_api import Error
+    from .ost_portfolio import HOST, MENU, PORTFOLIO, _on, _ost_url, ost_page
+
+    pages = context.pages
+    evidence = {
+        'ost_pages': sum(ost_page(p) for p in pages),
+        'chart_pages': len(_viewpoint_pages(context)),
+        'menu_frames': sum(_on(f, MENU) for p in pages for f in p.frames),
+        'portfolio_frames': sum(_on(f, PORTFOLIO) for p in pages for f in p.frames),
+    }
+    if not context.browser:
+        return evidence, None
+    # Edge can report different profile IDs for pages Playwright groups into
+    # one default context. Metadata can veto a read but never authorise one.
+    try:
+        session = context.browser.new_browser_cdp_session()
+        try:
+            targets = session.send('Target.getTargets')['targetInfos']
+        finally:
+            session.detach()
+        shells = {p.url for p in pages if ost_page(p)}
+        ost, charts = [], []
+        for target in targets:
+            url = target.get('url', '')
+            if not isinstance(url, str) or not url.startswith('https://'):
+                continue
+            try:
+                host = urlsplit(url).hostname
+            except ValueError:
+                continue
+            if target.get('type') != 'page':
+                if _ost_url(url):
+                    key = 'edge_ost_frames' if target.get('type') == 'iframe' else 'edge_ost_other'
+                    evidence[key] = evidence.get(key, 0) + 1
+                continue
+            if host == HOST and (_ost_url(url) or url in shells):
+                ost.append(target)
+            elif host == 'viewpoint.iress.co.za':
+                charts.append(target)
+        evidence['edge_ost_pages'] = len(ost)
+        evidence['edge_chart_pages'] = len(charts)
+        if len(ost) > 1 or len(charts) > 1:
+            return evidence, 'OST_PORTFOLIO_PAGE_AMBIGUOUS'
+        if ost and charts:
+            if not all(t.get('browserContextId') for t in (ost[0], charts[0])):
+                return evidence, 'OST_CONTEXT_UNVERIFIED'
+            if ost[0]['browserContextId'] != charts[0]['browserContextId']:
+                return evidence, 'OST_CONTEXT_SPLIT'
+    except (Error, ValueError, TypeError, KeyError):
+        evidence['edge_check_unavailable'] = True
+    if (evidence['ost_pages'] and evidence['chart_pages']
+            and (evidence.get('edge_ost_pages') != 1 or evidence.get('edge_chart_pages') != 1)):
+        return evidence, 'OST_CONTEXT_UNVERIFIED'
+    return evidence, None
+
+
+def _portfolio_pages(context):
+    """Wait briefly for a late existing tab without navigating or starting Edge."""
+    from playwright.sync_api import Error, TimeoutError as PlaywrightTimeoutError
+    from .ost_portfolio import ost_page
+
+    if not any(ost_page(p) for p in context.pages):
+        try:
+            # Handle a newly attached Page as well as navigation of a blank
+            # tab. Re-evaluate the full context after pumping queued events.
+            context.wait_for_event('page', predicate=ost_page, timeout=2000)
+        except PlaywrightTimeoutError:
+            pass
+        except Error:
+            return [], 'OST_PAGE_CLOSED'
+    evidence, reason = _portfolio_page_check(context)
+    if not reason:
+        pages = context.pages
+        if any(ost_page(p) for p in pages):
+            selected, status = _select_attached_browser_context(
+                context.browser.contexts if context.browser else [context])
+            if selected == context and status == 'CDP_READY':
+                return pages, None
+            reason = ('OST_CONTEXT_SPLIT' if status == 'CDP_CONTEXT_SPLIT'
+                      else 'OST_PORTFOLIO_PAGE_AMBIGUOUS')
+        elif evidence.get('edge_ost_pages') or evidence.get('edge_ost_other'):
+            reason = 'OST_PAGE_NOT_ATTACHED'
+        elif evidence['chart_pages']:
+            reason = 'OST_CHART_ONLY'
+    print('OST portfolio page checks', json.dumps(evidence), flush=True)
+    return [], reason or 'OST_PAGE_UNAVAILABLE'
 
 
 def _wait_for_attached_session(context, *, on_authentication_required,
                                timeout_seconds=1800):
     """Observe normal sign-in on this connection. Never trigger a broker login."""
-    from .ost_portfolio import _ost_url
+    from .ost_portfolio import ost_page
     from playwright.sync_api import Error
 
     deadline = monotonic() + 8  # Allow a loading shell to finish rendering.
@@ -185,7 +275,7 @@ def _wait_for_attached_session(context, *, on_authentication_required,
         if selected is not context:
             raise BrowserConnectionError('CDP_CONTEXT_SPLIT')
         candidates = _viewpoint_pages(context) + [
-            page for page in context.pages if _ost_url(page.url)]
+            page for page in context.pages if ost_page(page)]
         if any((_visible_viewpoint_panel(page) and not _visible_broker_auth_form(page))
                or _existing_ost_shell(page) for page in candidates):
             return
@@ -230,7 +320,7 @@ def _attached_broker_page_is_verified(context, page):
 
 def _select_attached_browser_context(contexts):
     """Select the unique Edge context with a ViewPoint or exact OST page."""
-    from .ost_portfolio import _ost_url
+    from .ost_portfolio import ost_page
 
     viewpoint_matches = []
     ost_matches = []
@@ -238,7 +328,7 @@ def _select_attached_browser_context(contexts):
         viewpoint_matches.extend(
             (context, page) for page in _viewpoint_pages(context))
         ost_matches.extend(
-            (context, page) for page in context.pages if _ost_url(page.url))
+            (context, page) for page in context.pages if ost_page(page))
     if len(viewpoint_matches) > 1:
         return None, 'CDP_BROKER_TAB_AMBIGUOUS'
     if len(ost_matches) > 1:
@@ -258,7 +348,7 @@ def _select_attached_browser_context(contexts):
 def _wait_for_broker_page(browser, *, original=None, on_wait=None, timeout_seconds=1800):
     """Observe tab changes over the same connection without driving any page."""
     from playwright.sync_api import Error, TimeoutError as PlaywrightTimeoutError
-    from .ost_portfolio import _ost_url
+    from .ost_portfolio import ost_page
 
     deadline = monotonic() + timeout_seconds
     reported = None
@@ -271,7 +361,7 @@ def _wait_for_broker_page(browser, *, original=None, on_wait=None, timeout_secon
         if context is not None:
             if original is None:
                 return context, 'CDP_READY'
-            pages = _viewpoint_pages(context) + [p for p in context.pages if _ost_url(p.url)]
+            pages = _viewpoint_pages(context) + [p for p in context.pages if ost_page(p)]
             ready = next((p for p in pages if _attached_broker_page_is_verified(context, p)), None)
             if ready is not None:
                 return ready, 'CDP_READY'
@@ -1160,7 +1250,13 @@ class ViewPointCollector:
             return unavailable('PORTFOLIO_TARGET_INVALID')
         if expected is None:
             return unavailable('PORTFOLIO_TARGET_NOT_CONFIGURED')
-        result = read_open_portfolio(context.pages, expected_portfolio=expected)
+        pages, reason = _portfolio_pages(context)
+        if reason:
+            return unavailable(reason)
+        previous = store.read()
+        result = read_open_portfolio(
+            pages, expected_portfolio=expected,
+            refresh_open=bool(previous.get('last_successful_at')))
         reason = result.get('reason')
         if not result.get('ok'):
             if result.get('menu_checks'):
@@ -1169,7 +1265,7 @@ class ViewPointCollector:
         try:
             observation = snapshot_observation(result)
             merged = merge_observation(
-                store.read(), observation, attempted_at=now, source=OST_SOURCE,
+                previous, observation, attempted_at=now, source=OST_SOURCE,
             )
             store.write(merged)
         except (OSError, ValueError, TypeError, KeyError):
@@ -2016,8 +2112,8 @@ def setup():
                                            else 'COLLECTOR_STOPPED_CLEANLY')
                             return 0
                         if attached_to_existing_browser:
-                            from .ost_portfolio import _ost_url
-                            ost_pages = [page for page in context.pages if _ost_url(page.url)]
+                            from .ost_portfolio import ost_page
+                            ost_pages = [page for page in context.pages if ost_page(page)]
                             if len(ost_pages) == 1 and _existing_ost_shell(ost_pages[0]):
                                 record_ost_session()
                                 if maintenance_restart:

@@ -228,6 +228,84 @@ class PortfolioRefreshTests(unittest.TestCase):
             self.assertEqual(scoped[section]["rows"], [])
 
     @unittest.skipIf(sync_playwright is None, "Playwright is not installed")
+    def test_attached_edge_rereads_open_portfolio_and_retains_snapshot_on_failure(self):
+        """Attach after the synthetic OST frame tree and chart are open in Edge."""
+        from application.strategy_radar import viewpoint_collector as worker
+        from application.daily_report.sources import read_portfolio_status
+        from connected_accounts import connected_snapshot
+
+        profile = self.root / "TestEdge"
+        directory = self.root / "runtime" / "portfolio"
+        directory.mkdir()
+        snapshot = directory / "ost-snapshot.json"
+        atomic_json(directory / "target.json", {"portfolio_id": "1234567.FUT-JACKSON"})
+        data = f'<iframe name="data" src="{PORTFOLIO}"></iframe>'
+        documents = {
+            (HOST, "/ost/"): f'<iframe src="{SHELL}"></iframe>',
+            (HOST, SHELL): f'<iframe src="{INNER}"></iframe>',
+            (HOST, INNER): f'<iframe src="{MENU}"></iframe>',
+            (HOST, MENU): data,
+            (HOST, PORTFOLIO): portfolio(),
+            ("viewpoint.iress.co.za", "/st/"): '<div id="worksheetTabs">Equity</div>',
+        }
+        requests = []
+
+        def synthetic(route):
+            target = urlsplit(route.request.url)
+            requests.append((route.request.method, target.netloc, target.path))
+            body = documents.get((target.netloc, target.path))
+            if body is None or route.request.method != "GET":
+                route.abort()
+            else:
+                route.fulfill(content_type="text/html", body=body)
+
+        with (sync_playwright() as playwright,
+              patch("application.portfolio_snapshot.OST_SNAPSHOT_PATH", snapshot),
+              patch("connected_accounts.cached_ig_status", return_value={"state": "UNAVAILABLE"})):
+            owner = playwright.chromium.launch_persistent_context(
+                str(profile), channel="msedge", headless=True,
+                args=["--disable-background-networking", "--remote-debugging-port=0",
+                      "--remote-debugging-address=127.0.0.1", "--host-resolver-rules=MAP * ~NOTFOUND"])
+            try:
+                owner.route("**/*", synthetic)
+                ost = owner.pages[0]
+                ost.goto(f"https://{HOST}/ost/")
+                chart = owner.new_page()
+                chart.goto(worker.VIEWPOINT)
+                port, path = (profile / "DevToolsActivePort").read_text("ascii").splitlines()[:2]
+                self.assertTrue(port.isdigit() and path.startswith("/devtools/browser/"))
+                with patch.object(worker, "edge_endpoint_info",
+                                  return_value=("CDP_READY", f"ws://127.0.0.1:{port}{path}")):
+                    browser, context = worker._attach_existing_edge(playwright, {})
+                self.assertEqual(len(browser.contexts), 1)
+                self.assertEqual(worker._portfolio_page_check(context)[0]["portfolio_frames"], 1)
+                collector = ViewPointCollector(SimpleNamespace(root=self.root, folder=self.queue.parent))
+                first = collector.collect_ost_portfolio(context)
+                self.assertEqual(first["state"], "AVAILABLE")
+                requests.clear()
+                documents[HOST, PORTFOLIO] = portfolio().replace("2,286.89", "2,433.11")
+                second = collector.collect_ost_portfolio(context)
+                self.assertEqual(second["state"], "AVAILABLE")
+                self.assertGreater(second["last_successful_at"], first["last_successful_at"])
+                self.assertEqual(requests, [("GET", HOST, PORTFOLIO)])
+                documents[HOST, PORTFOLIO] = '<input type="password">'
+                failed = collector.collect_ost_portfolio(context)
+                self.assertEqual(failed["reason"], "AUTHENTICATION_REQUIRED")
+                restored = PortfolioSnapshotStore(snapshot, source=OST_SOURCE).report_status()
+                self.assertEqual(restored["last_successful_at"], second["last_successful_at"])
+                self.assertEqual(restored["freshness"], "STALE")
+                self.assertEqual(connected_snapshot()["portfolio_snapshot"], restored)
+                report = read_portfolio_status()["data"]
+                self.assertEqual(report["freshness"], "STALE")
+                self.assertEqual(report["account_value"], 2433.11)
+                self.assertEqual(report["retrieved_at"], second["last_successful_at"])
+                self.assertEqual(owner.pages, [ost, chart])
+                self.assertEqual(chart.url, worker.VIEWPOINT)
+                self.assertEqual(chart.locator("#worksheetTabs").inner_text(), "Equity")
+            finally:
+                owner.close()
+
+    @unittest.skipIf(sync_playwright is None, "Playwright is not installed")
     def test_click_queues_capture_and_renders_the_new_persisted_snapshot(self):
         browser_html = HTML.replace('<section id="connected-detail"></section>', '''
 <section id="connected-detail"></section>

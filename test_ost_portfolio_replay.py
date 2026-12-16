@@ -120,6 +120,92 @@ class OstPortfolioReplayTests(unittest.TestCase):
         self.assertEqual(self.requests.count(("GET", HOST, PORTFOLIO)), 1)
         self.assertTrue(all(method == "GET" for method, _, _ in self.requests))
 
+    def open_existing_portfolio(self, suffix=""):
+        self.pages[INNER] = (
+            f'<iframe src="{MENU}"></iframe><iframe name="data" src="{PORTFOLIO}{suffix}"></iframe>')
+        self.open(SHELL)
+        self.requests.clear()
+        return self.page.frame(name="data")
+
+    def test_open_frame_uses_one_bounded_get_only_on_requested_refresh(self):
+        frame = self.open_existing_portfolio()
+        original = [(item, item.url) for item in self.page.frames]
+        self.pages[PORTFOLIO] = portfolio().replace("1,299.60", "1,444.80").replace(
+            "11 Dec 2026 17:51", "15 Dec 2026 11:42")
+        prior = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON")
+        self.assertEqual(prior["cash_available"], 1299.60)
+        self.assertEqual(self.requests, [])
+        with patch.object(frame, "goto", wraps=frame.goto) as navigate:
+            result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                         refresh_open=True)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["worksheet_restored"])
+        self.assertEqual(result["cash_available"], 1444.80)
+        self.assertEqual(result["broker_valuation_at"], "2026-12-15T11:42:00+02:00")
+        self.assertEqual(original, [(item, item.url) for item in self.page.frames])
+        self.assertEqual(self.requests, [("GET", HOST, PORTFOLIO)])
+        navigate.assert_called_once_with(f"https://{HOST}{PORTFOLIO}", timeout=5000,
+                                         wait_until="domcontentloaded")
+
+    def test_same_origin_wrapper_preserves_the_worksheet_and_rejects_duplicate_frames(self):
+        data = f'<iframe name="data" src="{PORTFOLIO}"></iframe>'
+        self.pages["/"] = data
+        self.open("/")
+        self.requests.clear()
+        result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                     refresh_open=True)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.requests, [("GET", HOST, PORTFOLIO)])
+        self.assertEqual(self.page.url, f"https://{HOST}/")
+        self.pages["/"] = data + data.replace('name="data"', 'name="other"')
+        self.open("/")
+        self.requests.clear()
+        result = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                     refresh_open=True)
+        self.assertEqual(result["reason"], "OST_PORTFOLIO_PAGE_AMBIGUOUS")
+        self.assertEqual(self.requests, [])
+
+    def test_unsafe_open_documents_and_uncommitted_account_are_never_refreshed(self):
+        def refresh():
+            return read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                       refresh_open=True)
+
+        for suffix in ("?action=other", "#action"):
+            self.open_existing_portfolio(suffix)
+            self.assertEqual(refresh()["reason"], "OST_PORTFOLIO_REFRESH_UNSAFE")
+            self.assertEqual(self.requests, [])
+        self.open(PORTFOLIO)
+        self.requests.clear()
+        self.assertEqual(refresh()["reason"], "OST_PORTFOLIO_REFRESH_UNSAFE")
+        self.assertEqual(self.requests, [])
+        frame = self.open_existing_portfolio()
+        frame.locator("select").select_option(index=1)
+        self.assertEqual(refresh()["reason"], "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
+        self.assertEqual(self.requests, [])
+
+    def test_refresh_rejects_changed_selection_login_and_timeout_without_publishing(self):
+        def refresh():
+            return read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                       refresh_open=True)
+
+        frame = self.open_existing_portfolio()
+        with patch.object(frame, "goto", side_effect=PlaywrightTimeoutError("private")):
+            self.assertEqual(refresh(), {"ok": False, "reason": "OST_PORTFOLIO_REFRESH_TIMEOUT"})
+        with patch.object(frame, "goto", side_effect=Error("private")):
+            self.assertEqual(refresh(), {"ok": False, "reason": "OST_PORTFOLIO_REFRESH_FAILED"})
+        self.assertEqual(self.requests, [])
+        self.pages[PORTFOLIO] = portfolio().replace("<option selected>", "<option>").replace(
+            "<option>7654321", "<option selected>7654321")
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table") as table:
+            self.assertEqual(refresh(), {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"})
+            table.assert_not_called()
+        self.assertEqual(self.requests, [("GET", HOST, PORTFOLIO)])
+        self.pages[PORTFOLIO] = portfolio()
+        self.open_existing_portfolio()
+        self.pages[PORTFOLIO] = self.pages[LOGIN]
+        self.assertEqual(refresh(), {"ok": False, "reason": "AUTHENTICATION_REQUIRED"})
+        self.assertEqual(self.requests, [("GET", HOST, PORTFOLIO)])
+
     def test_recorded_collapsed_menu_rejects_other_targets_and_unsafe_links(self):
         valid = f'<a href="{PORTFOLIO}" target="data">Portfolio</a>'
         for link in (valid + valid, valid.replace("data", "_blank"),
@@ -283,6 +369,12 @@ class OstPortfolioReplayTests(unittest.TestCase):
         self.assertEqual(self.page.locator("select").input_value(), "prior")
         self.assertEqual([path for method, _, path in self.requests if method == "POST"],
                          [PORTFOLIO, PORTFOLIO])
+        frame = self.open_existing_portfolio()
+        refreshed = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                        refresh_open=True)
+        self.assertTrue(refreshed["ok"], refreshed)
+        self.assertEqual(frame.locator("select").input_value(), "prior")
+        self.assertEqual(self.requests, [("POST", HOST, PORTFOLIO)] * 2)
 
     def test_foreign_go_control_and_ambiguous_navigation_are_rejected(self):
         body = portfolio().replace("<option selected>", "<option>").replace(
@@ -305,7 +397,7 @@ class OstPortfolioReplayTests(unittest.TestCase):
     def test_failed_capture_restores_the_original_worksheet(self):
         self.open(SHELL)
 
-        def failed_after_navigation(page, *, expected_portfolio):
+        def failed_after_navigation(page, *, expected_portfolio, refresh_open):
             page.frame(name="data").goto(f"https://{HOST}{PORTFOLIO}")
             return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
 
@@ -330,7 +422,7 @@ class OstPortfolioReplayTests(unittest.TestCase):
     def test_missing_original_worksheet_prevents_publication(self):
         self.open(SHELL)
 
-        def lost_after_navigation(page, *, expected_portfolio):
+        def lost_after_navigation(page, *, expected_portfolio, refresh_open):
             page.frame(name="data").frame_element().evaluate("frame => frame.remove()")
             return {"ok": True}
 

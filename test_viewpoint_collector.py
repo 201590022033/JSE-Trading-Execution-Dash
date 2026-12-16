@@ -345,6 +345,79 @@ class ViewPointCollectorTests(unittest.TestCase):
             collector._select_attached_browser_context([unrelated, selected]),
             (selected, 'CDP_READY'))
 
+    def test_late_ost_page_on_existing_connection_does_not_create_or_navigate_a_tab(self):
+        context, page = self._attached_ost()
+        chart = MagicMock(url=collector.VIEWPOINT, frames=[])
+        context.pages = [chart]
+        session = context.browser.new_browser_cdp_session.return_value
+        session.send.return_value = {'targetInfos': [
+            {'type': 'page', 'url': chart.url, 'browserContextId': 'one'},
+            {'type': 'page', 'url': page.url, 'browserContextId': 'one'},
+        ]}
+
+        def attach(event, *, predicate, timeout):
+            self.assertEqual((event, timeout), ('page', 2000))
+            self.assertTrue(predicate(page))
+            context.pages.append(page)
+
+        context.wait_for_event.side_effect = attach
+        self.assertEqual(collector._portfolio_pages(context), ([chart, page], None))
+        session.send.assert_called_once_with('Target.getTargets')
+        session.detach.assert_called_once()
+        context.new_page.assert_not_called()
+        page.goto.assert_not_called()
+        chart.goto.assert_not_called()
+
+    def test_invisible_ost_tab_is_classified_without_disclosing_target_details(self):
+        context, page = self._attached_ost()
+        chart = MagicMock(url=collector.VIEWPOINT, frames=[])
+        context.pages = [chart]
+        session = context.browser.new_browser_cdp_session.return_value
+        context.wait_for_event.side_effect = PlaywrightTimeoutError('no page')
+        target = {'type': 'page', 'url': page.url + '?private=value',
+                  'browserContextId': 'sensitive'}
+        for targets, reason in (
+            ([], 'OST_CHART_ONLY'),
+            ([target], 'OST_PAGE_NOT_ATTACHED'),
+            ([dict(target, type='other')], 'OST_PAGE_NOT_ATTACHED'),
+            ([dict(target, browserContextId=None)], 'OST_CONTEXT_UNVERIFIED'),
+            ([target, target], 'OST_PORTFOLIO_PAGE_AMBIGUOUS'),
+            ([dict(target, browserContextId='different')], 'OST_CONTEXT_SPLIT'),
+        ):
+            session.send.return_value = {'targetInfos': [
+                dict(target, url=chart.url), *targets,
+            ]}
+            with self.subTest(reason=reason), patch('builtins.print') as output:
+                self.assertEqual(collector._portfolio_pages(context), ([], reason))
+                self.assertNotIn('private', str(output.call_args))
+                self.assertNotIn('sensitive', str(output.call_args))
+                self.assertNotIn('https', str(output.call_args))
+        context.new_page.assert_not_called()
+        chart.goto.assert_not_called()
+        # Playwright may merge both visible pages into one default context.
+        # Distinct Edge profile IDs remain a veto even when both tabs appear.
+        context.pages.append(page)
+        with patch('builtins.print'):
+            self.assertEqual(collector._portfolio_pages(context), ([], 'OST_CONTEXT_SPLIT'))
+            session.send.side_effect = PlaywrightError('do not log browser data')
+            self.assertEqual(collector._portfolio_pages(context), ([], 'OST_CONTEXT_UNVERIFIED'))
+
+    def test_ost_wrapper_requires_exact_broker_frame_and_matching_top_origin(self):
+        context, page = self._attached_ost()
+        page.url = 'https://securities.standardbank.co.za/'
+        menu = page.frames[0]
+        for same_origin, result in ((False, 'CDP_BROKER_TAB_NOT_FOUND'), (True, 'CDP_READY')):
+            menu.evaluate.return_value = same_origin
+            self.assertEqual(collector._select_attached_browser_context([context])[1], result)
+        menu.url = 'https://example.org/ost/sp/frontofficesecure/security/topmenu.aspx'
+        self.assertEqual(collector._select_attached_browser_context([context])[1],
+                         'CDP_BROKER_TAB_NOT_FOUND')
+        page.url = 'https://securities.standardbank.co.za:443/ost'
+        self.assertEqual(collector._select_attached_browser_context([context])[1], 'CDP_READY')
+        page.url = 'https://securities.standardbank.co.za:444/ost'
+        self.assertEqual(collector._select_attached_browser_context([context])[1],
+                         'CDP_BROKER_TAB_NOT_FOUND')
+
     def test_attached_edge_rejects_multiple_ost_tabs_across_profiles(self):
         first = SimpleNamespace(pages=[
             SimpleNamespace(url='https://securities.standardbank.co.za/ost/home')])

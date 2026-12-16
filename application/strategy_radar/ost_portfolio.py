@@ -52,13 +52,40 @@ POSITION_HEADINGS = (
 
 
 def _ost_url(url):
-    parts = urlsplit(url)
-    return (parts.scheme == "https" and parts.netloc.casefold() == HOST
-            and parts.path.casefold().startswith("/ost/"))
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return (parts.scheme == "https" and parts.netloc.casefold() in {HOST, HOST + ":443"}
+            and (parts.path.casefold() == "/ost" or parts.path.casefold().startswith("/ost/")))
 
 
 def _on(frame, path):
     return _ost_url(frame.url) and urlsplit(frame.url).path.casefold() == path
+
+
+def ost_page(page):
+    """Recognise the signed-in frame tree even if the outer URL is a shell.
+
+    An embedded broker frame on another site must never qualify. Check the
+    actual top document from the recorded frame, subject to same-origin policy.
+    """
+    if _ost_url(page.url):
+        return True
+    try:
+        for frame in getattr(page, "frames", ()):
+            if not (_on(frame, MENU) or _on(frame, PORTFOLIO)):
+                continue
+            if frame.evaluate("""host => {
+                try {
+                    return window !== top && location.origin === "https://" + host &&
+                        top.location.origin === location.origin;
+                } catch { return false; }
+            }""", HOST) is True:
+                return True
+    except Error:
+        return False
+    return False
 
 
 def _visible(locator):
@@ -337,7 +364,38 @@ def _read_rows(rows):
     return summary, list(positions.values()), rejected
 
 
-def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
+def _refresh_open_frame(page, frame):
+    """GET only the known nested portfolio document, never replay a form submit."""
+    original = frame.url
+    if (frame.parent_frame is None or original.casefold() != f"https://{HOST}{PORTFOLIO}"
+            or not frame.evaluate("""() => {
+                try {
+                    for (let current = window; current !== top; current = current.parent) {
+                        if (current.parent.location.origin !== location.origin) return false;
+                    }
+                    return true;
+                } catch { return false; }
+            }""")):
+        raise ValueError("OST_PORTFOLIO_REFRESH_UNSAFE")
+    try:
+        response = frame.goto(original, timeout=5000, wait_until="domcontentloaded")
+    except PlaywrightTimeoutError as exc:
+        raise ValueError("OST_PORTFOLIO_REFRESH_TIMEOUT") from exc
+    except Error as exc:
+        if page.is_closed() or frame.is_detached():
+            raise
+        raise ValueError("OST_PORTFOLIO_REFRESH_FAILED") from exc
+    if frame.is_detached() or frame not in page.frames:
+        raise ValueError("OST_FRAME_CHANGED")
+    if _ost_url(frame.url) and _visible(frame.locator('input[type="password"]')):
+        raise ValueError("AUTHENTICATION_REQUIRED")
+    if (not response or response.status != 200 or response.request.method != "GET"
+            or response.request.redirected_from is not None or response.url != original
+            or response.frame is not frame or frame.url != original):
+        raise ValueError("OST_PORTFOLIO_REFRESH_FAILED")
+
+
+def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8, refresh_open=False):
     """Verify the designated portfolio before accepting its visible table."""
     timeout_reason = "OST_PORTFOLIO_NAVIGATION_TIMEOUT"
     try:
@@ -345,18 +403,20 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
             return {"ok": False, "reason": "OST_PAGE_CLOSED"}
         if not isinstance(expected_portfolio, str) or not expected_portfolio.strip():
             return {"ok": False, "reason": "OST_PORTFOLIO_TARGET_NOT_CONFIGURED"}
-        if not _ost_url(page.url):
+        if not ost_page(page):
             return {"ok": False, "reason": "OST_PAGE_UNVERIFIED"}
         if any(_ost_url(frame.url) and _visible(frame.locator('input[type="password"]'))
                for frame in page.frames):
             return {"ok": False, "reason": "AUTHENTICATION_REQUIRED"}
         navigated = False
-        if not any(_on(frame, PORTFOLIO) for frame in page.frames):
+        open_frames = [frame for frame in page.frames if _on(frame, PORTFOLIO)]
+        if not open_frames:
             navigated = _open_portfolio(page)
             if not navigated:
                 return {"ok": False, "reason": "OST_PORTFOLIO_LINK_UNVERIFIED"}
         until = monotonic() + timeout_seconds
-        frame = None
+        frame = open_frames[0] if refresh_open and len(open_frames) == 1 else None
+        original_selection = None
         account = None
         portfolio_label = None
         rows = []
@@ -380,6 +440,15 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
                 if selection is None:
                     return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
                 current, target = selection
+                if refresh_open and open_frames:
+                    if original_selection is None:
+                        original_selection = selection
+                        if current == target:
+                            _refresh_open_frame(page, frame)
+                            continue
+                        # Applying a different account via Go already fetches a new document.
+                    elif selection != original_selection:
+                        return {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"}
                 rows = _target_rows(frame, expected_portfolio, current, target)
                 if rows is None:
                     return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
@@ -439,7 +508,10 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8):
         return {"ok": False, "reason": reason}
     except ValueError as exc:
         if str(exc) in {"OST_PORTFOLIO_CHANGED_DURING_READ", "OST_ACCOUNT_RESTORE_FAILED",
-                        "OST_PORTFOLIO_CONFLICTING_BALANCES", "OST_MENU_TIMEOUT"}:
+                        "OST_PORTFOLIO_CONFLICTING_BALANCES", "OST_MENU_TIMEOUT",
+                        "OST_PORTFOLIO_REFRESH_UNSAFE", "OST_PORTFOLIO_REFRESH_FAILED",
+                        "OST_PORTFOLIO_REFRESH_TIMEOUT", "OST_FRAME_CHANGED",
+                        "AUTHENTICATION_REQUIRED"}:
             return {"ok": False, "reason": str(exc)}
         return {"ok": False, "reason": "OST_PORTFOLIO_READ_UNAVAILABLE"}
 
@@ -469,17 +541,15 @@ def _menu_evidence(page):
         return {"menu_inspection_failed": True}
 
 
-def read_open_portfolio(pages, *, expected_portfolio):
+def read_open_portfolio(pages, *, expected_portfolio, refresh_open=False):
     """Choose a unique existing OST portfolio tab or its observed navigation shell."""
-    ost_pages = [page for page in pages if _ost_url(page.url)]
-    portfolios = [page for page in ost_pages if any(_on(frame, PORTFOLIO) for frame in page.frames)]
-    shells = [page for page in ost_pages if any(_on(frame, MENU) for frame in page.frames)]
-    candidates = portfolios or shells or ost_pages
+    candidates = [page for page in pages if ost_page(page)]
     if len(candidates) != 1:
         return {"ok": False, "reason": "OST_PORTFOLIO_PAGE_AMBIGUOUS" if candidates else "OST_PAGE_UNAVAILABLE"}
     page = candidates[0]
     original_frames = {frame: frame.url for frame in page.frames if _ost_url(frame.url)}
-    result = read_portfolio(page, expected_portfolio=expected_portfolio)
+    refreshing = refresh_open and any(_on(frame, PORTFOLIO) for frame in page.frames)
+    result = read_portfolio(page, expected_portfolio=expected_portfolio, refresh_open=refreshing)
     if result.get("reason") in {"OST_PORTFOLIO_LINK_UNVERIFIED", "OST_MENU_TIMEOUT",
                                 "OST_PORTFOLIO_NAVIGATION_TIMEOUT"}:
         result["menu_checks"] = _menu_evidence(page)
@@ -492,7 +562,7 @@ def read_open_portfolio(pages, *, expected_portfolio):
             original = original_frames.get(frame)
             if original is None:
                 raise Error("Unknown OST worksheet")
-            if frame.url != original:
+            if frame.url != original and not refreshing:
                 restored = frame.goto(original, timeout=4000, wait_until="domcontentloaded")
                 if not restored or not restored.ok or frame.url != original:
                     raise Error("Original OST worksheet was not restored")
