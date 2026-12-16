@@ -227,8 +227,16 @@ class PortfolioBrowserTests(unittest.TestCase):
             now = datetime.now(timezone.utc)
             app = Flask(__name__, static_folder=str(ROOT / "static"), static_url_path="/static")
             app.secret_key = "synthetic-browser-test-only"
+            template = (ROOT / "templates/dashboard.html").read_text(encoding="utf-8")
+            start = template.index('<section id="dashboard-ost"')
+            panel = template[start:template.index('</section>', start) + len('</section>')]
+            self.assertLess(template.index('id="market-overview"'), start)
+            self.assertLess(start, template.index('class="panel strategy-radar-shell"'))
+            dashboard_html = HTML.replace('<div id="paper-unlock"></div>', (
+                '<link rel="stylesheet" href="/static/css/accounts.css">'
+                + panel + '<details id="paper-unlock"><summary>Unlock</summary></details>'))
             app.add_url_rule("/synthetic-dashboard", endpoint="synthetic_dashboard",
-                             view_func=lambda: Response(HTML, mimetype="text/html"))
+                             view_func=lambda: Response(dashboard_html, mimetype="text/html"))
             app.add_url_rule("/synthetic-viewpoint", endpoint="synthetic_viewpoint",
                              view_func=lambda: Response(VIEWPOINT_HTML, mimetype="text/html"))
             app.add_url_rule("/synthetic-viewpoint-no-selection",
@@ -239,7 +247,8 @@ class PortfolioBrowserTests(unittest.TestCase):
                              view_func=lambda: Response(VIEWPOINT_TOOLBAR_HTML, mimetype="text/html"))
             app.add_url_rule("/favicon.ico", endpoint="synthetic_favicon",
                              view_func=lambda: Response(status=204))
-            app.register_blueprint(create_connected_blueprint(lambda: _SyntheticRepository()))
+            app.register_blueprint(create_connected_blueprint(
+                lambda: _SyntheticRepository(), root=Path(directory)))
 
             server = make_server("127.0.0.1", 0, app, threaded=True)
             server_thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -303,6 +312,34 @@ class PortfolioBrowserTests(unittest.TestCase):
                         self.assertIn("ZAR 250,00", text)
                         self.assertIn("Working orders were not available on the OST Portfolio page.", text)
                         self.assertIn("FRESH", text)
+                        summary = page.locator("#dashboard-ost")
+                        values = summary.locator("dl")
+                        open_bank = summary.get_by_role("button")
+                        self.assertEqual(open_bank.get_attribute("data-open-tab"), "portfolio")
+                        self.assertIn("Last successful update", summary.inner_text())
+                        self.assertIn("Broker valuation", summary.inner_text())
+                        metrics = " ".join(values.inner_text().split())
+                        self.assertIn("Portfolio value ZAR 25 000,00", metrics)
+                        self.assertIn("Total cash ZAR 10 000,00", metrics)
+                        self.assertIn("Available trading funds ZAR 8 000,00", metrics)
+                        self.assertIn("Derivatives initial margin ZAR 5 000,00", metrics)
+                        self.assertIn("Daily derivatives P&L ZAR 250,00", metrics)
+                        self.assertIn("Open positions 1", metrics)
+                        self.assertNotIn("Unrealised", metrics)
+                        page.set_viewport_size({"width": 360, "height": 780})
+                        self.assertTrue(summary.evaluate("e => e.scrollWidth <= e.clientWidth"))
+                        page.set_viewport_size({"width": 1280, "height": 720})
+                        fallback = _snapshot(now)
+                        fallback["accounts"]["rows"][0].update(
+                            total_cash=None, cash_balance=1500, available_trading_funds=None,
+                            available_funds=900, derivatives_initial_margin=None, margin_used=321)
+                        store.write(fallback)
+                        refresh_and_wait("321,00")
+                        metrics = " ".join(values.inner_text().split())
+                        self.assertIn("Cash balance ZAR 1 500,00", metrics)
+                        self.assertIn("Available funds ZAR 900,00", metrics)
+                        self.assertIn("Margin used ZAR 321,00", metrics)
+                        self.assertNotIn("Derivatives initial margin", metrics)
 
                         store.write(_snapshot(
                             now, account_state="PARTIAL", positions=[],
@@ -312,22 +349,63 @@ class PortfolioBrowserTests(unittest.TestCase):
                         self.assertIn("Account values are unavailable", text)
                         self.assertNotIn("ZAR 0,00", " ".join(text.split()))
                         self.assertIn("No open positions (complete broker observation).", text)
+                        self.assertNotIn("ZAR", values.inner_text())
+                        self.assertIn("Open positions 0", " ".join(values.inner_text().split()))
 
                         store.write(_snapshot(
                             now, positions_state="UNAVAILABLE", positions=[],
                         ))
                         text = refresh_and_wait("Current open positions could not be verified")
                         self.assertNotIn("No open positions (complete broker observation).", text)
+                        self.assertNotIn("Open positions", values.inner_text())
 
                         stale = _snapshot(now - timedelta(minutes=6))
                         store.write(stale)
                         text = refresh_and_wait("STALE")
                         self.assertIn("Last-known positions", text)
                         self.assertIn("Working orders were not available on the OST Portfolio page.", text)
+                        self.assertIn("Stale", summary.inner_text())
+                        self.assertIn("Last known positions 1", " ".join(values.inner_text().split()))
+                        store.record_attempt(now=now, reason="OST_PAGE_UNAVAILABLE")
+                        refresh_and_wait("OST_PAGE_UNAVAILABLE")
+                        self.assertIn("OST page", summary.inner_text())
+                        self.assertIn("Stale", summary.inner_text())
+                        self.assertIn("ZAR 25 000,00", " ".join(values.inner_text().split()))
+                        demo = {"broker": "IG", "environment": "DEMO", "account_id": "demo",
+                                "account_currency": "ZAR", "available_funds": 999.0,
+                                "retrieved_at": now.isoformat(), "freshness": "FRESH"}
+                        with patch("connected_accounts.cached_ig_status", return_value={
+                                "state": "AVAILABLE", "account": demo,
+                        }), patch("connected_portfolio_api.has_access", return_value=False):
+                            refresh_and_wait("IG DEMO")
+                            self.assertTrue(values.is_hidden())
+                            self.assertEqual(values.text_content(), "")
+                            self.assertNotIn("FUT-JACKSON", summary.inner_text())
+                            self.assertIn("Unlock", summary.inner_text())
+                            open_bank.click()
+                            self.assertEqual(page.locator('#connected-tabs [aria-selected=true]')
+                                             .get_attribute("data-account"), "standard-bank")
+                            self.assertTrue(page.locator("#paper-unlock").evaluate("e => e.open"))
+                            locked = page.locator("#connected-detail").inner_text()
+                            self.assertIn("Portfolio locked", locked)
+                            self.assertIn("STALE", locked)
+                            self.assertNotIn("No successful broker snapshot", locked)
+                            self.assertNotIn("Standard Bank portfolio unavailable", locked)
+                        with patch("connected_accounts.cached_ig_status", return_value={
+                                "state": "AVAILABLE", "account": demo,
+                        }):
+                            refresh_and_wait("FUT-JACKSON")
+                            page.get_by_role("tab", name="IG", exact=False).click()
+                            self.assertIn("IG DEMO", page.locator("#connected-detail").inner_text())
+                            self.assertNotIn("999", values.inner_text())
+                            open_bank.click()
+                            self.assertIn("FUT-JACKSON", page.locator("#connected-detail").inner_text())
 
                         store.write(empty_snapshot(source=OST_SOURCE))
                         text = refresh_and_wait("Standard Bank portfolio unavailable")
                         self.assertIn("PORTFOLIO_NOT_COLLECTED", text)
+                        self.assertTrue(values.is_hidden())
+                        self.assertNotIn("ZAR", summary.inner_text())
 
                         broker_page = context.new_page()
                         observe_errors(broker_page)

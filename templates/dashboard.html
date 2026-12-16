@@ -18,6 +18,15 @@
 <div id="market-overview" class="tab active">
 
 <div class="uim-market-strip" aria-label="Market and source status"><strong>JSE · Equities &amp; CFDs</strong><span>Market operation: <strong id="uim-market-operation">Unknown</strong></span><span>Cash session schedule: <strong id="uim-market-schedule">Unavailable</strong></span><span>All Share proxy: <strong id="uim-market-all-share">Unavailable</strong></span><span>Top 40 index: <strong id="uim-market-top40">Unavailable</strong></span><span id="uim-market-clock">Source clocks unavailable</span></div>
+<section id="dashboard-ost" class="panel" aria-labelledby="dashboard-ost-title">
+  <div class="ost-heading">
+    <h2 id="dashboard-ost-title">Standard Bank OST</h2>
+    <span id="dashboard-ost-state">Checking portfolio…</span>
+    <button type="button" id="dashboard-ost-open" data-open-tab="portfolio">Open portfolio</button>
+  </div>
+  <dl id="dashboard-ost-values" hidden></dl>
+  <p id="dashboard-ost-note" role="status"></p>
+</section>
 <section class="panel strategy-radar-shell" aria-labelledby="strategy-radar-title">
 <details open><summary><span class="radar-heading-icon" aria-hidden="true">◎</span><strong id="strategy-radar-title">Strategy Radar</strong><span class="radar-state" id="strategy-radar-state">Loading daily watches…</span></summary>
 <div class="radar-layout"><div class="radar-visual">

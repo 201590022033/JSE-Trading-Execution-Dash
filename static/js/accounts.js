@@ -72,6 +72,67 @@ function bankSnapshotStatus(portfolio) {
   const issue=portfolioMessage(portfolio.reason);
   return `<p>Source ${esc(portfolio.source||'Standard Bank OST')} · ${esc(status)} · Last successful update ${last?esc(when(last)):'Unavailable'}${valuation?' · Broker valuation '+esc(when(valuation)):''}${attempted?' · Last attempt '+esc(when(attempted)):''}</p>${issue?`<p class="unavailable">${esc(issue)}${portfolio.reason?' ('+esc(portfolio.reason)+')':''}</p>`:''}`;
 }
+function renderDashboardOst(bank, connection) {
+  const state = $('#dashboard-ost-state');
+  if (!state) return;
+  const values = $('#dashboard-ost-values');
+  const note = $('#dashboard-ost-note');
+  const open = $('#dashboard-ost-open');
+  values.replaceChildren();
+  values.hidden = true;
+  const unlocked = connected?.control_access === true;
+  open.textContent = unlocked ? 'Open portfolio' : 'Unlock portfolio';
+  const snapshot = unlocked ? connected.portfolio_snapshot : null;
+  const status = snapshot?.freshness || connection?.state || 'UNAVAILABLE';
+  state.dataset.state = status;
+  state.textContent = status === 'FRESH' ? 'Fresh' : status === 'STALE' ? 'Stale · last known values' : 'Unavailable';
+  const issue = portfolioMessage(snapshot?.reason || connection?.reason);
+  if (!unlocked) {
+    note.textContent = [issue, 'Unlock Portfolio & demo to see balances and positions.'].filter(Boolean).join(' ');
+    return;
+  }
+  const notes = [];
+  if (snapshot?.last_successful_at) notes.push('Last successful update ' + when(snapshot.last_successful_at));
+  else if (snapshot?.last_attempted_at) notes.push('Last attempt ' + when(snapshot.last_attempted_at));
+  if (bank?.valuation_at) notes.push('Broker valuation ' + when(bank.valuation_at));
+  if (issue) notes.push(issue);
+  if (connected.portfolio_collector?.message) notes.push(connected.portfolio_collector.message);
+  note.textContent = notes.join(' · ') || 'No successful OST capture yet.';
+  if (!snapshot?.last_successful_at || snapshot.account_verified !== true || snapshot.source !== 'Standard Bank OST'
+      || !bank || bank.account_id !== snapshot.account_id) return;
+
+  const fields = [];
+  const account = snapshot.accounts;
+  if (account?.last_successful_at && ['FRESH','STALE'].includes(account.freshness) && bank.account_currency) {
+    const metrics = [
+      ['Portfolio value', bank.total_portfolio_value],
+      Number.isFinite(bank.total_cash) ? ['Total cash', bank.total_cash] : ['Cash balance', bank.cash_balance],
+      Number.isFinite(bank.available_trading_funds)
+        ? ['Available trading funds', bank.available_trading_funds] : ['Available funds', bank.available_funds],
+      Number.isFinite(bank.derivatives_initial_margin)
+        ? ['Derivatives initial margin', bank.derivatives_initial_margin] : ['Margin used', bank.margin_used],
+      ['Available margin', bank.available_margin],
+      Number.isFinite(bank.daily_derivatives_pnl)
+        ? ['Daily derivatives P&L', bank.daily_derivatives_pnl] : ['Daily P&L', bank.daily_pnl],
+      ['Unrealised P&L', bank.unrealised_pnl],
+    ];
+    for (const [label, value] of metrics) {
+      if (Number.isFinite(value)) fields.push([label, cashLabel(value, bank.account_currency)]);
+    }
+    if (account.freshness === 'STALE' && status !== 'STALE') {
+      note.textContent += ' · Last known balances from ' + when(account.last_successful_at);
+    }
+  }
+  const positions = bank.portfolio?.positions;
+  if (positions?.state === 'AVAILABLE' && positions.freshness === 'FRESH') {
+    fields.push(['Open positions', positions.rows.length]);
+  } else if (positions?.freshness === 'STALE' && positions.rows.length) {
+    fields.push(['Last known positions', positions.rows.length]);
+  }
+  values.innerHTML = fields.map(([label, value]) =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
+  values.hidden = fields.length === 0;
+}
 function renderPortfolioCaptureControl() {
   const control=$('#standard-bank-capture');
   if(!control||!connected)return;
@@ -132,6 +193,7 @@ function renderConnected() {
   }).join('');
   const sb=connected.connections.find(x=>x.broker==='Standard Bank');
   const sbAccount=connected.accounts.find(x=>x.broker==='Standard Bank'&&x.environment==='LIVE');
+  renderDashboardOst(sbAccount, sb);
   const sbTab=sbAccount?'':`<button role="tab" aria-selected="${selectedAccount==='standard-bank'}" data-account="standard-bank">Standard Bank · ${esc(sb?.state||'UNAVAILABLE')}</button>`;
   $('#connected-tabs').innerHTML=connected.accounts.map(a=>`<button role="tab" aria-selected="${a.key===selectedAccount}" data-account="${esc(a.key)}">${esc(a.source_label||a.broker)} · ${esc(a.environment)} · ${esc(a.account_name||a.account_type||'Account')}</button>`).join('')+sbTab;
   $('#connected-tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>chooseAccount(b.dataset.account));
@@ -219,11 +281,16 @@ function renderConnected() {
       <p>Account read ${esc(when(a.retrieved_at))} · ${esc(a.state)}</p>
       ${a.conversion?`<p class="muted">1 ${esc(a.account_currency)} = ZAR ${esc(num(a.conversion.zar_per_unit))} · ${esc(a.conversion.source)} · ${esc(a.conversion.timestamp_kind)} ${esc(when(a.conversion.as_of))}. Display-only conversion.</p>`:''}
       ${a.reason?`<p class="unavailable">${esc(a.reason)}</p>`:''}`;
+  }else if(selectedAccount==='standard-bank'&&!connected.control_access){
+    const issue=portfolioMessage(sb?.reason);
+    details=`<h3>Standard Bank OST · Portfolio locked</h3>
+      <p>Snapshot status · ${esc(sb?.state||'UNAVAILABLE')}</p>
+      ${issue?`<p class="unavailable">${esc(issue)}</p>`:''}
+      <p>Unlock the portfolio to view protected account details and request a capture.</p>`;
   }else if(selectedAccount==='standard-bank'){
     const snapshot=connected.portfolio_snapshot;
     details=`<h3>Standard Bank portfolio unavailable</h3>${bankSnapshotStatus(snapshot)}
-      ${snapshot?'':`<p>${esc(portfolioMessage(sb?.reason)||'No successful broker snapshot is available.')}</p>`}
-      ${connected.control_access?'':'<p>Unlock the portfolio to view protected account details and request a capture.</p>'}`;
+      ${snapshot?'':`<p>${esc(portfolioMessage(sb?.reason)||'No successful broker snapshot is available.')}</p>`}`;
   }else{
     details='<h3>IG Demo account unavailable</h3>';
   }
@@ -249,7 +316,16 @@ async function refreshConnected() {
     if(selectedAccount==='standard-bank')selectedAccount=bank?.key||'standard-bank';
     else if(!connected.accounts.some(a=>a.key===selectedAccount))selectedAccount=bank?.key||connected.accounts[0]?.key||'standard-bank';
     renderConnected();await refreshJournal();
-  } catch(e){$('#connected-totals').textContent='Connected balances unavailable: '+e.message;}
+  } catch(e){
+    $('#connected-totals').textContent='Connected balances unavailable: '+e.message;
+    if ($('#dashboard-ost')) {
+      $('#dashboard-ost-values').replaceChildren();
+      $('#dashboard-ost-values').hidden=true;
+      $('#dashboard-ost-state').dataset.state='UNAVAILABLE';
+      $('#dashboard-ost-state').textContent='Unavailable';
+      $('#dashboard-ost-note').textContent='Could not load the saved OST portfolio.';
+    }
+  }
   finally{
     accountsBusy=false;
     if(accountsRefreshPending){accountsRefreshPending=false;void refreshConnected();}
@@ -313,6 +389,13 @@ $('#journal-close').onsubmit=async e=>{
 };
 $('#cancel-journal-close').onclick=()=>$('#journal-close').hidden=true;
 $('#refresh-connected').onclick=refreshConnected;
+$('#dashboard-ost-open')?.addEventListener('click',()=>{
+  const bank=connected?.accounts.find(a=>a.broker==='Standard Bank'&&a.environment==='LIVE');
+  const key=bank?.key||'standard-bank';
+  if(!connected){selectedAccount=key;return;}
+  if(selectedAccount!==key)chooseAccount(key);
+  if(!connected.control_access)$('#paper-unlock').open=true;
+});
 $('#request-portfolio-refresh')?.addEventListener('click',requestPortfolioCapture);
 window.addEventListener('portfolio-auth-changed',refreshConnected);
 window.addEventListener('paper-trade-prefill',event=>prefillPaperTrade(event.detail));
