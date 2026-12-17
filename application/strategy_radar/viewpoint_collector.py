@@ -1224,7 +1224,7 @@ class ViewPointCollector:
     def collect_ost_portfolio(self, context):
         """Read OST through the serialized collector's existing browser context."""
         from application.portfolio_snapshot import (
-            OST_SOURCE, PortfolioSnapshotStore, merge_observation, portfolio_target,
+            OST_SOURCE, PortfolioSnapshotStore, merge_observation, ost_portfolio_target,
         )
         from .ost_portfolio import read_open_portfolio, snapshot_observation
 
@@ -1245,7 +1245,7 @@ class ViewPointCollector:
                     'working_orders': snapshot['working_orders']['state']}
 
         try:
-            expected = portfolio_target(target_path)
+            expected, label_pin = ost_portfolio_target(target_path)
         except ValueError:
             return unavailable('PORTFOLIO_TARGET_INVALID')
         if expected is None:
@@ -1256,7 +1256,8 @@ class ViewPointCollector:
         previous = store.read()
         result = read_open_portfolio(
             pages, expected_portfolio=expected,
-            refresh_open=bool(previous.get('last_successful_at')))
+            refresh_open=bool(previous.get('last_successful_at')),
+            ost_label_sha256=label_pin)
         reason = result.get('reason')
         if not result.get('ok'):
             if result.get('menu_checks'):

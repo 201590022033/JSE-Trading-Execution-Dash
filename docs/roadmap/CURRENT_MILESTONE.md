@@ -1,3 +1,13 @@
+## Project B OST portfolio continuation, 17 December 2026
+
+The serialized collector supports an optional private display-label pin for a
+verified account whose broker label differs from its configured alias. It
+remains fail-closed and does not configure or verify a native identity.
+Isolated synthetic futures replay fixtures replace dependencies on missing
+private captures in general tests; native-only evidence remains separate.
+See the [integration result](../email_report/P0_OST_PORTFOLIO_INTEGRATION_RESULT_2026-12-12.md).
+Existing research and native-acceptance gates are unchanged.
+
 ## Project B P0 OST portfolio integration, 14 December 2026
 
 The operational dashboard runs `12caeac` on the single master checkout. The

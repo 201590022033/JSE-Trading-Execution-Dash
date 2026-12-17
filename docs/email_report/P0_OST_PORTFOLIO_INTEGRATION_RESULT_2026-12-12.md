@@ -1,5 +1,22 @@
 # P0 OST Portfolio Integration Result - 12 December 2026
 
+## 17 December continuation
+
+The OST reader optionally accepts `ost_label_sha256` in the private local
+portfolio target configuration when the verified broker display label differs
+from the configured portfolio alias. The lowercase SHA-256 is calculated over
+the exact configured `number.alias`, a newline, and the exact trimmed broker
+display label, encoded as UTF-8. Configure it only after independently
+verifying both identities; keep the target and pin private. Without a pin,
+the existing exact account and alias verification is unchanged. An invalid pin
+is rejected, and an unmatched account is not published.
+
+The collector path and account restoration were exercised with synthetic
+browser data. Native account verification remains a separate requirement; no
+real pin or broker identity is configured by these changes. Futures replay
+tests now use temporary synthetic captures, while native-only checks remain
+separate and skip when the private capture pair is absent.
+
 **Latest native retry status:** see [the authenticated retry result](P0_OST_AUTHENTICATED_RETRY_RESULT_2026-12-12.md). It supersedes the earlier runtime-only statement below: the owner reported OST signed in, but the existing collector profile still displayed the authentication form, so the native snapshot remains unavailable.
 
 ## Result

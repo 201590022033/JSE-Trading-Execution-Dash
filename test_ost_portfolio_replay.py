@@ -1,4 +1,5 @@
 """Isolated replay of the observed standalone OST frame and portfolio layout."""
+from hashlib import sha256
 from urllib.parse import urlsplit
 import unittest
 from unittest.mock import patch
@@ -90,7 +91,7 @@ class OstPortfolioReplayTests(unittest.TestCase):
             body = self.pages[target.path]
             if callable(body):
                 body = body(route.request)
-            route.fulfill(content_type="text/html", body=body)
+            route.fulfill(content_type="text/html; charset=utf-8", body=body)
         else:
             route.abort()
 
@@ -339,6 +340,61 @@ class OstPortfolioReplayTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             table.assert_not_called()
 
+    def test_pinned_ost_display_label_is_bound_to_composite_and_kept_private(self):
+        expected = "1234567.FUT-JACKSON"
+        display = "T É SAMPLE"
+        pin = sha256((expected + "\n" + display).encode("utf-8")).hexdigest()
+        self.pages[PORTFOLIO] = portfolio(account=display)
+        self.open(SHELL)
+        result = read_open_portfolio(self.context.pages, expected_portfolio=expected,
+                                     ost_label_sha256=pin)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["worksheet_restored"])
+        self.assertEqual(result["account_label"], "FUT-JACKSON")
+        self.assertEqual(result["account_key"], ost_account_key("1234567"))
+        self.assertEqual(result["cash_available"], 1299.60)
+        observed = snapshot_observation(result)
+        self.assertEqual(observed["accounts"]["rows"][0]["account_label"], "FUT-JACKSON")
+        for protected in (display, "1234567", pin):
+            self.assertNotIn(protected, str(result))
+            self.assertNotIn(protected, str(observed))
+        self.open(PORTFOLIO)
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table") as table:
+            for target, digest in (
+                    (expected, None), (expected, "0" * 64), (expected, pin[:-1]),
+                    (expected, sha256((expected + "\n" + display.lower()).encode()).hexdigest()),
+                    ("1234567.OTHER", pin),
+                    ("FUT-JACKSON", sha256(("FUT-JACKSON\n" + display).encode()).hexdigest()),
+                    ("1234568.FUT-JACKSON",
+                     sha256(("1234568.FUT-JACKSON\n" + display).encode()).hexdigest())):
+                rejected = read_portfolio(self.page, expected_portfolio=target, ost_label_sha256=digest)
+                self.assertEqual(rejected, {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"})
+            table.assert_not_called()
+
+    def test_pinned_identity_rejects_duplicate_number_pending_edit_and_label_changes(self):
+        expected = "1234567.FUT-JACKSON"
+        display = "T SAMPLE"
+        pin = sha256((expected + "\n" + display).encode()).hexdigest()
+        def capture():
+            return read_open_portfolio(self.context.pages, expected_portfolio=expected, ost_label_sha256=pin)
+
+        self.pages[PORTFOLIO] = portfolio(account=display).replace("7654321", "1234567")
+        self.open(PORTFOLIO)
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table") as table:
+            self.assertEqual(capture()["reason"], "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
+            self.pages[PORTFOLIO] = portfolio(account=display)
+            self.open(PORTFOLIO)
+            self.page.locator("select").select_option(index=1)
+            self.assertEqual(capture()["reason"], "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
+            table.assert_not_called()
+        self.open(PORTFOLIO)
+        def change_label(frame):
+            frame.locator("option").first.evaluate("option => option.label = '1234567 - FUT-JACKSON'")
+            return []
+        with patch("application.strategy_radar.ost_portfolio._portfolio_table", side_effect=change_label):
+            self.assertEqual(capture(), {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"})
+        self.assertTrue(capture()["ok"])  # Canonical labels also work with a configured display pin.
+
     def test_non_designated_account_is_rejected_before_snapshot_mapping(self):
         self.pages[PORTFOLIO] = portfolio(account="ANOTHER ACCOUNT")
         self.open(SHELL)
@@ -375,6 +431,16 @@ class OstPortfolioReplayTests(unittest.TestCase):
         self.assertTrue(refreshed["ok"], refreshed)
         self.assertEqual(frame.locator("select").input_value(), "prior")
         self.assertEqual(self.requests, [("POST", HOST, PORTFOLIO)] * 2)
+        self.pages[PORTFOLIO] = lambda request: account_form(request).replace("FUT-JACKSON", "T SAMPLE")
+        frame = self.open_existing_portfolio()
+        pin = sha256(b"1234567.FUT-JACKSON\nT SAMPLE").hexdigest()
+        pinned = read_open_portfolio(self.context.pages, expected_portfolio="1234567.FUT-JACKSON",
+                                     refresh_open=True, ost_label_sha256=pin)
+        self.assertTrue(pinned["ok"], pinned)
+        self.assertEqual(pinned["account_label"], "FUT-JACKSON")
+        self.assertNotIn("T SAMPLE", str(pinned))
+        self.assertEqual(frame.locator("select").input_value(), "prior")
+        self.assertEqual(self.requests, [("POST", HOST, PORTFOLIO)] * 2)
 
     def test_foreign_go_control_and_ambiguous_navigation_are_rejected(self):
         body = portfolio().replace("<option selected>", "<option>").replace(
@@ -397,7 +463,7 @@ class OstPortfolioReplayTests(unittest.TestCase):
     def test_failed_capture_restores_the_original_worksheet(self):
         self.open(SHELL)
 
-        def failed_after_navigation(page, *, expected_portfolio, refresh_open):
+        def failed_after_navigation(page, *, expected_portfolio, refresh_open, ost_label_sha256):
             page.frame(name="data").goto(f"https://{HOST}{PORTFOLIO}")
             return {"ok": False, "reason": "OST_PORTFOLIO_TABLE_UNVERIFIED"}
 
@@ -422,7 +488,7 @@ class OstPortfolioReplayTests(unittest.TestCase):
     def test_missing_original_worksheet_prevents_publication(self):
         self.open(SHELL)
 
-        def lost_after_navigation(page, *, expected_portfolio, refresh_open):
+        def lost_after_navigation(page, *, expected_portfolio, refresh_open, ost_label_sha256):
             page.frame(name="data").frame_element().evaluate("frame => frame.remove()")
             return {"ok": True}
 

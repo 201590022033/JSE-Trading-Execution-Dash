@@ -15,7 +15,8 @@ from flask import Flask
 
 import project_b_viewpoint_replay as viewpoint
 from project_b_paper import paper_workspace
-from project_b_futures_store import (ProjectBFuturesStore,
+from project_b_test_fixtures import synthetic_capture
+from project_b_futures_store import (ProjectBFuturesStore, ProjectBFuturesStoreError,
                                      ingest_verified_viewpoint_alsi_capture,
                                      ingest_verified_viewpoint_contract_capture)
 from ingest_project_b_viewpoint_alsi import ingest_available
@@ -24,6 +25,10 @@ from ingest_project_b_viewpoint_alsi import ingest_available
 class ViewPointAlsiCaptureTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        folder = Path(self.temp.name)
+        self.alsi_path, self.alsi_sha256 = synthetic_capture(folder)
+        self.almi_path, self.almi_sha256 = synthetic_capture(folder, viewpoint.ALMI_CAPTURE_CONTRACT)
         self.store = Path(self.temp.name) / "should-not-be-created.sqlite3"
         self.futures_store = Path(self.temp.name) / "futures.sqlite3"
         self.app = Flask(__name__)
@@ -35,12 +40,39 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.app.register_blueprint(paper_workspace)
         self.client = self.app.test_client()
 
-    def tearDown(self):
-        self.temp.cleanup()
+    def _require_native_pair(self, label, path, contract):
+        receipt = Path(str(path) + ".provenance.json")
+        if not path.exists() and not receipt.exists():
+            self.skipTest(f"Private {label} CSV and provenance receipt are absent")
+        self.assertTrue(path.is_file() and receipt.is_file(), f"Incomplete private {label} pair")
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), contract.reviewed_sha256)
 
-    def test_recovered_csv_has_exact_viewpoint_row_and_preserves_futures_units(self):
-        metadata, bars, sessions = viewpoint.load_viewpoint_alsi_capture()
-        self.assertEqual(metadata["sha256"], viewpoint.CAPTURE_SHA256)
+    def test_native_only_pinned_alsi_export_and_default_replay(self):
+        self._require_native_pair("4 December ALSI", viewpoint.CAPTURE_PATH,
+                                  viewpoint.ALSI_CAPTURE_CONTRACT)
+        self._assert_alsi_rows(None, viewpoint.CAPTURE_SHA256,
+                               (101522.0, 101552.0, 101488.0, 101501.0, 48.0))
+        self._assert_alsi_chart(None, 101501.0)
+        self._assert_read_only_endpoint(viewpoint.CAPTURE_SHA256)
+        self.assertFalse(self.futures_store.exists())
+
+    def test_native_only_pinned_almi_export_and_legacy_receipt(self):
+        contract = viewpoint.ALMI_CAPTURE_CONTRACT
+        self._require_native_pair("ALMI", viewpoint.ALMI_CAPTURE_PATH, contract)
+        self._assert_almi_ingestion(viewpoint.ALMI_CAPTURE_PATH, contract.reviewed_sha256)
+
+    def test_synthetic_capture_cannot_stand_in_for_reviewed_default(self):
+        with patch.object(viewpoint, "CAPTURE_PATH", self.alsi_path):
+            with self.assertRaisesRegex(ValueError, "hash differs from the reviewed evidence"):
+                viewpoint.load_viewpoint_alsi_capture()
+
+    def test_synthetic_csv_preserves_session_bounds_and_futures_units(self):
+        self._assert_alsi_rows(self.alsi_path, self.alsi_sha256,
+                               (50153.0, 50156.0, 50151.0, 50154.0, 163.0))
+
+    def _assert_alsi_rows(self, path, digest, expected):
+        metadata, bars, sessions = viewpoint.load_viewpoint_alsi_capture(path)
+        self.assertEqual(metadata["sha256"], digest)
         self.assertEqual(metadata["source_rows"], 154)
         self.assertEqual(len(bars), 153)
         self.assertEqual(metadata["outside_session_rows"], 1)
@@ -49,8 +81,7 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                          "recovered_into_audit_workspace_at")
         self.assertEqual(len(sessions), 2)
         sample = next(bar for bar in bars if bar.interval_start.isoformat() == "2026-12-04T10:45:00+00:00")
-        self.assertEqual((sample.open, sample.high, sample.low, sample.close, sample.volume),
-                         (101522.0, 101552.0, 101488.0, 101501.0, 48.0))
+        self.assertEqual((sample.open, sample.high, sample.low, sample.close, sample.volume), expected)
         self.assertEqual(sample.interval_start.astimezone(ZoneInfo("Africa/Johannesburg")).isoformat(),
                          "2026-12-04T12:45:00+02:00")
         self.assertIsNone(sample.currency)
@@ -58,9 +89,12 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(sample.market_state, "OPEN")
         self.assertFalse(metadata["execution_ready"])
 
-    def test_native_capture_packet_supports_chart_and_historical_hypothesis(self):
+    def test_synthetic_capture_packet_supports_chart_and_historical_hypothesis(self):
+        self._assert_alsi_chart(self.alsi_path, 50154.0)
+
+    def _assert_alsi_chart(self, path, closing_price):
         packet = viewpoint.build_viewpoint_alsi_packet(
-            timeframe="5m", hypothesis_id="opening_range_breakout")
+            capture_path=path, timeframe="5m", hypothesis_id="opening_range_breakout")
         self.assertEqual(packet["fixture"]["data_state"], "REPLAY_NATIVE_VIEWPOINT_CAPTURE")
         self.assertEqual(packet["fixture"]["contract_id"], "ALSI-DEC26.EDM")
         self.assertEqual(packet["fixture"]["expiry_date"], "2026-12-17")
@@ -69,7 +103,7 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertFalse(packet["fixture"]["trade_workflow_enabled"])
         self.assertIsNone(packet["instrument_terms"]["contract_multiplier"])
         self.assertIsNone(packet["instrument_terms"]["initial_margin"])
-        self.assertEqual(packet["fixture"]["display_bars"][-1]["close"], 101501.0)
+        self.assertEqual(packet["fixture"]["display_bars"][-1]["close"], closing_price)
         self.assertEqual(packet["hypothesis"]["signal"]["instrument_id"], "ALSI-DEC26.EDM")
         self.assertEqual(
             packet["hypothesis"]["timeframe_compatibility"]["evaluation_timeframe_minutes"],
@@ -78,7 +112,7 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
 
     def test_aggregated_thirty_minute_chart_keeps_frozen_five_minute_signal_basis(self):
         packet = viewpoint.build_viewpoint_alsi_packet(
-            timeframe="30m", hypothesis_id="opening_range_breakout")
+            capture_path=self.alsi_path, timeframe="30m", hypothesis_id="opening_range_breakout")
 
         self.assertEqual(packet["fixture"]["source_interval_minutes"], 5)
         self.assertEqual(packet["fixture"]["display_bar_basis"], "AGGREGATED_FROM_NATIVE_5M")
@@ -206,18 +240,18 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
 
     def test_unverified_volume_semantics_block_vwap_without_disabling_other_hypotheses(self):
         packet = viewpoint.build_viewpoint_alsi_packet(
-            timeframe="5m", hypothesis_id="vwap_trend_continuation")
+            capture_path=self.alsi_path, timeframe="5m", hypothesis_id="vwap_trend_continuation")
         self.assertFalse(packet["hypothesis"]["signal"]["available"])
         self.assertEqual(packet["hypothesis"]["signal"]["reason"],
                          "SOURCE_VWAP_OR_VOLUME_UNAVAILABLE")
         other = viewpoint.build_viewpoint_alsi_packet(
-            timeframe="5m", hypothesis_id="impulse_long")
+            capture_path=self.alsi_path, timeframe="5m", hypothesis_id="impulse_long")
         self.assertEqual(other["fixture"]["data_state"], "REPLAY_NATIVE_VIEWPOINT_CAPTURE")
 
     def test_incomplete_latest_candle_is_excluded_from_chart_and_hypothesis(self):
-        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        raw = self.alsi_path.read_bytes()
         receipt = {
-            "sha256": viewpoint.CAPTURE_SHA256, "byte_count": len(raw),
+            "sha256": self.alsi_sha256, "byte_count": len(raw),
             "instrument_id": viewpoint.INSTRUMENT_ID, "interval_minutes": 5,
             "recovered_into_audit_workspace_at": "2026-12-04T10:47:00+00:00",
         }
@@ -236,9 +270,9 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
             "2026-12-04T10:47:00+00:00") for bar in inputs))
 
     def test_download_completion_clock_bounds_replay_after_later_audit_recovery(self):
-        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        raw = self.alsi_path.read_bytes()
         receipt = {
-            "sha256": viewpoint.CAPTURE_SHA256,
+            "sha256": self.alsi_sha256,
             "byte_count": len(raw),
             "instrument_id": viewpoint.INSTRUMENT_ID,
             "interval_minutes": 5,
@@ -268,11 +302,11 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
             latest = db.execute(
                 "SELECT eligible_for_replay, completion_state FROM futures_source_bars "
                 "WHERE source_sha256=? ORDER BY source_row_number DESC LIMIT 1",
-                (viewpoint.CAPTURE_SHA256,),
+                (self.alsi_sha256,),
             ).fetchone()
             stored_metadata = db.execute(
                 "SELECT source_metadata_json FROM futures_source_captures WHERE source_sha256=?",
-                (viewpoint.CAPTURE_SHA256,),
+                (self.alsi_sha256,),
             ).fetchone()
         finally:
             db.close()
@@ -281,9 +315,9 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                          "download_completed_at_utc")
 
     def test_invalid_download_completion_clock_does_not_fall_back_to_recovery_time(self):
-        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        raw = self.alsi_path.read_bytes()
         receipt = {
-            "sha256": viewpoint.CAPTURE_SHA256,
+            "sha256": self.alsi_sha256,
             "byte_count": len(raw),
             "instrument_id": viewpoint.INSTRUMENT_ID,
             "interval_minutes": 5,
@@ -294,9 +328,9 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
             viewpoint.load_viewpoint_alsi_capture(raw_bytes=raw, provenance=receipt)
 
     def test_acquisition_and_legacy_recovery_clock_fallbacks_are_explicit(self):
-        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        raw = self.alsi_path.read_bytes()
         common = {
-            "sha256": viewpoint.CAPTURE_SHA256,
+            "sha256": self.alsi_sha256,
             "byte_count": len(raw),
             "instrument_id": viewpoint.INSTRUMENT_ID,
             "interval_minutes": 5,
@@ -332,7 +366,7 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                 raw_bytes=raw, provenance=malformed_acquisition)
 
     def test_shifted_five_minute_grid_and_weekend_rows_cannot_become_eligible(self):
-        original = viewpoint.CAPTURE_PATH.read_bytes().decode("utf-8-sig")
+        original = self.alsi_path.read_bytes().decode("utf-8-sig")
         for shift, expected in ((timedelta(minutes=1), "clock boundary"),
                                 (timedelta(days=2), "no rows within")):
             rows = list(csv.DictReader(io.StringIO(original)))
@@ -353,7 +387,7 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                 viewpoint.load_viewpoint_alsi_capture(raw_bytes=raw, provenance=receipt)
 
     def test_missing_source_interval_is_reported_without_filling_a_candle(self):
-        rows = list(csv.DictReader(io.StringIO(viewpoint.CAPTURE_PATH.read_text(encoding="utf-8-sig"))))
+        rows = list(csv.DictReader(io.StringIO(self.alsi_path.read_text(encoding="utf-8-sig"))))
         removed = rows.pop(12)
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=viewpoint.REQUIRED_HEADERS)
@@ -374,9 +408,9 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertIn("SAME_SESSION_GAPS:1", packet["fixture"]["aggregate_warnings"])
 
     def test_new_local_receipt_does_not_make_old_native_rows_live(self):
-        raw = viewpoint.CAPTURE_PATH.read_bytes()
+        raw = self.alsi_path.read_bytes()
         receipt = {
-            "sha256": viewpoint.CAPTURE_SHA256, "byte_count": len(raw),
+            "sha256": self.alsi_sha256, "byte_count": len(raw),
             "instrument_id": viewpoint.INSTRUMENT_ID, "interval_minutes": 5,
             "recovered_into_audit_workspace_at": "2026-12-05T08:00:00+00:00",
         }
@@ -392,22 +426,24 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                          "2026-12-04T10:45:00+00:00")
 
     def test_same_raw_hash_cannot_be_relabelled_as_another_contract_or_expiry(self):
-        ingest_verified_viewpoint_alsi_capture(store_path=self.futures_store)
-        raw, digest, receipt, _ = viewpoint._read_capture()
-        metadata, _, _ = viewpoint.load_viewpoint_alsi_capture()
+        ingest_verified_viewpoint_alsi_capture(
+            path=self.alsi_path, store_path=self.futures_store)
+        raw, digest, receipt, _ = viewpoint._read_capture(self.alsi_path)
+        metadata, _, _ = viewpoint.load_viewpoint_alsi_capture(self.alsi_path)
         rows = metadata["raw_rows"]
         for index, row in enumerate(rows, start=2):
             row["source_row_number"] = index
+        receipt = {key: value for key, value in receipt.items() if key != "contract_id"}
         for changed in ({"contract_id": "ALSIMN-DEC26.EDM"},
                         {"expiry_date": "2026-12-18"}):
-            with self.assertRaisesRegex(Exception, "conflicting content or identity"):
+            with self.assertRaisesRegex(ProjectBFuturesStoreError, "conflicting content or identity"):
                 ProjectBFuturesStore(self.futures_store).ingest_capture(
                     raw_bytes=raw, provenance=receipt,
                     metadata={**metadata, **changed, "sha256": digest}, rows=rows)
 
     def test_store_rejects_off_grid_rows_before_creating_a_capture(self):
-        raw, _, receipt, _ = viewpoint._read_capture()
-        metadata, _, _ = viewpoint.load_viewpoint_alsi_capture()
+        raw, _, receipt, _ = viewpoint._read_capture(self.alsi_path)
+        metadata, _, _ = viewpoint.load_viewpoint_alsi_capture(self.alsi_path)
         rows = [{**row, "source_row_number": number}
                 for number, row in enumerate(metadata["raw_rows"], start=2)]
         rows[0] = {**rows[0], "start": rows[0]["start"] + timedelta(minutes=1),
@@ -417,15 +453,18 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                 raw_bytes=raw, provenance=receipt, metadata=metadata, rows=rows)
         self.assertFalse(self.futures_store.exists())
 
-    def test_accepted_almi_capture_flows_through_isolated_store_and_api(self):
+    def test_synthetic_legacy_almi_capture_flows_through_isolated_store_and_api(self):
+        self._assert_almi_ingestion(self.almi_path, self.almi_sha256)
+
+    def _assert_almi_ingestion(self, path, digest):
         contract = viewpoint.ALMI_CAPTURE_CONTRACT
         self.assertIs(viewpoint.VERIFIED_CAPTURE_CONTRACTS[contract.contract_id], contract)
         first = ingest_verified_viewpoint_contract_capture(
-            contract, path=viewpoint.ALMI_CAPTURE_PATH,
+            contract, path=path,
             store_path=self.futures_store)
         self.assertEqual((first["source_rows"], first["eligible_rows"]), (13, 11))
-        self.assertEqual(first["source_sha256"], contract.reviewed_sha256)
-        original = json.loads(Path(str(viewpoint.ALMI_CAPTURE_PATH) + ".provenance.json").read_text())
+        self.assertEqual(first["source_sha256"], digest)
+        original = json.loads(Path(str(path) + ".provenance.json").read_text(encoding="utf-8"))
         self.assertIsNone(original["displayed_expiry"])
         stored = ProjectBFuturesStore(self.futures_store).latest_capture(
             contract.instrument_id, contract.contract_id)
@@ -438,22 +477,22 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(packet["fixture"]["contract_id"], contract.contract_id)
         self.assertEqual(packet["fixture"]["source_rows_count"], 13)
         self.assertEqual(packet["fixture"]["eligible_bars_5m_count"], 11)
-        self.assertEqual(packet["fixture"]["sha256"], contract.reviewed_sha256)
+        self.assertEqual(packet["fixture"]["sha256"], digest)
         self.assertEqual(packet["fixture"]["eligibility_clock_basis"],
                          "download_completed_at_utc")
         self.assertEqual(packet["fixture"]["display_bars"],
                          packet["fixture"]["bars_5m"])
         self.assertFalse(packet["fixture"]["execution_ready"])
         self.assertTrue(ingest_verified_viewpoint_contract_capture(
-            contract, path=viewpoint.ALMI_CAPTURE_PATH,
+            contract, path=path,
             store_path=self.futures_store)["duplicate"])
 
-    def test_native_api_chart_and_hypothesis_share_clock_bounded_rows(self):
+    def test_synthetic_api_chart_and_hypothesis_share_clock_bounded_rows(self):
         captures = (
-            (viewpoint.ALSI_CAPTURE_CONTRACT, viewpoint.CAPTURE_PATH,
-             viewpoint.CAPTURE_RECEIPT_PATH),
-            (viewpoint.ALMI_CAPTURE_CONTRACT, viewpoint.ALMI_CAPTURE_PATH,
-             Path(str(viewpoint.ALMI_CAPTURE_PATH) + ".provenance.json")),
+            (viewpoint.ALSI_CAPTURE_CONTRACT, self.alsi_path,
+             self.alsi_path.with_suffix(".csv.provenance.json")),
+            (viewpoint.ALMI_CAPTURE_CONTRACT, self.almi_path,
+             Path(str(self.almi_path) + ".provenance.json")),
         )
         for contract, path, receipt_path in captures:
             with self.subTest(contract=contract.contract_id):
@@ -502,16 +541,17 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
                     and bar_by_id[record_id].event_time <= decision_time
                     for record_id in signal["input_record_ids"]))
 
-    def test_capture_watcher_ingests_existing_equity_free_futures_pairs(self):
+    def test_capture_watcher_ingests_two_isolated_futures_pairs_once(self):
         from contextlib import redirect_stdout
-        capture_folder = viewpoint.ALMI_CAPTURE_PATH.parent
+        capture_folder = self.almi_path.parent
         seen = {}
         with io.StringIO() as output, redirect_stdout(output):
             ingest_available(capture_folder, self.futures_store, seen)
             first_lines = output.getvalue().splitlines()
             ingest_available(capture_folder, self.futures_store, seen)
             self.assertEqual(output.getvalue().splitlines(), first_lines)
-        self.assertGreaterEqual(len(first_lines), 2)
+        self.assertEqual(len(first_lines), 2)
+        self.assertTrue(all(entry[1] == 'ok' for entry in seen.values()))
         store = ProjectBFuturesStore(self.futures_store)
         self.assertIsNotNone(store.latest_capture(
             viewpoint.ALSI_CAPTURE_CONTRACT.instrument_id,
@@ -521,8 +561,8 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
             viewpoint.ALMI_CAPTURE_CONTRACT.contract_id))
 
     def test_legacy_almi_receipt_accepts_later_hash_only_with_exact_attribution(self):
-        source = viewpoint.ALMI_CAPTURE_PATH
-        raw = source.read_bytes().replace(b'"101,798"', b'"101,797"', 1)
+        source = self.almi_path
+        raw = source.read_bytes().replace(b'"80,000"', b'"79,999"', 1)
         self.assertNotEqual(raw, source.read_bytes())
         capture = Path(self.temp.name) / ('b' * 32 + '.csv')
         capture.write_bytes(raw)
@@ -545,27 +585,34 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
     def test_mismatched_contract_receipt_still_rejected(self):
         test_contract = viewpoint.VerifiedFuturesCaptureContract(
             "TEST_FUTURE", "TEST-DEC26", "2026-12-17", "TEST_ONLY",
-            viewpoint.CAPTURE_SHA256)
-        _, _, receipt, _ = viewpoint._read_capture()
+            self.alsi_sha256)
+        _, _, receipt, _ = viewpoint._read_capture(self.alsi_path)
         with self.assertRaisesRegex(ValueError, "audit receipt is invalid"):
             viewpoint.load_viewpoint_contract_capture(
-                test_contract, raw_bytes=viewpoint.CAPTURE_PATH.read_bytes(),
+                test_contract, raw_bytes=self.alsi_path.read_bytes(),
                 provenance=receipt)
 
     def test_get_endpoint_is_read_only_and_native_capture_cannot_enter_paper_store(self):
+        ingest_verified_viewpoint_alsi_capture(
+            path=self.alsi_path, store_path=self.futures_store)
+        before = self.futures_store.read_bytes()
+        self._assert_read_only_endpoint(self.alsi_sha256)
+        self.assertEqual(self.futures_store.read_bytes(), before)
+
+    def _assert_read_only_endpoint(self, digest):
         response = self.client.get(
             "/api/project-b/replay?instrument=ALSI-DEC26.EDM&timeframe=5m"
             "&hypothesis=opening_range_breakout")
         self.assertEqual(response.status_code, 200)
         packet = response.get_json()
         self.assertEqual(packet["fixture"]["data_state"], "REPLAY_NATIVE_VIEWPOINT_CAPTURE")
+        self.assertEqual(packet["fixture"]["sha256"], digest)
         rejected = self.client.post("/api/project-b/positions", json={
             "replay_id": packet["replay_id"], "instrument": "ALSI-DEC26.EDM",
             "timeframe": "5m", "hypothesis": "opening_range_breakout",
         })
         self.assertNotEqual(rejected.status_code, 201)
         self.assertFalse(self.store.exists())
-        self.assertFalse(self.futures_store.exists())
 
     def test_missing_capture_returns_localized_unavailable_response(self):
         missing = Path(self.temp.name) / "missing.csv"
@@ -576,11 +623,12 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertIn("selected replay source is unavailable", response.get_json()["error"])
 
     def test_explicit_native_ingestion_is_idempotent_and_get_reads_persisted_bytes(self):
-        first = ingest_verified_viewpoint_alsi_capture(store_path=self.futures_store)
+        first = ingest_verified_viewpoint_alsi_capture(
+            path=self.alsi_path, store_path=self.futures_store)
         self.assertFalse(first["duplicate"])
         self.assertEqual(first["source_rows"], 154)
         self.assertEqual(first["eligible_rows"], 153)
-        self.assertEqual(first["source_sha256"], viewpoint.CAPTURE_SHA256)
+        self.assertEqual(first["source_sha256"], self.alsi_sha256)
 
         before_get = self.futures_store.stat().st_mtime_ns
         response = self.client.get(
@@ -591,29 +639,31 @@ class ViewPointAlsiCaptureTests(unittest.TestCase):
         self.assertEqual(packet["fixture"]["persistence_state"], "PERSISTED_LOCAL_CAPTURE")
         self.assertEqual(packet["fixture"]["persistence_validation"], "RAW_CSV_AND_NORMALIZED_ROWS_EQUAL")
         self.assertEqual(packet["fixture"]["persisted_at_utc"], first["ingested_at_utc"])
-        self.assertEqual(packet["fixture"]["sha256"], viewpoint.CAPTURE_SHA256)
-        self.assertEqual(packet["fixture"]["display_bars"][-1]["close"], 101501.0)
+        self.assertEqual(packet["fixture"]["sha256"], self.alsi_sha256)
+        self.assertEqual(packet["fixture"]["display_bars"][-1]["close"], 50154.0)
         self.assertEqual(self.futures_store.stat().st_mtime_ns, before_get)
 
-        second = ingest_verified_viewpoint_alsi_capture(store_path=self.futures_store)
+        second = ingest_verified_viewpoint_alsi_capture(
+            path=self.alsi_path, store_path=self.futures_store)
         self.assertTrue(second["duplicate"])
         self.assertEqual(second["ingested_at_utc"], first["ingested_at_utc"])
-        stored = ProjectBFuturesStore(self.futures_store).capture_summary(viewpoint.CAPTURE_SHA256)
+        stored = ProjectBFuturesStore(self.futures_store).capture_summary(self.alsi_sha256)
         self.assertEqual(stored["source_rows"], 154)
         self.assertEqual(stored["eligible_rows"], 153)
         self.assertEqual(stored["excluded_rows"], 1)
         loaded = ProjectBFuturesStore(self.futures_store).latest_capture(
             "ALSI-DEC26.EDM", "ALSI-DEC26.EDM")
-        self.assertEqual(hashlib.sha256(loaded["raw_bytes"]).hexdigest(), viewpoint.CAPTURE_SHA256)
-        self.assertEqual(loaded["provenance"]["sha256"], viewpoint.CAPTURE_SHA256)
+        self.assertEqual(hashlib.sha256(loaded["raw_bytes"]).hexdigest(), self.alsi_sha256)
+        self.assertEqual(loaded["provenance"]["sha256"], self.alsi_sha256)
 
     def test_corrupt_normalized_store_fails_locally_without_falling_back_to_audit_file(self):
-        ingest_verified_viewpoint_alsi_capture(store_path=self.futures_store)
+        ingest_verified_viewpoint_alsi_capture(
+            path=self.alsi_path, store_path=self.futures_store)
         connection = sqlite3.connect(self.futures_store)
         try:
             connection.execute(
                 "UPDATE futures_source_bars SET close_source_units='1' "
-                "WHERE source_sha256=? AND source_row_number=2", (viewpoint.CAPTURE_SHA256,))
+                "WHERE source_sha256=? AND source_row_number=2", (self.alsi_sha256,))
             connection.commit()
         finally:
             connection.close()

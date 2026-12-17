@@ -1,5 +1,4 @@
 import hashlib
-import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -12,6 +11,7 @@ from flask import Flask
 import project_b_viewpoint_replay as viewpoint
 from project_b_futures_store import ProjectBFuturesStore, ingest_verified_viewpoint_contract_capture
 from project_b_paper import paper_workspace
+from project_b_test_fixtures import synthetic_capture
 from project_b_revision_timeline import (
     ACQUISITION_AS_OF,
     LEGACY_RECOVERY_AS_OF,
@@ -253,21 +253,17 @@ class RevisionTimelineSelectionTests(unittest.TestCase):
 class RevisionTimelineIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.store_path = Path(self.temp.name) / "futures.sqlite3"
         self.store = ProjectBFuturesStore(self.store_path)
-        receipt = json.loads(viewpoint.CAPTURE_RECEIPT_PATH.read_text(encoding="utf-8"))
-        receipt["download_completed_at_utc"] = "2026-12-08T12:00:00Z"
-        receipt_path = Path(self.temp.name) / "capture.provenance.json"
-        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        capture, digest = synthetic_capture(
+            Path(self.temp.name), downloaded_at="2026-12-08T12:00:00Z")
         ingest_verified_viewpoint_contract_capture(
             viewpoint.ALSI_CAPTURE_CONTRACT,
-            path=viewpoint.CAPTURE_PATH,
-            receipt_path=receipt_path,
+            path=capture,
             store_path=self.store_path,
         )
-
-    def tearDown(self):
-        self.temp.cleanup()
+        self.assertEqual(self.store.capture_summary(digest)["eligible_rows"], 153)
 
     def test_api_chart_and_hypothesis_share_one_selected_timeline(self):
         app = Flask(__name__)

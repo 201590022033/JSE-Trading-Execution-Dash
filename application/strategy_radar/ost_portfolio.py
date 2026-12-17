@@ -1,5 +1,6 @@
 """Read the standalone Standard Bank OST portfolio via its visible UI."""
 from datetime import datetime, timezone
+from hashlib import sha256
 import re
 from time import monotonic
 from urllib.parse import urljoin, urlsplit
@@ -164,16 +165,31 @@ def _account_identity(label):
     if not match:
         return None
     number, name = match.groups()
-    # A repeated numeric prefix is valid only if it identifies the same account.
+    # Preserve the exact trimmed display for pin verification and restoration.
     prefix, dot, suffix = name.partition(".")
-    if dot and prefix.isdecimal():
-        if prefix != number or not suffix:
-            return None
-        name = suffix
+    if dot and prefix.isdecimal() and (prefix != number or not suffix):
+        return None
     return ost_account_key(number), name
 
 
-def _account_selection(frame, expected):
+def _matches_ost_option(expected, identity, ost_label_sha256):
+    account_key, label = identity
+    prefix, dot, suffix = label.partition(".")
+    canonical = suffix if dot and prefix.isdecimal() else label
+    if ost_account_matches(expected, account_key, canonical):
+        return True
+    # A broker display name can differ from the configured portfolio alias.
+    # Bind the exact name to this composite. A name alone cannot select an account.
+    if not isinstance(ost_label_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", ost_label_sha256):
+        return False
+    number, separator, alias = expected.partition(".")
+    if (not separator or not alias or not re.fullmatch(r"[0-9]{5,}", number)
+            or account_key != ost_account_key(number)):
+        return False
+    return sha256((expected + "\n" + label).encode("utf-8")).hexdigest() == ost_label_sha256
+
+
+def _account_selection(frame, expected, *, ost_label_sha256=None):
     accounts = _visible(frame.locator(ACCOUNT))
     if len(accounts) != 1:
         return None
@@ -190,8 +206,11 @@ def _account_selection(frame, expected):
         return None
     current = _account_identity(labels["selected"])
     choices = [_account_identity(label) for label in labels["options"]]
-    matches = [item for item in choices if item and ost_account_matches(expected, *item)]
+    matches = [item for item in choices if item and _matches_ost_option(expected, item, ost_label_sha256)]
     if not current or len(matches) != 1:
+        return None
+    keys = [item[0] for item in choices if item]
+    if keys.count(current[0]) != 1 or keys.count(matches[0][0]) != 1:
         return None
     return current, matches[0]
 
@@ -247,27 +266,29 @@ def _apply_portfolio_account(frame, original, selected):
     return bool(loaded.value and loaded.value.ok and _on(frame, PORTFOLIO))
 
 
-def _target_rows(frame, expected, current, target):
+def _target_rows(frame, expected, current, target, *, ost_label_sha256=None):
     """Require a fresh server-selected target and restore the previous account."""
+    def selection():
+        return _account_selection(frame, expected, ost_label_sha256=ost_label_sha256)
+
     switched = current != target
     if switched and not re.fullmatch(r"[0-9]{5,}\..+", expected):
         return None
     try:
         if switched and not _apply_portfolio_account(frame, current, target):
             return None
-        if _account_selection(frame, expected) != (target, target):
+        if selection() != (target, target):
             return None
         rows = _portfolio_table(frame)
-        if not _on(frame, PORTFOLIO) or _account_selection(frame, expected) != (target, target):
+        if not _on(frame, PORTFOLIO) or selection() != (target, target):
             raise ValueError("OST_PORTFOLIO_CHANGED_DURING_READ")
         return rows
     finally:
         if switched:
-            selection = _account_selection(frame, expected)
-            if selection == (target, target):
+            if selection() == (target, target):
                 if not _apply_portfolio_account(frame, target, current):
                     raise ValueError("OST_ACCOUNT_RESTORE_FAILED")
-            if _account_selection(frame, expected) != (current, target):
+            if selection() != (current, target):
                 raise ValueError("OST_ACCOUNT_RESTORE_FAILED")
 
 
@@ -395,7 +416,8 @@ def _refresh_open_frame(page, frame):
         raise ValueError("OST_PORTFOLIO_REFRESH_FAILED")
 
 
-def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8, refresh_open=False):
+def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8, refresh_open=False,
+                   ost_label_sha256=None):
     """Verify the designated portfolio before accepting its visible table."""
     timeout_reason = "OST_PORTFOLIO_NAVIGATION_TIMEOUT"
     try:
@@ -418,7 +440,8 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8, refresh_
         frame = open_frames[0] if refresh_open and len(open_frames) == 1 else None
         original_selection = None
         account = None
-        portfolio_label = None
+        number, dot, alias = expected_portfolio.partition(".")
+        portfolio_label = alias if dot and number.isdecimal() else expected_portfolio
         rows = []
         while True:
             if page.is_closed():
@@ -436,23 +459,23 @@ def read_portfolio(page, *, expected_portfolio=None, timeout_seconds=8, refresh_
                         return {"ok": False, "reason": timeout_reason}
                     page.wait_for_timeout(150)
                     continue
-                selection = _account_selection(frame, expected_portfolio)
+                selection = _account_selection(frame, expected_portfolio, ost_label_sha256=ost_label_sha256)
                 if selection is None:
                     return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
                 current, target = selection
-                if refresh_open and open_frames:
-                    if original_selection is None:
-                        original_selection = selection
-                        if current == target:
-                            _refresh_open_frame(page, frame)
-                            continue
-                        # Applying a different account via Go already fetches a new document.
-                    elif selection != original_selection:
-                        return {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"}
-                rows = _target_rows(frame, expected_portfolio, current, target)
+                if original_selection is None:
+                    original_selection = selection
+                    # Applying a different account via Go already fetches a new document.
+                    if refresh_open and open_frames and current == target:
+                        _refresh_open_frame(page, frame)
+                        continue
+                elif selection != original_selection:
+                    return {"ok": False, "reason": "OST_PORTFOLIO_CHANGED_DURING_READ"}
+                rows = _target_rows(frame, expected_portfolio, current, target,
+                                    ost_label_sha256=ost_label_sha256)
                 if rows is None:
                     return {"ok": False, "reason": "OST_PORTFOLIO_ACCOUNT_UNVERIFIED"}
-                account, portfolio_label = target
+                account = target[0]
                 if rows:
                     break
                 if current != target:
@@ -541,7 +564,7 @@ def _menu_evidence(page):
         return {"menu_inspection_failed": True}
 
 
-def read_open_portfolio(pages, *, expected_portfolio, refresh_open=False):
+def read_open_portfolio(pages, *, expected_portfolio, refresh_open=False, ost_label_sha256=None):
     """Choose a unique existing OST portfolio tab or its observed navigation shell."""
     candidates = [page for page in pages if ost_page(page)]
     if len(candidates) != 1:
@@ -549,7 +572,8 @@ def read_open_portfolio(pages, *, expected_portfolio, refresh_open=False):
     page = candidates[0]
     original_frames = {frame: frame.url for frame in page.frames if _ost_url(frame.url)}
     refreshing = refresh_open and any(_on(frame, PORTFOLIO) for frame in page.frames)
-    result = read_portfolio(page, expected_portfolio=expected_portfolio, refresh_open=refreshing)
+    result = read_portfolio(page, expected_portfolio=expected_portfolio, refresh_open=refreshing,
+                            ost_label_sha256=ost_label_sha256)
     if result.get("reason") in {"OST_PORTFOLIO_LINK_UNVERIFIED", "OST_MENU_TIMEOUT",
                                 "OST_PORTFOLIO_NAVIGATION_TIMEOUT"}:
         result["menu_checks"] = _menu_evidence(page)

@@ -80,19 +80,34 @@ def _verified_ost_snapshot(snapshot, target):
                     for section in SECTIONS for row in snapshot[section]["rows"]))
 
 
-def portfolio_target(snapshot_path):
-    """Read the locally configured, exact broker portfolio ID without logging it."""
+def _portfolio_target_settings(snapshot_path):
     path = Path(snapshot_path).with_name("target.json")
     try:
         settings = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        return None
+        return None, None
     except (OSError, UnicodeError, ValueError) as exc:
         raise ValueError("PORTFOLIO_TARGET_INVALID") from exc
     value = settings.get("portfolio_id") if isinstance(settings, dict) else None
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,79}", value):
         raise ValueError("PORTFOLIO_TARGET_INVALID")
-    return value
+    return value, settings
+
+
+def portfolio_target(snapshot_path):
+    """Read the locally configured, exact broker portfolio ID without logging it."""
+    return _portfolio_target_settings(snapshot_path)[0]
+
+
+def ost_portfolio_target(snapshot_path):
+    """Read the target and optional private pin from the same configuration."""
+    target, settings = _portfolio_target_settings(snapshot_path)
+    if settings is None:
+        return None, None
+    pin = settings.get("ost_label_sha256")
+    if pin is not None and (not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin)):
+        raise ValueError("PORTFOLIO_TARGET_INVALID")
+    return target, pin
 
 
 def parse_instant(value):

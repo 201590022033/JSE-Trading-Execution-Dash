@@ -1,5 +1,6 @@
 """Bounded dashboard portfolio admission and browser receipt integration."""
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -238,14 +239,17 @@ class PortfolioRefreshTests(unittest.TestCase):
         directory = self.root / "runtime" / "portfolio"
         directory.mkdir()
         snapshot = directory / "ost-snapshot.json"
-        atomic_json(directory / "target.json", {"portfolio_id": "1234567.FUT-JACKSON"})
+        expected = "1234567.FUT-JACKSON"
+        display = "SYNTHETIC DISPLAY"
+        pin = sha256((expected + "\n" + display).encode("utf-8")).hexdigest()
+        atomic_json(directory / "target.json", {"portfolio_id": expected, "ost_label_sha256": pin})
         data = f'<iframe name="data" src="{PORTFOLIO}"></iframe>'
         documents = {
             (HOST, "/ost/"): f'<iframe src="{SHELL}"></iframe>',
             (HOST, SHELL): f'<iframe src="{INNER}"></iframe>',
             (HOST, INNER): f'<iframe src="{MENU}"></iframe>',
             (HOST, MENU): data,
-            (HOST, PORTFOLIO): portfolio(),
+            (HOST, PORTFOLIO): portfolio(account=display),
             ("viewpoint.iress.co.za", "/st/"): '<div id="worksheetTabs">Equity</div>',
         }
         requests = []
@@ -283,11 +287,17 @@ class PortfolioRefreshTests(unittest.TestCase):
                 first = collector.collect_ost_portfolio(context)
                 self.assertEqual(first["state"], "AVAILABLE")
                 requests.clear()
-                documents[HOST, PORTFOLIO] = portfolio().replace("2,286.89", "2,433.11")
+                documents[HOST, PORTFOLIO] = portfolio(account=display).replace("2,286.89", "2,433.11")
                 second = collector.collect_ost_portfolio(context)
                 self.assertEqual(second["state"], "AVAILABLE")
                 self.assertGreater(second["last_successful_at"], first["last_successful_at"])
                 self.assertEqual(requests, [("GET", HOST, PORTFOLIO)])
+                atomic_json(directory / "target.json", {"portfolio_id": expected, "ost_label_sha256": "0" * 64})
+                rejected = collector.collect_ost_portfolio(context)
+                self.assertEqual(rejected["reason"], "OST_PORTFOLIO_ACCOUNT_UNVERIFIED")
+                self.assertNotIn(display, str(rejected))
+                self.assertNotIn(pin, str(rejected))
+                atomic_json(directory / "target.json", {"portfolio_id": expected, "ost_label_sha256": pin})
                 documents[HOST, PORTFOLIO] = '<input type="password">'
                 failed = collector.collect_ost_portfolio(context)
                 self.assertEqual(failed["reason"], "AUTHENTICATION_REQUIRED")

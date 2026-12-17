@@ -12,7 +12,7 @@ from application.daily_report.portfolio_contract import clean_portfolio_status
 from application.daily_report.sources import read_portfolio_status
 from application.portfolio_snapshot import (
     OST_SOURCE, OST_SNAPSHOT_PATH, PortfolioSnapshotStore, empty_snapshot, freshness, merge_observation,
-    ost_account_key, portfolio_account_key,
+    ost_account_key, ost_portfolio_target, portfolio_account_key,
 )
 from application.strategy_radar.ost_portfolio import snapshot_observation
 from application.strategy_radar.intraday_store import SAST
@@ -58,6 +58,20 @@ class PortfolioSnapshotTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_ost_target_reads_optional_pin_and_rejects_invalid_configuration(self):
+        self.assertEqual(ost_portfolio_target(self.ost_target_path), ("FUT-JACKSON", None))
+        pin = "a" * 64
+        self.ost_target_path.write_text(json.dumps({
+            "portfolio_id": "1234567.FUT-JACKSON", "ost_label_sha256": pin,
+        }), encoding="utf-8")
+        self.assertEqual(ost_portfolio_target(self.ost_target_path), ("1234567.FUT-JACKSON", pin))
+        for invalid in ("", "A" * 64, "z" * 64, 42):
+            self.ost_target_path.write_text(json.dumps({
+                "portfolio_id": "1234567.FUT-JACKSON", "ost_label_sha256": invalid,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "PORTFOLIO_TARGET_INVALID"):
+                ost_portfolio_target(self.ost_target_path)
 
     def fixture_page(self):
         account = Table([
